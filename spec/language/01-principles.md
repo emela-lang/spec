@@ -47,5 +47,6 @@ An experimental feature is a part of the specification that is not yet stable. A
 | `default-arguments` | 0.30.0 | Default values of parameters (`[fn.args]`) |
 | `ensure` | 0.30.0 | The ensure statement (`[fn.ensure]`) and the reserved words `ensure` and `instead` |
 | `markup` | 0.30.0 | `.emelx` files, in which markup can be written (`[fn.markup]`) |
+| `named-error-sets` | — | The named error set `error F = A \| B` (7.1): a name for a set of errors in `fails`, and a type for a value of one of them, in match, escape, `fail` and derive |
 
 Each proposal that adds an experimental feature adds a row.
