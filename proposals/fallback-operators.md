@@ -3,7 +3,7 @@ title: Coalescing operator ?? for a fallback value or a given error
 authors: [somnicattus]
 status: draft
 issue:
-touches: [glossary.terms, intro.experimental, grammar.expr, fn.operator, fn.loop, error.escape, error.not, type.rules, diag.list, dyn.order, fmt.wrap]
+touches: [glossary.terms, intro.experimental, grammar.expr, fn.operator, fn.loop, error.escape, error.not, type.rules, diag.list, dyn.order, fmt.space, fmt.wrap]
 requires: [option-error-operators]
 related: []
 ---
@@ -136,9 +136,9 @@ pipe_expr = or_expr { "|>" or_expr | "??" [ "fail" ] or_expr }
 - A chain of fallbacks also groups to the left: `a ?? b ?? c` is `(a ?? b) ?? c`, where `a ?? b` has type `Option[A]` when `a` and `b` both have it (Typing rules), and `a ?? b ?? fail E` is `(a ?? b) ?? fail E`. Both give the contents of the first of `a` and `b` that is present, and evaluate `a`, `b` and the last operand in that order, only as far as needed.
 - Consequences of the rank: `xs |> List.first ?? 0` is `(xs |> List.first) ?? 0`, and `opt ?? d |> f` is `(opt ?? d) |> f`. An operator of a higher rank stays in its operand: `x ?? 0 > n` is `x ?? (0 > n)`, and `x ?? a || b` is `x ?? (a || b)`. `x ?? d escape { ... }` is `(x ?? d) escape { ... }`.
 - `x ?? fail e` is `x ?? (fail e)`. The operand of that `fail` is an `or_expr`, so `x ?? fail e |> f` is `(x ?? fail e) |> f`, and `x ?? fail e ?? d` is `(x ?? fail e) ?? d`, whose fallback `d` applies to the contents of `x`, not to `x`.
-- The lexer reads `??` as one token, longest match first: `x??? d` is `x`, `??`, `?`, `d`, a syntax error (E1101), written `x? ?? d`, and `x?T??0` is `x`, `?`, `T`, `??`, `0`, written `x?T? ?? 0`.
+- The lexer reads `??` as one token, longest match first: `x??? d` is `x`, `??`, `?`, `d`, a syntax error (E1101), written `x? ?? d`; `x?T??0` is `x`, `?`, `T`, `??`, `0`, written `x?T? ?? 0`; and adjacent postfix `?` or `?T?` (`x?T??U?`, `x?T??`, `x??T?`, `x??`) merge their touching `?` into `??` (`x??T?` parses as `x ?? (T?)`, and the rest are syntax errors), so consecutive postfix `?` or `?T?` are separated by whitespace or parentheses (`x?T? ?U?`, `x?T? ?`, `x? ?T?`, `x? ?`, `(x?)?`).
 - Line continuation (`[lex.continuation]`): `??` at the start of a line is a binary operator, so it continues the previous line by rule 1, with or without `fail` after it.
-- `emela fmt` places one space before and after `??`, as for the other binary operators (`[fmt.space]`, unchanged), and breaks it in the same places as `|>` (`[fmt.wrap]`).
+- `emela fmt` places one space before and after `??`, as for the other binary operators, places one space before a postfix `?` or `?T?` that immediately follows another (`x?T? ?U?`, `x?T? ?`, `x? ?T?`, `x? ?`, `[fmt.space]`) so that the adjacent `?` do not become `??`, and breaks `??` in the same places as `|>` (`[fmt.wrap]`).
 
 ### Meaning
 
@@ -188,8 +188,8 @@ When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Resu
 
 ## Compatibility
 
-- `??` is not a token today, so no program that compiles today changes meaning.
-- The operator belongs to the experimental feature `option-error-operators`, and this proposal requires that one. Under it, `x??` is `x` followed by the token `??`, not two postfix `?`: postfix `?` twice is written `(x?)?`.
+- Without `option-error-operators`, `??` is not used in expressions, so no stable program changes meaning.
+- The operator belongs to the experimental feature `option-error-operators`, and this proposal requires that one. Under `option-error-operators` today, consecutive postfix `?` or `?T?` without whitespace (`x?T??U?`, `x?T??`, `x??T?`, `x??`) lex as adjacent `?` tokens, and `emela fmt` currently removes whitespace between them. Once `??` is a single token, those adjacent `?` merge into `??` (`x??T?` parses as `x ?? (T?)`, and the rest become syntax errors); consecutive postfix `?` or `?T?` are separated by whitespace or parentheses (`x?T? ?U?`, `x?T? ?`, `x? ?T?`, `x? ?`, `(x?)?`), and `emela fmt` places one space between them (`[fmt.space]`). Because `option-error-operators` is experimental, this change is outside the compatibility guarantees (`[intro.experimental]`).
 - `Option.or`, `Option.or_fail` and `Result.or` stay unchanged: as ordinary functions they can be passed as function values without writing an anonymous function.
 - `[error.not]` keeps "there is no mapError": `x ?? fail e` does not see the error it replaces.
 - Open proposals:
@@ -201,6 +201,7 @@ When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Resu
 - Lexer: token `??`. Parser: `??` in `pipe_expr`, with an optional `fail` at the start of its right operand.
 - Type checker: the rules above, with E3208 and its helps; the left operand of `??` is not a tail position for E3111; the help of W3203 names `?? fail e` and `if !flag { fail e }`.
 - Lowering: expand `??` into `match`, with `fail` in the arm of `?? fail e`. No target needs a change at run time.
+- Formatter: place one space before and after `??` (as for other binary operators), place one space before a postfix `?` or `?T?` whose operand ends in postfix `?` or `?T?` (`[fmt.space]`), and break `??` in the same places as `|>` (`[fmt.wrap]`).
 
 ## Alternatives
 
@@ -229,14 +230,14 @@ When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Resu
 8. **A lazy fallback by a function value (`Option.or_else(opt, || compute())`)**:
    - Each call site writes a lambda, and the errors and effects of the fallback reach the caller through the hidden set variables of the parameter's function type (`[error.fails]`). The operator needs neither.
 9. **A keyword `or` in place of `??` (`x or d`, `x or fail e`)**:
-   - One form, whose right operand could start with `fail` as here, would write both the fallback value and the given error, and would remove the lexical clashes of `??` with `?` (`x? ?? d`, `x?T? ?? 0`, emela-lang/emela#619 and emela-lang/emela#989).
+   - One form, whose right operand could start with `fail` as here, would write both the fallback value and the given error, and would remove the lexical clashes of `??` with `?` (`x? ?? d`, `x?T? ?? 0`, `x?T? ?U?`, `x? ?T?`, emela-lang/emela#619 and emela-lang/emela#989).
    - Rejected because a reserved word `or` would break programs that use `or` as an identifier, including the functions `Option.or` and `Result.or`. As a contextual keyword (`[kw.contextual]`), a line that starts with `or` would need a rule to tell a continuation of the previous line from a statement that starts with a variable `or`: `or -1` and `or (d)` read both ways. On a `Bool`, `a or b` would either be an error for `b: Bool`, or be a second spelling of `a || b`. It remains the candidate if the lexical clashes of `??` become a problem.
 10. **`||` extended to `Option` and `Result` in place of `??`**:
     - `x || d` on `Option[A]` or `Result[A, F]` would give the contents or `d`, as `flag || d` gives `True` or `d`: `|>` would continue with a value that is present, and `||` would give what replaces an absent one. With the typing rule that `??` has for a right operand of type `Option[A]`, `a || b || c` would type, and `||` on a `Bool` would keep its meaning. `x || fail e` would give an error, with the operand of a `fail` written there restricted to an `and_expr`. No token would be added, and `||` on a value that is not a `Bool` is a type error today (E3001).
     - Rejected because `||` at the start of a line starts an anonymous function and does not continue the previous line (`[lex.continuation]`), so a fallback could not stand on its own line at the end of a pipeline broken before each operator, while `??` at the start of a line continues it. At its rank, below comparison and above `|>`, a fallback at the end of a pipeline would also need parentheses, and `x || d` on a value that is not a `Bool` would read as a logical or. Its left associativity would let a chain on an `Option[Bool]` fall through two levels of absence: for `ob: Option[Bool]`, `ob || f1 || f2` is `(ob || f1) || f2`, which goes on to `f2` when `ob` is `Some(False)`.
 11. **The keyword `else` in place of `??` (`x else d`, `x else fail e`)**:
     - One form at the rank of `|>`, whose right operand could start with `fail`. `else` is already a reserved word (`[kw.reserved]`) and already continues the previous line (rule 3 of `[lex.continuation]`), so it would need no new token and no conflicts with `predicate-function-names` or `option-type-suffix`.
-    - Rejected because `else` already follows the block of an `if` (`[grammar.expr]`): `if c { opt } else d` would attach `else` to `if` as a syntax error rather than `(if c { opt }) else d`, and `if opt else d { ... }` would read close to `if ... else`. Reusing `else` as a binary operator would also clash with other `else`-based control-flow forms (such as an `ensure ... else` statement), and on a `Bool`, `flag else d` would either be a special case for `Never` or a second spelling of `flag || d` (Alternative 6). The lexical costs of `??` (`x? ?? d`, `x?T? ?? 0`) are accepted instead.
+    - Rejected because `else` already follows the block of an `if` (`[grammar.expr]`): `if c { opt } else d` would attach `else` to `if` as a syntax error rather than `(if c { opt }) else d`, and `if opt else d { ... }` would read close to `if ... else`. Reusing `else` as a binary operator would also clash with other `else`-based control-flow forms (such as an `ensure ... else` statement), and on a `Bool`, `flag else d` would either be a special case for `Never` or a second spelling of `flag || d` (Alternative 6). The lexical costs of `??` (`x? ?? d`, `x?T? ?? 0`, `x?T? ?U?`, `x? ?T?`) are accepted instead.
 12. **`fail` without parentheses after `||` and `&&` (`flag || fail e`, `banned && fail e`)**:
     - `"||" [ "fail" ] and_expr` and `"&&" [ "fail" ] cmp_expr` would write a given error on a `Bool` as `?? fail e` writes it on an `Option` or a `Result`, with no change to typing: `fail e` has type `Never`, which both operators already take, and `flag || (fail e)` and `banned && (fail e)` are accepted today. `banned && fail Banned(id:)` would fail when `banned` is `True`, the case that `||` writes negated (`!banned || fail Banned(id:)`).
     - Rejected because a given error on a `Bool` is written with `if` (`if !flag { fail e }`, `if banned { fail e }`, `[fn.if]`), which the helps of this proposal suggest. Taking `Bool` as `Option[()]`, the counterpart of `opt ?? fail e` gives the contents `()` on `True`, so it is a statement, and that statement is the `if` (Alternative 6). `flag || fail e` gives `True` instead, and `banned && fail e` gives `False`, values with no use, because `||` and `&&` are logical operators whose right operands may have type `Never`, not operators that replace an absence. They also fail on the negation of the condition written or on the condition itself, while `??` has only absence to replace. `?? fail e` gives the contents of `x`, which the code goes on to use, so it stays an expression.
@@ -249,5 +250,7 @@ When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Resu
 - **Catching an error and raising another** (a catch clause that throws a new exception): the general form, which `escape` provides. `expr? ?? fail e` and `expr?T? ?? fail e` restrict it to the one error that `?` converts, without access to the error it replaces.
 
 ## Open questions
+
+- **`??` versus the keyword `or` (`x or d`, `x or fail e`; Alternative 9)**: Making `??` a single token conflicts lexically with adjacent `?` tokens of `option-error-operators`: `x? ?? d` and `x?T? ?? 0` require a space, and consecutive postfix `?` or `?T?` without whitespace (`x?T??U?`, `x?T??`, `x??T?`, `x??` — currently valid under `option-error-operators` and emitted by `emela fmt`, with `x??T?` changing meaning to `x ?? (T?)`) require whitespace or parentheses and an exception in `[fmt.space]`, in addition to the interactions with emela-lang/emela#619 and emela-lang/emela#989. Using `or` avoids all lexical clashes and adds no new punctuation, at the cost of overlapping conceptually with `||` (especially on `Bool`), clashing with `Option.or` / `Result.or` as a reserved word, or needing line-continuation rules as a contextual keyword (`or -1`, `or (d)`). Should this proposal keep `??` or switch to `or`?
 
 ## Decision
