@@ -254,7 +254,7 @@ Let `members(F)` be the members of the named error set `F`.
 - [ ] `W3203` (existing): `Option.Missing` or `Bool.Unmet` among the members of a named error set in a fails clause, pointing at its name
 - [ ] `E3302`, `E3305`, `E3311`, `W3301` (existing): derive for a named error set, with the items in the place of fields
 
-The codes E3204 to E3207 and W3203 are those of `option-error-operators`, and E3208 is used by the open proposal `fallback-operators` (emela-lang/rfc#14).
+The codes E3204 to E3207 and W3203 are those of `option-error-operators`, and E3208 is used by the open proposal `fallback-operators` (emela-lang/spec#14).
 
 ## Compatibility
 
