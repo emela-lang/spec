@@ -5,7 +5,7 @@ status: draft
 issue:
 touches: [glossary.terms, intro.experimental, grammar.expr, fn.operator, fn.loop, error.escape, error.not, type.rules, diag.list, dyn.order, fmt.space, fmt.wrap]
 requires: [option-error-operators]
-related: []
+related: [ensure]
 ---
 
 # Coalescing operator `??` for a fallback value or a given error
@@ -237,11 +237,11 @@ When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Resu
     - Rejected because `||` at the start of a line starts an anonymous function and does not continue the previous line (`[lex.continuation]`), so a fallback could not stand on its own line at the end of a pipeline broken before each operator, while `??` at the start of a line continues it. At its rank, below comparison and above `|>`, a fallback at the end of a pipeline would also need parentheses, and `x || d` on a value that is not a `Bool` would read as a logical or. Its left associativity would let a chain on an `Option[Bool]` fall through two levels of absence: for `ob: Option[Bool]`, `ob || f1 || f2` is `(ob || f1) || f2`, which goes on to `f2` when `ob` is `Some(False)`.
 11. **The keyword `else` in place of `??` (`x else d`, `x else fail e`)**:
     - One form at the rank of `|>`, whose right operand could start with `fail`. `else` is already a reserved word (`[kw.reserved]`) and already continues the previous line (rule 3 of `[lex.continuation]`), so it would need no new token and no conflicts with `predicate-function-names` or `option-type-suffix`.
-    - Rejected because `else` already follows the block of an `if` (`[grammar.expr]`): `if c { opt } else d` would attach `else` to `if` as a syntax error rather than `(if c { opt }) else d`, and `if opt else d { ... }` would read close to `if ... else`. Reusing `else` as a binary operator would also clash with other `else`-based control-flow forms (such as an `ensure ... else` statement), and on a `Bool`, `flag else d` would either be a special case for `Never` or a second spelling of `flag || d` (Alternative 6). The lexical costs of `??` (`x? ?? d`, `x?T? ?? 0`, `x?T? ?U?`, `x? ?T?`) are accepted instead.
+    - Rejected because `else` already follows the block of an `if` (`[grammar.expr]`): `if c { opt } else d` would attach `else` to `if` as a syntax error rather than `(if c { opt }) else d`, and `if opt else d { ... }` would read close to `if ... else`. Reusing `else` as a binary operator would also clash with the `else` of an `if` inside an operand, which the ensure statement avoids by writing `instead` (`[fn.ensure]`), and on a `Bool`, `flag else d` would either be a special case for `Never` or a second spelling of `flag || d` (Alternative 6). The lexical costs of `??` (`x? ?? d`, `x?T? ?? 0`, `x?T? ?U?`, `x? ?T?`) are accepted instead.
 12. **`fail` without parentheses after `||` and `&&` (`flag || fail e`, `banned && fail e`)**:
     - `"||" [ "fail" ] and_expr` and `"&&" [ "fail" ] cmp_expr` would write a given error on a `Bool` as `?? fail e` writes it on an `Option` or a `Result`, with no change to typing: `fail e` has type `Never`, which both operators already take, and `flag || (fail e)` and `banned && (fail e)` are accepted today. `banned && fail Banned(id:)` would fail when `banned` is `True`, the case that `||` writes negated (`!banned || fail Banned(id:)`).
     - Rejected because a given error on a `Bool` is written with `if` (`if !flag { fail e }`, `if banned { fail e }`, `[fn.if]`), which the help of W3203 suggests with this proposal. Taking `Bool` as `Option[()]`, the counterpart of `opt ?? fail e` gives the contents `()` on `True`, so it is a statement, and that statement is the `if` (Alternative 6). `flag || fail e` gives `True` instead, and `banned && fail e` gives `False`, values with no use, because `||` and `&&` are logical operators whose right operands may have type `Never`, not operators that replace an absence. They also fail on the negation of the condition written or on the condition itself, while `??` has only absence to replace. `?? fail e` gives the contents of `x`, which the code goes on to use, so it stays an expression.
-    - The `ensure` proposal also writes the `||` form, as a statement that ends the block (`ensure c else { fail e }`). Dropping the parentheses later would change no program that compiles now.
+    - The ensure statement also writes the `||` form, as a statement that ends the block (`ensure c instead { fail e }`, `[fn.ensure]`). Dropping the parentheses later would change no program that compiles now.
 
 ## Prior art
 
