@@ -159,7 +159,7 @@ x match {
 
 On `Result[A, F]`, `Ok(v)` produces `v`, and `Err(_)` produces `d` or fails with `e`, which discards the error of `Err`, as `Result.or` does (Alternative 7).
 
-When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Result[A, F]`, `x ?? d` keeps the value of `x` instead of taking out its contents: `Some(v)` produces `Some(v)`, `Ok(v)` produces `Ok(v)`, and `None` and `Err(_)` produce `d`. This is what lets `a ?? b ?? c`, read `(a ?? b) ?? c`, give the contents of the first of `a` and `b` that is present, or `c`.
+When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Result[A, F]`, and `A` and the type of `d` have no common type (Typing rules), `x ?? d` keeps the value of `x` instead of taking out its contents: `Some(v)` produces `Some(v)`, `Ok(v)` produces `Ok(v)`, and `None` and `Err(_)` produce `d`. This is what lets `a ?? b ?? c`, read `(a ?? b) ?? c`, give the contents of the first of `a` and `b` that is present, or `c`.
 
 - `x` is evaluated first, and `d` or `e` only when `x` is `None` or `Err(_)` (`[dyn.order]`).
 - `??` does not apply to `Bool` (E3208): `flag || d` already gives `d` on `False`, and `if !flag { ... }` runs its block on `False`, for a given error (`if !flag { fail e }`) or for the errors and effects of a fallback (Alternative 6).
@@ -173,7 +173,7 @@ When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Resu
 1. **`x ?? d`**:
    - If `x : Option[A] fails Ex uses Rx` or `x : Result[A, F] fails Ex uses Rx`, then `x ?? d` has the type of the match it stands for: for `d : D fails Ed uses Rd`, `x ?? d : T fails Ex | Ed uses Rx | Rd`, where `T` is the common type of `A` and `D` (`Never` disappears in the join), and an expected type of the whole is passed to `d`, as to the arms of a match (`[type.rules]`). `F` is not added.
    - So `opt ?? 42` with `opt: Option[Never]` has type `Int`, and `None ?? 0` where `Int64` is expected has type `Int64`.
-   - If `d : Option[A]` for `x : Option[A]`, or `d : Result[A, G]` for `x : Result[A, F]`, then `x ?? d` has the type of `d`. `A` and `Option[A]` (or `Result[A, G]`) have no common type unless `A` is `Never`, where both rules give the type of `d`, so this rule gives a type only to programs that the rule above rejects.
+   - Otherwise, if `d : Option[A]` for `x : Option[A]`, or `d : Result[A, G]` for `x : Result[A, F]`, then `x ?? d` has the type of `d`. The rule above comes first: `d` is checked once, with the expected type of the whole passed to it, and this rule applies only when `A` and the type of `d` have no common type, even by determining the undetermined type variables in them. So `x ?? None` with `x: Option[Option[Int]]` takes out the contents: it has type `Option[Int]` and gives `None` for `Some(None)`. Where `Option[Option[Int]]` is expected, `None` is checked at that type, which has no common type with `Option[Int]`, and `x ?? None` keeps the value of `x`. Apart from undetermined type variables, `A` and `Option[A]` (or `Result[A, G]`) have no common type unless `A` is `Never`, where both rules give the type of `d`, so this rule gives a type only to programs that the rule above rejects.
    - If `x : Never fails Ex uses Rx`, then `d` is checked with no expected type, and `x ?? d : Never fails Ex | Ed uses Rx | Rd`.
    - Any other type of `x` is E3208. If the type of `x` is still an undetermined type variable after inference of the enclosing definition finishes, it is also E3208.
 2. **`x ?? fail e`**:
