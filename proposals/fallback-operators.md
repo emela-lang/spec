@@ -89,7 +89,7 @@ The operator acts on a value. Together with postfix `!` and `?` of `option-error
 | **Divert**: the absence ends in `fails` | `x!`: `None` to `Option.Missing`, `Err(e)` to `e` | `x ?? fail e`: `None` and `Err(_)` to `e` |
 
 - `??` is the coalescing operator. Its right operand says where the absence ends: a value rejoins it to normal completion, and `fail e` diverts it into `fails`.
-- `Option.Missing` has no fields, so it carries in `fails` what `None` carries as a value: nothing. The postfix operators therefore lose nothing. `??` replaces an absence that carries nothing, except an `Err(_)`, whose error it discards, as `Result.or` does.
+- `Option.Missing` has no fields, so it carries in `fails` what `None` carries as a value: nothing. The postfix operators therefore lose nothing. `??` replaces an absence that carries nothing, except an `Err(_)`, whose error it discards, as `Result.or` does (Alternative 7).
 - On a `Bool`, `flag || d` gives `d` on `False`, and `if !flag { fail e }` fails with `e`, so `??` does not take a `Bool` (Alternative 6).
 
 With postfix `?` and `?T?`, which rejoin one error in the `fails` of an expression as a value (`Option.Missing` as `None`, the named `T` as `Err(_)`), `??` writes each of the four combinations of where the absence is and what replaces it:
@@ -157,7 +157,7 @@ x match {
 }
 ```
 
-On `Result[A, F]`, `Ok(v)` produces `v`, and `Err(_)` produces `d` or fails with `e`, which discards the error of `Err`, as `Result.or` does.
+On `Result[A, F]`, `Ok(v)` produces `v`, and `Err(_)` produces `d` or fails with `e`, which discards the error of `Err`, as `Result.or` does (Alternative 7).
 
 When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Result[A, F]`, `x ?? d` keeps the value of `x` instead of taking out its contents: `Some(v)` produces `Some(v)`, `Ok(v)` produces `Ok(v)`, and `None` and `Err(_)` produce `d`. This is what lets `a ?? b ?? c`, read `(a ?? b) ?? c`, give the contents of the first of `a` and `b` that is present, or `c`.
 
@@ -222,6 +222,9 @@ When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Resu
    - **`else` (`x else d`, `x else fail e`)**: already a reserved word (`[kw.reserved]`) that continues the previous line (`[lex.continuation]`). Rejected because `else` already follows `if` (`[grammar.expr]`): `if c { opt } else d` attaches `else` to `if` as a syntax error, and it clashes with `else` of an inner `if`, which the ensure statement avoids by writing `instead` (`[fn.ensure]`).
 6. **`??` on `Bool`**:
    - Rejected because `||` already is the fallback of a `Bool`. Taking `True` as `Some(())` and `False` as `None`, `flag ?? d` with `d: Bool` would be what the typing rule for a right operand of type `Option[A]` gives: `flag` when it is `True`, and `d` otherwise — that is `flag || d`, which evaluates `d` only when needed (`[fn.operator]`). Taking out the contents instead, as postfix `!` does on an `Option`, `d` would have to be `()`, and `flag ?? d` would be `if !flag { d }`. A given error is `if !flag { fail e }` (or `ensure flag instead { fail e }`, `[fn.ensure]`).
+7. **`??` on `Option` only (`r.ok() ?? d` for a `Result`)**:
+   - A `Result` would be converted with `Result.ok` (`[api.result]`) before `??`, so that discarding the error of `Err(_)` is written at the use site, and the typing rule for a right operand of type `Result[A, G]` would go away.
+   - Rejected because standard library APIs fail rather than return `Result` (`[lib.api-rules]`), so the usual `Result` on the left of `??` comes from `?T?`, which already names the error that is discarded: `.ok()` would be added to each of those fallbacks (`Int.parse(s)?ParseError?.ok() ?? 0`) without naming anything more. In the first table of Proposal, `x!` would also take a `Result` where `x ?? fail e` would not.
 
 ## Prior art
 
