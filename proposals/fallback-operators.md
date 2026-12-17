@@ -82,14 +82,9 @@ port = env.get("PORT") match {
 
 ## Proposal
 
-The operator acts on a value. Together with postfix `!` and `?` of `option-error-operators`, the conversions are named on two axes: the path of control flow where the absence of a value ends, and whether the absence is moved unchanged or replaced with the right operand of `??`:
+`??`, the coalescing operator, acts on a value: it replaces the absence of a value, `None` or `Err(_)`, with its right operand, a fallback value `d` or a given error `fail e`.
 
-| | Moved unchanged (postfix) | Replaced with the right operand of `??` |
-|---|---|---|
-| **Rejoin**: the absence ends on normal completion, as a value | `expr?`: `Option.Missing` to `None`; `expr?T?`: a raised `e` to `Err(e)` | `x ?? d`: `None` and `Err(_)` to `d` |
-| **Divert**: the absence ends in `fails` | `x!`: `None` to `Option.Missing`, `Err(e)` to `e` | `x ?? fail e`: `None` and `Err(_)` to `e` |
-
-- `??` is the coalescing operator. Its right operand says where the absence ends: a value rejoins it to normal completion, and `fail e` diverts it into `fails`.
+- Postfix `!` and `?` of `option-error-operators` move an absence between normal completion and `fails` without changing it (`[error.escape]`); `??` replaces it instead. So `x ?? fail e` fails with a given error where `x!` fails with `Option.Missing` or the error of `Err(e)`.
 - `Option.Missing` has no fields, so it carries in `fails` what `None` carries as a value: nothing. The postfix operators therefore lose nothing. `??` replaces an absence that carries nothing, except an `Err(_)`, whose error it discards, as `Result.or` does (Alternative 7).
 - On a `Bool`, `flag || d` gives `d` on `False`, and `if !flag { fail e }` fails with `e`, so `??` does not take a `Bool` (Alternative 6).
 
@@ -205,8 +200,8 @@ On `Result[A, F]`, `Ok(v)` produces `v`, and `Err(_)` produces `d` or fails with
 
 ## Alternatives
 
-1. **A separate binary divert operator `!!` (`x !! e`), or four operators (`??`, `!!`, `?!`, `!?`)**:
-   - `x !! e` would fail with `e` in place of `None` or `Err(_)`, pairing with postfix `!` as `??` pairs with postfix `?`. Rejected for its lexical costs: `!!` at the start of a line is two unary `!` and starts a new statement, so a given error could not end a broken pipeline; `opt!!` would read as `opt` followed by `!!`, so postfix `!` twice would need `(opt!)!`; `!!x` would be two unary `!` in operand position and the binary operator after an operand; and `x!!! e` would read as `x !! (!e)`. `?? fail e` needs only an optional `fail` in the grammar, and `??` at the start of a line continues the previous one.
+1. **A separate binary operator `!!` for a given error (`x !! e`), or four operators (`??`, `!!`, `?!`, `!?`)**:
+   - `x !! e` would fail with `e` in place of `None` or `Err(_)`, as a second operator next to `??`, which would keep only the fallback value. Rejected for its lexical costs: `!!` at the start of a line is two unary `!` and starts a new statement, so a given error could not end a broken pipeline; `opt!!` would read as `opt` followed by `!!`, so postfix `!` twice would need `(opt!)!`; `!!x` would be two unary `!` in operand position and the binary operator after an operand; and `x!!! e` would read as `x !! (!e)`. `?? fail e` needs only an optional `fail` in the grammar, and `??` at the start of a line continues the previous one.
    - Adding `?!` and `!?` for failing expressions (`expr ?! e`, `expr !? d`) would duplicate `expr? ?? fail e` and `expr? ?? d`, and would read the postfix chains of `option-error-operators` (`x!?`, `x?!`) as binary operators.
 2. **`??` on an expression that fails (`expr ?? d` in place of the error that `?` converts)**:
    - Rejected because the usual left operand of a fallback is an `Option` value (`List.find`, `Map.get`, `Env.get`), which `??` on a value takes without postfix `!`. A failing expression is written `expr? ?? d` or `expr?T? ?? d`.
@@ -225,7 +220,7 @@ On `Result[A, F]`, `Ok(v)` produces `v`, and `Err(_)` produces `d` or fails with
    - Rejected because `||` already is the fallback of a `Bool`. Taking `True` as `Some(())` and `False` as `None`, `??` would take out the contents, as it does on an `Option`, so `d` would have to be `()`, and `flag ?? d` would be `if !flag { d }`. A fallback `Bool` is `flag || d`, which evaluates `d` only when needed (`[fn.operator]`), and a given error is `if !flag { fail e }` (or `ensure flag instead { fail e }`, `[fn.ensure]`).
 7. **`??` on `Option` only (`r.ok() ?? d` for a `Result`)**:
    - A `Result` would be converted with `Result.ok` (`[api.result]`) before `??`, so that discarding the error of `Err(_)` is written at the use site.
-   - Rejected because standard library APIs fail rather than return `Result` (`[lib.api-rules]`), so the usual `Result` on the left of `??` comes from `?T?`, which already names the error that is discarded: `.ok()` would be added to each of those fallbacks (`Int.parse(s)?ParseError?.ok() ?? 0`) without naming anything more. In the first table of Proposal, `x!` would also take a `Result` where `x ?? fail e` would not.
+   - Rejected because standard library APIs fail rather than return `Result` (`[lib.api-rules]`), so the usual `Result` on the left of `??` comes from `?T?`, which already names the error that is discarded: `.ok()` would be added to each of those fallbacks (`Int.parse(s)?ParseError?.ok() ?? 0`) without naming anything more. And `x!` would take a `Result` where `x ?? fail e`, which fails with a given error in place of the error that `x!` raises, would not.
 8. **A typing rule that keeps the value of `x` when `d` has type `Option[A]` (`a ?? b ?? c` without parentheses)**:
    - When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Result[A, F]`, `x ?? d` would have the type of `d`, and `Some(v)` and `Ok(v)` would produce themselves. `a ?? b ?? c`, read `(a ?? b) ?? c`, would then give the contents of the first of `a` and `b` that is present, or `c`, and `a ?? b` would be an `Option` that falls back to `b`.
    - Rejected because whether `??` takes out the contents would depend on the type of its right operand, and the two rules would overlap while the type of `d` has undetermined type variables: `x ?? None` with `x: Option[Option[Int]]` could take out the contents, with type `Option[Int]`, or keep the value of `x`, with type `Option[Option[Int]]`, so a priority between the rules would be needed. Without the rule, a chain of fallbacks is `a ?? (b ?? c)`, and an `Option` that falls back to `b` is `(a ?? b!)?`, which the help of E3001 suggests.
