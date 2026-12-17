@@ -68,7 +68,8 @@ port = env.get("PORT") match {
 
 ### What the current specification already allows
 
-- `Option.or_fail(opt, err)` (`[api.option]`) gives the same result as `opt ?? fail err`, except that `err` is evaluated first. Constructing an error is usually cheap, so for one `Option` value `?? fail` is a notation. What it adds is `Result`, an expression that fails through `expr? ?? fail e`, and a form that sits in the same expressions as postfix `!` and `?` without a pipe.
+- `Option.or_fail(opt, err)` (`[api.option]`) gives the same result as `opt ?? fail err`, except that `err` is evaluated first. Constructing an error is usually cheap, so for one `Option` value `?? fail` is a notation.
+- For an expression that fails, `escape` already replaces an error with another: `expr? ?? fail e` gives the same result as `expr escape { Option.Missing -> fail e }`, and `expr?T? ?? fail e` as an `escape` arm that handles every `T` with `fail e` (`[error.escape]`). A `Result` on the left of `??` usually comes from `?T?` (`[lib.api-rules]`), so `??` on a `Result` is mostly this second form. What `??` adds is a form that sits in the same expressions as postfix `!` and `?`, with no pipe and no block of arms.
 - On a `Bool`, `if !flag { fail e }` already fails with `e` when `flag` is `False` (`[fn.if]`). `flag || (fail e)` fails in the same case: `fail e` has type `Never`, which `||` takes as its right operand. The parentheses are needed because `fail` starts an `expr`, not an `and_expr`.
 - `Option.or` and `Result.or` give the same result as `??` when the fallback is a value that is already computed. They stay unchanged next to the operator: as ordinary functions they can be passed as function values without writing an anonymous function.
 
