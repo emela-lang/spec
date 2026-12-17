@@ -212,6 +212,7 @@ When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Resu
 3. **Other ranks**:
    - Below `|>` and right associative: `opt ?? d |> f` would be `opt ?? (d |> f)`, which applies `f` only to the fallback and compiles whenever the types agree.
    - Above `|>` — either between `||` and `|>` (right associative), or at the rank of `||` (Rank 7, left associative together with `||`): a fallback could not end a pipeline without parentheses (`xs |> List.first ?? 0` would be `xs |> (List.first ?? 0)`, E3208, and `x |> f ?? d |> g` would be `x |> (f ?? d) |> g`).
+   - Right associative, so that `a ?? b ?? c` is `a ?? (b ?? c)` without the typing rule for a right operand of type `Option[A]`: right associativity needs a rank of its own, since at the rank of `|>` it would leave `x |> f ?? d |> g` without a reading, and the ranks below and above `|>` are rejected above.
    - At the rank of `|>` without the typing rule for a right operand of type `Option[A]`: `a ?? b ?? c` would be a type error and would need `a ?? (b ?? c)`.
 4. **Functions only (`Option.or`, `Option.or_fail`, `Option.or_else`)**:
    - `Option.or` and `Option.or_fail` evaluate the fallback before the call and need a pipe or nested calls inside `!` and `?` chains.
