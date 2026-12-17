@@ -192,8 +192,8 @@ fn lookup(id: Int) -> Result[User, DbFailure] fails NotFound {
 - W3201 is reported as for `?T?`, when E contains no opaque set variable and no member of `F`. A member that E lacks is no reason for a warning: with `fn ping() -> () fails Timeout`, `ping()?DbFailure?` has type `Result[(), DbFailure]` and no warning.
 - `Result[A, F]` is not E3202: the second type parameter of `Result` stands for a single error type, which `F` MAY instantiate (typing rule 4). `r!` on it raises the member that the value holds, and adds the members of `F` to E (typing rule 1).
 - `?T?` that names a member of `F` is unchanged, because `fails F` is the members of `F`: on `find_user(id)`, `?Timeout?` gives `Result[User, Timeout]` and leaves `Closed | QueryFailed | NotFound` in E.
-- `expr?`, which converts `Option.Missing` or `Bool.Unmet`, finds them among the members of a named error set as among the other concrete tags, so E3205 and E3206 count them after a named error set is replaced by its members.
-- W3203, which `option-error-operators` reports when the E of a public declaration has `Option.Missing` or `Bool.Unmet`, finds them among the members of a named error set that the fails clause writes in the same way, and points at the name of the named error set.
+- `expr?`, which converts `Option.Missing`, finds it among the members of a named error set as among the other concrete tags, so E3205 counts it after a named error set is replaced by its members.
+- W3203, which `option-error-operators` reports when the E of a public declaration has `Option.Missing`, finds it among the members of a named error set that the fails clause writes in the same way, and points at the name of the named error set.
 - These rules belong to `named-error-sets`; `?T?` itself exists only where `option-error-operators` is enabled. A module that enables `option-error-operators` but not `named-error-sets` MAY write `?F?` for a named error set of a dependency, by the rule for Pomes with different settings (above).
 
 #### derive
@@ -251,10 +251,10 @@ Let `members(F)` be the members of the named error set `F`.
 - [ ] `W3201`, `W3101` (existing): arms `F(p)` in escape, and arms `G(p)` in match
 - [ ] `W3201` (existing): `expr?F?` when E contains no opaque set variable and no member of `F`
 - [ ] `E2106`, `E3202` (existing): not reported for a named error set in `?T?` and as the second type argument of `Result`
-- [ ] `W3203` (existing): `Option.Missing` or `Bool.Unmet` among the members of a named error set in a fails clause, pointing at its name
+- [ ] `W3203` (existing): `Option.Missing` among the members of a named error set in a fails clause, pointing at its name
 - [ ] `E3302`, `E3305`, `E3311`, `W3301` (existing): derive for a named error set, with the items in the place of fields
 
-The codes E3204 to E3207 and W3203 are those of `option-error-operators`, and E3208 is used by the open proposal `fallback-operators` (emela-lang/spec#14).
+The codes E3204 to E3207 and W3203 are those of `option-error-operators` (E3206 and E3207 are retired and not reused), and E3208 is used by the open proposal `fallback-operators` (emela-lang/spec#14).
 
 ## Compatibility
 
