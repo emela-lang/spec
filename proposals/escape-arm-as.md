@@ -119,7 +119,7 @@ arm        = pattern [ "as" lower_name ] [ "where" expr ] "->" expr
 
 In `[error.escape]`:
 
-- An arm whose pattern is an error constructor MAY name the error: `NotFound(..) as e`, `NotFound(id: 0) as e`, `Unauthorized as e`. The arm matches the errors its pattern matches. When it matches, the names of the pattern are bound, and the error value is bound to the name after `as`, with the type of that error (`NotFound`).
+- An arm whose pattern is an error constructor MAY name the error: `NotFound(..) as e`, `NotFound(id: 0) as e`, `Unauthorized as e`. The arm matches the errors its pattern matches. When the pattern matches, the names of the pattern are bound, and the error value is bound to the name after `as`, with the type of that error (`NotFound`).
 - The guard of the arm can refer to the name, as it refers to the names of the pattern (`NotFound(..) as e where e.id > 0`).
 - `as` changes nothing else of the arm. The tags removed from E, W3201 and W3101 are decided as for the same arm without `as`: by its pattern and its guard, as today.
 - `_` cannot be followed by `as` (E3203), and a variable cannot be written, as today. So the name always has the type of one error. A type parameter for a single error type and a set variable are not error constructors, so they cannot be written before `as`, and no name gets a set of errors as its type.
@@ -133,10 +133,10 @@ No new typing rules. The name after `as` has the error type of the constructor o
 
 - [ ] `as` after the pattern of an arm of match: a syntax error at `as`, "`as` can only follow the error constructor of an escape arm", with the help ``= help: refer to the value matched, or bind it to a name before `match` ``. E1117 (new). E1114 and E1115 are left for `option-type-suffix` (emela-lang/emela#989), as `ensure` left them.
 - [ ] `_ as e` in an escape arm: E3203 at `as`, with the message ``a `_` escape arm cannot be named with `as` `` and the help ``= help: handle the error by its constructor: `NotFound(..) as e` ``.
+- [ ] `_ as e where c`: the guard and the `as` are each reported (E3203), at the guard and at `as`.
 - [ ] `as` inside a pattern, or written twice: E1101, as today.
 - [ ] The same name after `as` and in the pattern: E2109. The name after `as` counts as bound in the pattern of its arm (`[diag.list]`, `[module.resolution]`).
-- [ ] When the pattern of the arm is itself an error (E2101, E2106, E3203, or a syntax error in the pattern), the name after `as` gets no diagnostic of its own. It is still bound, with an unknown type, so its uses in the arm report nothing further.
-- [ ] `_ as e where c`: the guard and the `as` are each reported (E3203), at the guard and at `as`.
+- [ ] When the pattern of the arm is itself an error (E2101, E2106, E3203 for a variable, or a syntax error in the pattern), the name after `as` gets no diagnostic of its own. It is still bound, with an unknown type, so its uses in the arm report nothing further.
 - [ ] After E1117 in an arm of match, the name is still bound, with an unknown type, so its uses in the arm report nothing further.
 
 ## Compatibility
@@ -151,10 +151,10 @@ Or patterns are not expected to be added. A proposal that adds them has to decid
 
 - Parser: `arm` (`crates/emela-syntax/src/parser/grammar/expressions.rs`) reads an optional `as lower_name` after the pattern and before the guard, into a node of its own. It reads it in arms of match too, and validation reports it there (E1117), as it reports a guard written after `if` (W1401).
 - Names: the lowering of arms (`crates/emela-resolve/src/resolve/lower/exprs.rs`) adds the name to the arm's HIR, binds it with the names of the pattern in the same binder (which reports E2109), and makes it visible in the guard and the body.
-- Checker: `infer_escape` (`crates/emela-types/src/body.rs`) binds the name to the same type as the pattern, the one made by `fresh_hidden_caps`, so that an error with a field of a capability type keeps its check (E4405), and reports `_ as e` as E3203. The computation of E (`crates/emela-types/src/body/errors.rs`) treats `_ as e` as it treats `_` with a guard, so that E3201 does not follow. The places that take an arm `_` without a guard for a wildcard (`wildcard` there, and `below_wildcard` in `infer_escape`) also require that it has no `as`.
+- Checker: `infer_escape` (`crates/emela-types/src/body.rs`) binds the name to the same type as the pattern, the one made by `fresh_hidden_caps`, so that an error with a field of a capability type keeps its check (E4405), and reports `_ as e` as E3203. The computation of E (`crates/emela-types/src/body/errors.rs`) treats `_ as e` as it treats `_` with a guard, so that E3201 does not follow. The places that take an arm `_` without a guard for a wildcard (`wildcard` there, and `below_wildcard` in `infer_escape`) also require that it has no `as`. `infer_match` binds the name of an arm of match that has E1117 with an unknown type (`Ty::Error`), so that the uses of the name, closures that capture it included, report nothing further.
 - Code generation: the name is one more binding of the error value the arm matched. Every pass that collects the names bound by an arm carries it: Core IR (`crates/emela-core`: lowering, verification, monomorphization and the passes in `opt/`), LIR (`crates/emela-lir/src/from_core/`) and the JS backend (`crates/emela-codegen-js/src/emit/errors.rs`).
 - fmt: one space on each side of `as`.
-- Editors: `editors/tree-sitter-emela/grammar.js` adds `as` to `RESERVED` and an optional `as` with a name to `match_arm`, its highlight queries color `as` as a keyword, and `queries/locals.scm` defines the name after `as` of a `match_arm` as a local (`editors/zed/languages/emela/` is copied from them by `editors/zed/sync-queries.sh`). `editors/emela.sublime-syntax`, `editors/nvim/syntax/emela.vim` and `editors/vscode/syntaxes/emela.tmLanguage.json` move `as` from the reserved words without syntax to the keywords.
+- Editors: `editors/tree-sitter-emela/grammar.js` adds `as` to `RESERVED` and an optional `as` with a name to `match_arm`, its highlight queries color `as` as a keyword (`editors/zed/languages/emela/highlights.scm` is copied from `queries/highlights.scm` by `editors/zed/sync-queries.sh`), and `queries/locals.scm` defines the name after `as` of a `match_arm` as a local. `editors/emela.sublime-syntax`, `editors/nvim/syntax/emela.vim` and `editors/vscode/syntaxes/emela.tmLanguage.json` move `as` from the reserved words without syntax to the keywords.
 - The language server shows the type of the name on hover, as for any other binding, and offers it in the completion of the arm: the loop over the arms of escape in `crates/emela-driver/src/ide/complete.rs` adds it to the names that `pat_locals` collects from the pattern.
 - The completion list of the language server keeps leaving out `as` (`[lsp.completion]`): it can be written only after the error constructor of an escape arm, where the name that follows is new.
 
