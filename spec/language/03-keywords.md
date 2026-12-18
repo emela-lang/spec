@@ -8,11 +8,10 @@ There are 27 reserved words, and none of them can be used as an identifier in an
 |---|---|
 | Declarations | `fn` `type` `enum` `error` `const` `trait` `impl` `effect` `handler` `layer` `import` |
 | Modifiers | `pub` `opaque` `suspend` |
-| Expressions | `if` `else` `match` `where` `fail` `escape` `use` `with` `assert` `loop` |
+| Expressions | `if` `else` `match` `where` `fail` `escape` `use` `with` `assert` `loop` `as` |
 | Special names | `self` `Self` |
-| Reserved, not used yet | `as` |
 
-`as` is reserved for import aliases. No syntax uses it yet.
+`as` names the error of an escape arm (`[error.escape]`). It is written only after the error constructor of an escape arm, and it is not an operator. It is also reserved for import aliases.
 
 Experimental (`ensure`). `ensure` and `instead` are also reserved words, of the category Expressions. `ensure` starts an ensure statement, and `instead` comes before the block that gives the value of the block in place of its rest (`[fn.ensure]`). Without the feature, they are in `[kw.future]`.
 
