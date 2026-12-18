@@ -58,7 +58,7 @@ data = load(id) escape {
   DbError(message:) -> fail Unavailable(reason: message)
 }
 
-# Name the error to use it as a value
+# Name the error: report it and fail with it again
 data = load(id) escape {
   DbError(..) as e -> {
     report(e)
