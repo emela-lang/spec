@@ -123,11 +123,12 @@ test result: FAILED. 1 passed; 1 failed; 0 filtered out
 
 ## Result lines `[cmd.test.events]`
 
-A program written by `emela compiler emit --tests` (`[cmd.compiler]`) writes its results to standard output, one per line, on every target.
+A program written by `emela compiler emit --tests` (`[cmd.compiler]`) writes its results to standard output on every target.
 
-- A result line starts with the `event_prefix` of the answer, and the rest of it is one JSON object. Every other line is what the tests wrote.
-- When a test ends, the program writes `{"event":"result","name":<name>,"outcome":<outcome>}`. `outcome` is `ok`, `defect`, `error` or `interrupted` (`[cmd.test.outcome]`). For a `defect` and an `error`, `message` is the text after `defect: ` or `error: ` in the details of the failure. `location` is present when the failure has a location, in the form of `[cmd.test.outcome]`.
-- After the last test, the program writes `{"event":"done"}`. If the program ends without it, the first of the selected tests that has no result is the one that was running (an early exit).
+- `event_prefix` is U+001E followed by `emela-test ` (ending with a space).
+- A result starts at an occurrence of `event_prefix`, wherever it is in a line, and the rest of that line is one JSON object. The text before it on the same line, and every line without it, is what the tests wrote. When a test writes `event_prefix` itself, the results MAY be misread.
+- When a test ends, the program writes `{"event":"result","name":<name>,"outcome":<outcome>}`, with a newline, and flushes standard output before the next test starts. `name` is the name of `[cmd.test.output]`. `outcome` is `ok`, `defect`, `error` or `interrupted` (`[cmd.test.outcome]`). For a `defect` and an `error`, `message` is the text after `defect: ` or `error: ` in the details of the failure. `location` is present when the failure has a location, in the form of `[cmd.test.outcome]`. An `ok` and an `interrupted` have neither.
+- After the last test, the program writes `{"event":"done"}`. If the program ends without it, the first of the selected tests that has no result is the one that was running (an early exit), whatever the exit code is.
 - The exit code of a program that reaches `done` is 0, whether or not a test failed.
 - Keys MAY be added to the objects. Any other change to them raises `api` (`[cmd.compiler]`).
 

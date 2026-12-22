@@ -171,6 +171,7 @@ Running:
 `emela compiler` runs the stages of the compiler for a build tool. It starts no C compiler, JS host or wasmtime.
 
 - `emela compiler check [path]` checks as `emela check` does. `emela compiler emit [path]` also writes the output, and stops there. The path is determined by the same rules as for `emela check` (`[cmd.build]`).
+- Both take `--experimental-<name>` as `emela check` does (`[cmd.build]`).
 - Both write one JSON object, the answer, to standard output, and nothing to standard error. This includes the errors found before there is a project to check: a path that does not exist, a `Pome.toml` that cannot be read, a dependency that cannot be fetched. An error in the command-line arguments is reported as for the other commands, without an answer.
 - The exit code is 0 if `ok` is true, and 1 otherwise.
 - The answer has these keys.
@@ -181,29 +182,36 @@ Running:
   | `emela` | The version that `emela --version` prints |
   | `ok` | Whether the diagnostics include no error |
   | `diagnostics` | The diagnostics, in the order of `[diag]` |
-  | `rendered` | The text that the other commands write to standard error for the diagnostics, without color |
+  | `rendered` | The text that `emela check` writes to standard error for the diagnostics, including the last line with the counts, without color. Empty when there are no diagnostics |
   | `project` | `base` (the project directory), `entry` (null when there is none), `library_only` and `single_file`; null when no project was determined |
-  | `inputs` | The files and directories that the answer depends on |
-  | `output` | What `emit` wrote; null for `check`, when there is an error, and for a library-only project |
+  | `inputs` | `files` and `dirs`, the files and directories that the answer depends on; null when it depends on something else (below) |
+  | `output` | What `emit` wrote; null for `check`, when there is an error, and for a library-only project without `--tests` |
 
+- `project` and `inputs` are present when `ok` is false, as far as they were determined.
+- Every path in the answer is absolute, except the paths in `output`, which are relative to `output.dir` (below).
 - `api` goes up when a key is removed or changes its meaning, which MAY happen in any release. A key MAY be added without a change of `api`.
-- A diagnostic has `severity` (`error` or `warning`), `code` (null when it has none), `message`, `location` (null when it has none), `labels` (each with `message` and `location`) and `notes`. A location has `path`, `start` and `end`. `start` and `end` have `line` and `column`, counted from 1, with `column` in bytes of UTF-8; both are null when the location is a whole file or directory.
+- A diagnostic has `severity` (`error` or `warning`), `code` (null when it has none), `message`, `location` (null when it has none), `labels` and `notes`. `labels` are the secondary locations, each with `message` and `location`, in the order of their locations. `notes` is a list of strings, the notes and help of the diagnostic in the order they are printed, each as printed after `= ` (`note: ...`, `help: ...`).
+- A location has `path`, `start` and `end`. `start` and `end` have `line` and `column`, counted as in `[diag]`; both are null when the location is a whole file or directory.
 
 Inputs:
 
-- `inputs.files` lists every file whose contents or existence the answer or the output depends on: the `.emel` files, `Pome.toml` and `Pome.lock`, the files that `@external` points to, and the files copied to the output directory, of the project and of its dependencies. A file that was looked for and does not exist is listed too.
-- `inputs.dirs` lists every directory whose entries the answer or the output depends on. A subdirectory is listed by itself.
-- When the arguments, the environment variables and the compiler are the same, the contents and existence of `inputs.files` are unchanged, and the names of the entries of `inputs.dirs` are unchanged, the answer and the output are the same.
+- `inputs.files` lists every file whose contents or existence the answer or the output depends on: the `.emel` files, `Pome.toml` and `Pome.lock`, the files that `@external` points to, and the files copied to the output directory, of the project and of its dependencies (including the targets of `[replace]`). A file that was looked for and does not exist is listed too.
+- `inputs.dirs` lists every directory whose entries the answer or the output depends on: the source roots and their subdirectories, and the directories whose files are copied to the output directory. A subdirectory is listed by itself.
+- `check` and `emit --tests` also list the files and directories of the test root and of `[dev-dependencies]`; `emit` without `--tests` does not.
+- When the errors stop before a project is determined, `inputs` lists what was read or looked for (the path given, `Pome.toml`).
+- Both lists are sorted by path, and have no duplicates.
+- The answer and the output are the same as long as all of these are the same: the arguments, the current directory, the compiler, the values of the environment variables `EMELA_LIB_DIR`, `EMELA_POME_CACHE`, `EMELA_POMEPROXY`, `EMELA_POMEPRIVATE` and `EMELA_POMESUMDB`, the contents and existence of `inputs.files`, and the names of the entries of `inputs.dirs`. No other environment variable changes them.
+- `inputs` is null when the answer depends on something that is not a file, which is when a dependency could not be fetched. A tool runs the command again in that case.
 - The files bundled with the compiler are not listed. Those read from the directory of `EMELA_LIB_DIR` (`[cmd.lib-dir]`) are.
 - The files that a C source of a host includes are not listed: the C compiler reads them, and `emela compiler` does not.
 
 Output of `emit`:
 
-- `emit` writes the files that `emela build` with the same `--target` and `--out-dir` writes before it starts another program. The defaults of both options are those of `build`.
+- `emit` writes the files that `emela build` with the same `--target` and `--out-dir` writes before it starts another program. The defaults of both options are those of `build`. For a library-only project it writes nothing, as `build` does.
 - `--require-main` reports an entry without `main` as `emela run` does (E2009).
-- `--tests` writes the program that `emela test` runs instead, to the output directory of `[cmd.test.out-dir]` by default. `--filter <text>` selects the tests whose names contain the text (`[test.command]`). The program writes its results as in `[cmd.test.events]`.
-- `--no-opt` compiles without the optimization passes of the compiler. It does not change the meaning of the program.
-- `output` has these keys. The paths in it are relative to `dir`, except the C sources that are not copied there (`[target.native.output]`), which are absolute.
+- `--tests` writes the program that `emela test` writes instead, to the output directory of `[cmd.test.out-dir]` by default, on any target. `--filter <text>` selects the tests whose names contain the text (`[test.command]`). The program writes its results as in `[cmd.test.events]`.
+- `--filter` without `--tests`, and `--require-main` with `--tests`, are errors in the command-line arguments.
+- `output` has these keys. `dir` is absolute. The other paths in it are relative to `dir`, except the C sources that are not copied there (`[target.native.output]`), which are absolute.
 
   | Key | Value |
   |---|---|
@@ -211,13 +219,12 @@ Output of `emit`:
   | `dir` | The output directory |
   | `entry` | The file that the target starts with |
   | `files` | Every file written |
-  | `digest` | A hash of the paths and contents of `files`; null when the program uses host files of the project or of a dependency |
   | `packages` | The packages that the JS output imports, without the modules of the host (`node:`) |
   | `http_service` | Whether the program is an HTTP service (`[lib.http-service]`) |
   | `cc` | For `native`, `flags`, `sources`, `libs` and `executable`; null for the other targets |
-  | `tests` | With `--tests`, `names` (the selected tests, in the order they run), `filtered_out` (the number of the others) and `event_prefix` (`[cmd.test.events]`); null without it |
+  | `tests` | With `--tests`, `names` (the selected tests, in the order they run, named as in `[cmd.test.output]`), `filtered_out` (the number of the others) and `event_prefix` (`[cmd.test.events]`); null without it |
 
-- For `native`, running a C compiler (`[target.native.cc]`) in `dir` with `flags`, `-o`, `executable`, `sources` and `libs`, in this order, makes the executable that `emela build` makes with that compiler. `EMELA_CC` and `EMELA_CC_ARGS` are not read. The values are implementation-defined.
+- For `native`, running a C compiler (`[target.native.cc]`) in `dir` with `flags`, `-o`, `executable`, `sources` and `libs`, in this order, makes the executable that `emela build` makes with that compiler when `EMELA_CC_ARGS` is not set. `emela compiler` reads neither `EMELA_CC` nor `EMELA_CC_ARGS`. A tool that adds flags puts compile flags after `flags` and libraries after `libs`. The values are implementation-defined.
 
 ## Core and std from a directory `[cmd.lib-dir]`
 

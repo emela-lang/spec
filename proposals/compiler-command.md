@@ -3,7 +3,7 @@ title: emela compiler, the stages of the compiler for build tools
 authors: [Alliana]
 status: draft
 issue:
-touches: [cmd, cmd.compiler (new), cmd.test.events (new)]
+touches: [cmd, cmd.compiler (new), cmd.test.events (new), diag]
 requires: []
 related: [doctor-command, test-reporters]
 ---
@@ -12,7 +12,7 @@ related: [doctor-command, test-reporters]
 
 ## Summary
 
-ビルドツール向けのコマンド `emela compiler` を足す．`check` は検査だけをし，`emit` は出力を書いたところで止まる．どちらも結果を 1 つの JSON で標準出力に書き，C コンパイラ，JS のホスト，wasmtime は起動しない．
+Adds the command `emela compiler` for build tools. `check` only checks, and `emit` stops after it has written the output. Both write their result as one JSON object to standard output, and neither starts a C compiler, a JS host or wasmtime.
 
 ```sh
 emela compiler check
@@ -22,158 +22,113 @@ emela compiler emit --tests --filter parse
 
 ## Motivation
 
-`emela build` と `emela test` は，コンパイルと，その後の `cc` やテストの実行までを 1 回で済ませる．人が使うにはこれでよいが，間に入りたい道具には足りない．Emela で書くビルドパイプライン Cidery が，公式のリリースだけで動くようにしたときに失ったものは次のとおり．
+`emela build` and `emela test` compile and then run `cc` or the tests, in one step. That is enough for a person, and not for a tool that wants to act between the steps. Cidery, a build pipeline written in Emela, lost the following when it was made to run on the released compiler alone:
 
-- C コンパイラを選ぶ，間に挟む．`EMELA_CC` で差し替えられるのは 1 つのプログラムだけで，呼び出しは 1 回と決まっている（`[target.native.cc]`）
-- C の出力が同じなら `cc` を飛ばす．今はコメントを直しただけでも `cc` からやり直す
-- テストを別のホストで動かす．件数，失敗した assert の位置を値で受け取る．`plain` の出力（`[cmd.test.output]`）には，プログラムが書いた文字がそのまま混ざる
-- コンパイルエラーのコードと位置を値で受け取る．今は表示用の文を読み解くしかなく，その文は仕様の一部ではない（`[diag]`）
-- 読んだファイルが変わったときだけビルドし直す．今は判らないので，Cidery は `src` を全部読み，`Pome.toml` の `[replace]` と C の `#include` を自分で読み取っている
+- Choosing the C compiler, or wrapping it. `EMELA_CC` replaces one program, and it is called once (`[target.native.cc]`).
+- Skipping `cc` when the C output is the same. Today a change to a comment runs `cc` again.
+- Running the tests on another host, and receiving the number of tests and the location of a failed assert as values. The output of `plain` (`[cmd.test.output]`) has what the program wrote mixed into it.
+- Receiving the code and location of a compile error as values. Today a tool parses the text written for people, and that text is not part of the specification (`[diag]`).
+- Building again only when a file that was read has changed. Today this is not known, so Cidery reads all of `src`, and reads `[replace]` of `Pome.toml` and the `#include`s of C files by itself.
 
-今の回避策は 2 つある．
+There are two workarounds today:
 
-- `EMELA_CC=true emela build --target native` で，C を書かせて `cc` を空振りさせる．書かれる C のファイル名と内容は仕様にない（`[target.native.output]`）ので，何をどう `cc` に渡すかが判らない
-- `emela lsp` で診断を受け取る．出力は書けない
+- `EMELA_CC=true emela build --target native` makes the compiler write the C sources and run a `cc` that does nothing. The names and contents of the C files are not in the specification (`[target.native.output]`), so what to pass to `cc`, and how, is not known.
+- `emela lsp` gives the diagnostics. It does not write the output.
 
 ## Proposal
 
 ### Meaning
 
-#### 共通
+The rules are in `[cmd.compiler]` and `[cmd.test.events]`. This section gives the reasons for the ones that are a choice.
 
-- `emela compiler check [path]` と `emela compiler emit [path]`．`path` の決め方は `emela check` と同じ（`[cmd.build]`）
-- JSON のオブジェクト 1 つを標準出力に書く．診断も JSON に入り，標準エラー出力には書かない
-- 終了コードは `ok` が true なら 0，false なら 1．プロジェクトが見つからない，`Pome.toml` が壊れている，依存を取得できないときも，同じ形の JSON を返す
+#### The answer
 
-| キー | 内容 |
-|---|---|
-| `api` | 答えの形の版．キーを消すか意味を変えると上がる．キーを足しても上がらない |
-| `emela` | `emela --version` の版 |
-| `ok` | エラーの診断がない |
-| `diagnostics` | 診断の配列．`severity`（`error`，`warning`），`code`（ないときは null），`message`，`location`，`labels`，`notes` |
-| `rendered` | ほかのコマンドが標準エラー出力に書く文．色は付けない |
-| `project` | `base`，`entry`，`library_only`，`single_file`．プロジェクトが決まらなければ null |
-| `inputs` | 答えを左右するファイル `files` とディレクトリ `dirs` |
-| `output` | `emit` が書いたもの．`check`，エラーがあるとき，ライブラリだけのプロジェクトでは null |
+- One JSON object on standard output, with the diagnostics in it and nothing on standard error, so that a tool reads one thing. The errors found before there is a project (a path that does not exist, a broken `Pome.toml`, a dependency that cannot be fetched) are in the same form.
+- `rendered` is the text that `emela check` writes to standard error, so that a tool can show the diagnostics as the compiler does without rendering them itself.
+- A path in the answer is absolute, except in `output`, where it is relative to `output.dir`. The files in `output` are what a tool passes on (to `cc`, to a bundler), and a path relative to `dir` stays valid when the directory is moved.
+- `project` and `inputs` are present when `ok` is false, as far as they were determined, so that a tool can wait for the files to change before it tries again.
 
-#### inputs
+#### Columns
 
-- `files` は，内容か有無が答えか出力を左右するファイル．`.emel`，`Pome.toml`，`Pome.lock`，出力に写すファイル，`@external` が指すファイルが入る．`[replace]` の先と，依存の Pome のファイルも入る．探して見つからなかったファイル（`Pome.lock` など）も入る
-- `dirs` は，中の名前の一覧が左右するディレクトリ．`src` にファイルを足すと，どこからも import していなくても検査されるので，ファイルの一覧だけでは足りない．サブディレクトリは別の要素になる
-- 引数，環境変数，コンパイラが同じで，`files` の内容と有無，`dirs` の中の名前が変わらなければ，答えも出力も変わらない．呼ぶ側は，そのときコンパイルを飛ばせる
-- エラーのときも返す．直すべきファイルが変わるまで，やり直さずに済む
-- コンパイラに同梱のファイルは入らない．`EMELA_LIB_DIR`（`[cmd.lib-dir]`）から読んだものは入る
-- ホストの C が `#include` するファイルは入らない．コンパイラは読まず，読むのは C コンパイラなので，そちらに聞く（`-MD`）
+A column is counted in Unicode scalar values (code points), in the answer, in the text of diagnostics and in the locations of test failures. The implementation counts them this way today, and `[diag]` did not say how columns are counted. A column in UTF-8 bytes would make the answer and `rendered` disagree on the same line.
 
-`location` は `path`，`start`，`end`．`line` と `column` は 1 から数え，`column` は UTF-8 のバイト数．ファイルやディレクトリ全体を指すときは `start` と `end` が null．
+#### Inputs
 
-```json
-{
-  "severity": "error",
-  "code": "E2101",
-  "message": "cannot find value `nope` in this scope",
-  "location": {
-    "path": "/work/app/src/main.emel",
-    "start": { "line": 2, "column": 3 },
-    "end": { "line": 2, "column": 7 }
-  },
-  "labels": [],
-  "notes": []
-}
-```
+`inputs` is what lets a tool skip a compilation: when the files and directories it lists are unchanged, the answer and the output are the same.
+
+- `dirs` is needed besides `files`: a file added to `src` is checked even when nothing imports it, and a file added next to a host file is copied to the output.
+- The condition names everything else the answer depends on: the arguments, the current directory (paths in the arguments may be relative), the compiler, and the environment variables of `[cmd.compiler]`. No other environment variable changes the answer.
+- `check` and `emit --tests` read the test root and `[dev-dependencies]` (`[cmd.build]`, `[cmd.test.out-dir]`), and `emit` does not, so `inputs` differs between them.
+- When the answer depends on something that is not a file, `inputs` is null. This is the case of a dependency that could not be fetched: the network or a proxy may let the next try pass without any file changing. A tool reruns the command every time `inputs` is null.
+- The files that a C source of a host includes are not listed. The C compiler reads them, not `emela compiler`, so a tool asks the C compiler for them (`-MD`).
 
 #### emit
 
-- `--target`，`--out-dir` とその既定は `emela build` と同じ．`--tests` を付けると `emela test` と同じ
-- 書くファイルは，同じ引数の `emela build`（`--tests` なら `emela test`）が外のプログラムを起動する前に書くものと同じ
-- `--require-main`: `main` のないエントリを，`emela run` と同じ E2009 にする
-- `--tests`: `@test` の関数を動かすプログラムを書く．`--filter <文字列>` で名前を絞る（`[test.command]`）
-- `--no-opt`: IR の最適化をしない
+- `emit` writes what `emela build` (with `--tests`, `emela test`) writes before it starts another program, so a tool that runs `cc` or the tests itself gets the same program.
+- For a library-only project, `emit` without `--tests` writes nothing, as `emela build` does, and `output` is null. With `--tests` it writes the test program, as `emela test` does.
+- `cc` describes the call of the C compiler that `emela build` makes when `EMELA_CC_ARGS` is not set. `emela compiler` reads neither `EMELA_CC` nor `EMELA_CC_ARGS`: which compiler to run, and with which extra flags, is for the tool to decide. Extra compile flags go after `flags`, and extra libraries after `libs`, so that they can add include paths and link libraries without changing what the compiler chose.
+- `--experimental-<name>` is taken as by `emela check`, so a project that uses an experimental feature can be compiled by a tool.
 
-| `output` のキー | 内容 |
-|---|---|
-| `target`，`dir` | ビルド対象と出力先 |
-| `entry` | 最初に読まれるファイル．`dir` からの相対パス |
-| `files` | 書いたファイルすべて．`dir` からの相対パス |
-| `digest` | 書いたファイルのパスと内容のハッシュ．利用者のホストのファイルを使うプログラムでは null |
-| `packages` | JS の出力が import するパッケージの名前．`node:` のモジュールは含まない |
-| `http_service` | HTTP サービスか（`[lib.http-service]`） |
-| `cc` | native だけ．`flags`，`sources`，`libs`，`executable`．ほかの対象では null |
-| `tests` | `--tests` だけ．`names`（動く順），`filtered_out`，`event_prefix`．ほかでは null |
+#### Result lines
 
-native では，`dir` をカレントディレクトリにして `<cc> <flags> -o <executable> <sources> <libs>` を実行すると，`emela build` と同じ実行ファイルになる．`EMELA_CC` と `EMELA_CC_ARGS` は読まない．使うかどうかは呼ぶ側が決める．
+- A program written by `emit --tests` writes a line for each test as it ends, and `done` after the last. A tool runs it on any host and reads the results as values.
+- A result starts at `event_prefix` wherever it is in a line, and the text before it on that line is what the tests wrote. A test that writes no newline at the end would otherwise hide the result that follows it. This is how `emela test` reads the results today.
+- `event_prefix` is the fixed string U+001E followed by `emela-test ` (with a space). A prefix with a part that changes for each build would make the output depend on more than `inputs`. A test that writes the prefix itself makes a reader misread the results; U+001E is a control character that ordinary output does not contain.
+- Each result line is written whole and flushed before the next test starts, so a result is not lost when the program ends early.
+- When `done` is missing, the exit code says nothing more: the first selected test without a result is the one that was running (an early exit, `[cmd.test.outcome]`).
 
-```json
-"cc": {
-  "flags": ["-std=c11", "-O2", "-fno-strict-aliasing", "-pthread", "-I."],
-  "sources": ["main.c", "emela_runtime.c", "emela_core/std/console.c"],
-  "libs": ["-lm"],
-  "executable": "main"
-}
-```
+#### The form of the answer
 
-#### テストの結果
-
-`--tests` で書いたプログラムは，どの対象でも，テストが 1 つ終わるたびに標準出力へ 1 行書く．行は `event_prefix` で始まり，残りが JSON．それ以外の行は，テストが書いた文字．
-
-```text
-<event_prefix>{"event":"result","name":"adds","outcome":"ok"}
-<event_prefix>{"event":"result","name":"breaks","outcome":"defect","message":"assertion failed: 1 == 2\n  left: 1\n right: 2","location":"src/main.emel:15:15"}
-<event_prefix>{"event":"done"}
-```
-
-- `outcome` は `[cmd.test.outcome]` の結果の種類
-- 失敗があっても，最後まで動けば終了コードは 0．成否は行から決める
-- `done` がないまま終わったら，`names` のうち結果のない最初のテストの途中で終わっている（Early exit）
-
-### `spec/` の変更
-
-- `[cmd]`: 導入の一覧に `emela compiler` を足す
-- `[cmd.compiler]`（新）: コマンド，答えのキー，`api` の規則
-- `[cmd.test.events]`（新）: テストの結果の行
+`api` goes up when a key is removed or changes its meaning, and that may happen in any release. Only tools read the answer, and they can stop on an `api` they do not know. Adding a key does not change `api`.
 
 ## Diagnostics
 
-- [ ] 新しい診断はない．既存の診断を JSON で返す
+- [ ] None are added. The existing diagnostics are returned as JSON.
 
 ## Compatibility
 
-- 答えの形は，`api` を上げればどのリリースでも変えてよい．道具は `api` を見て，読めない版なら止まる
-- 新しいコマンドなので，今コンパイルできるプログラムも，今あるコマンドの動きも変わらない
-- 今は実装が自由に変えられるもの（C コンパイラのフラグ，テストの結果の行）の受け渡し方が仕様になる．フラグの値と C のファイル名は，今までどおり仕様にしない
+- A new command. No program that compiles today changes, and no existing command changes its behavior.
+- `[diag]` now says that columns are counted in code points. This is what the implementation does.
+- What the implementation could change freely so far (the flags of the C compiler, the result lines of the tests) is now handed over in a specified form. The values of the flags and the names of the C files stay unspecified.
 
 ## Implementation
 
-- 試作は emela-lang/emela の `experimental/compiler-api`（未 push）．ヘルプに出ない非公開のコマンドで，`api` は 2
-- emela-driver: `build` と `test` を，出力を書くまでとその後に分け，同じ処理を `emela compiler` からも使う．答えを作るのは `command/compiler.rs`
-- emela-cli: サブコマンド `compiler`
-- 試作は `inputs` をまだ返さない．`.emel` だけの `sources` を返すので，直しが要る
-- 確かめたこと
-  - 3 つの対象すべてで，`emela build` と同じファイルを書く
-  - PATH を空にしても動く（外のプログラムを起動しない）
-  - native の `--tests` を答えの `cc` のとおりにビルドすると動き，JS と同じ結果の行を書く
-- Cidery はこの試作の上で，C コンパイラの差し替え，出力が同じときの `cc` の省略，テストの結果の表示を実装していた（今のリリース版では外してある）
+- The prototype is in the branch `experimental/compiler-api` of emela-lang/emela. It is a hidden command, and its `api` is 2.
+- emela-driver: `build` and `test` are split into the steps up to writing the output and the steps after it, and `emela compiler` uses the first. The answer is made in `command/compiler.rs`.
+- emela-cli: the subcommand `compiler`.
+- The prototype does not return `inputs` yet. It returns `sources`, the `.emel` files that were read. `inputs` is added before this proposal is marked ready for review.
+- The prototype still has `digest` and `--no-opt`, which this proposal leaves out.
+- Checked so far:
+  - On all three targets, `emit` writes the same files as `emela build`.
+  - It works with an empty PATH (it starts no other program).
+  - A native `--tests` program built as `cc` says runs, and writes the same result lines as JS.
+- To be checked before the proposal is ready:
+  - The files of `emit` and `emit --tests` are those of `emela build` and `emela test` on all three targets.
+  - The answer for errors: a path that does not exist, a broken `Pome.toml`, a dependency that cannot be fetched.
+  - `inputs` notices an added file in `src` and next to a host file, a change to `[replace]`, a dependency Pome, and a file that `@external` points to.
+  - A test that writes no newline at the end, and a test that writes `event_prefix`.
+- Cidery replaced the C compiler, skipped `cc` when the output was the same, and showed test results on top of the prototype. The released version of Cidery does not do this yet.
 
 ## Alternatives
 
-- 今のコマンドに足す（`emela check --format json`，`emela build --emit-only --format json`）．`emela doctor --format json` の前例に揃い，コマンドも増えない．一方で `run` を除く 3 つのコマンドに，道具だけが使うフラグと，その組み合わせの規則が増える
-- 読んだ `.emel` だけを返す（試作の `sources`）．`Pome.toml` やホストのファイルの変更と，ファイルの追加に気づけない
-- 答えの形を変えるのを minor release だけにする．使うのは道具だけで，`api` を見れば読めるか判る
-- `emela build` が，答えと同じ内容のファイルを出力先に書く．エラーのときは書く先が決まらず，前の結果が残っていると取り違える
-- `emela lsp` に出力の要求を足す．1 回のビルドのために，常駐するプロセスとの通信が要る
-- Rust の crate として公開する．Emela や JS で書いた道具から使えず，コンパイラの内部の型まで約束することになる
+- Add flags to the existing commands (`emela check --format json`, `emela build --emit-only --format json`). This follows `emela doctor --format json` and adds no command, but three commands would get flags that only tools use, and rules for combining them.
+- Return only the `.emel` files that were read (the `sources` of the prototype). Changes to `Pome.toml` and to host files, and added files, would go unnoticed.
+- Change the form of the answer only in minor releases. Only tools read it, and `api` tells them whether they can.
+- Have `emela build` write a file with the same contents as the answer to the output directory. With an error there is no output directory to write to, and a file left by an earlier build would be taken for the result.
+- Add a request for the output to `emela lsp`. A single build would need a long-running process and a protocol.
+- Publish the compiler as a Rust crate. Tools written in Emela or JS could not use it, and it would commit to the internal types of the compiler.
+- Count columns in UTF-8 bytes. The answer and `rendered` would disagree on a line with characters outside ASCII, and so would the locations of test failures.
+- Make `event_prefix` contain a value that changes for each build, so that no test can write it by chance. The output would then change between builds of the same inputs.
+- Return `digest`, a hash of the paths and contents of the files written. A tool can compute it from `files`.
+- Take `--no-opt`, to compile without the optimization passes, and `--profile` (`[cmd.profile]`). `emela build` has no `--no-opt`, and `emit` follows `emela build`. Both can be added later without changing the rest.
+- `emela build --dry-run`, which writes nothing and runs no `cc` (a local draft, build-dry-run). A tool that wants only the diagnostics that depend on the target runs `emit` with a temporary `--out-dir`.
 
 ## Prior art
 
-- コンパイラの診断と成果物を，行ごとの JSON で返す: Cargo の `--message-format=json`
-- 実行せずに，外のコンパイラに渡すコマンド行をデータで渡す: compilation database（`compile_commands.json`）
-- テストの結果を，1 件ずつ機械が読む形で流す: Test Anything Protocol，`go test -json`
+- Returning the diagnostics and artifacts of a compiler as JSON, one per line: `--message-format=json` of Cargo.
+- Handing the command line for an external compiler over as data, without running it: compilation databases (`compile_commands.json`).
+- Streaming test results one at a time in a form for programs: the Test Anything Protocol, and `go test -json`.
 
 ## Open questions
-
-- `digest` を残すか．`files` があれば，呼ぶ側でも計算できる
-- `cc` のフラグに，プロファイル用のビルド（`[cmd.profile]`）を含めるか．試作の `emit` は `--profile` を取らない
-- `--no-opt` を入れるか．`emela build` の仕様には対応するフラグがない
-- 下書き build-dry-run（書かず，`cc` も呼ばない `emela build --dry-run`）との関係．対象に依る診断だけが欲しいときは，`emit` で一時ディレクトリに書けば足りる
 
 ## Decision
