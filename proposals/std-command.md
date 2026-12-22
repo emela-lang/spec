@@ -5,7 +5,7 @@ status: draft
 issue:
 touches: [lib.layers, api.std.command (new), api.std.process, target.wasm.external]
 requires: []
-related: [std-process, tcp]
+related: [std-process, tcp, windows-release]
 ---
 
 # Std.Command, running other programs
@@ -16,27 +16,21 @@ Adds `Std.Command` to the platform layer of std. Its effect `Command` has one op
 
 ```emel
 import Std.Bytes
-import Std.Command.{Command, CommandFailure, OutputTooLarge, ProgramNotFound}
-
-pub error GitFailed(message: String) derive Show
+import Std.Command.{Command, CommandFailure, OutputTooLarge, ProgramNotFound, UnexpectedExit}
 
 ## The name of the current branch.
 pub fn branch() -> String
-  fails GitFailed | ProgramNotFound | OutputTooLarge | CommandFailure
+  fails UnexpectedExit | ProgramNotFound | OutputTooLarge | CommandFailure
   uses { Command } {
-  cmd <- Command
-  output = cmd.run(Command.new("git", ["branch", "--show-current"]))
-  if !Command.success(output) {
-    fail GitFailed(message: output.stderr |> Bytes.decode_utf8 |> Option.or(""))
-  }
+  output = Command.run_success(Command.new("git", ["branch", "--show-current"]))
   output.stdout |> Bytes.decode_utf8 |> Option.or("") |> String.trim
 }
 ```
 
 - No shell is involved. The arguments reach the program as they are.
-- An exit code other than 0 is not a failure. It is in `status`.
+- An exit code other than 0 is not a failure of `run`. It is in `status`. `run_success` makes it one.
 - Neither an interruption of the waiting fiber nor Ctrl-C leaves the program, or what it has started, behind.
-- `SystemCommand` runs on JS and native. Using it on WASM is a compile error (E5001).
+- `SystemCommand` runs on JS and native, on POSIX systems. Using it on WASM is a compile error (E5001). On Windows, `run` fails.
 
 ## Motivation
 
@@ -61,14 +55,26 @@ The declarations and the rules are in `[api.std.command]`. This section gives th
 - `program` is looked up in the PATH that the program is given, not in the one of this process, so that `with_env("PATH", ...)` chooses the program as well as what the program finds. Every target looks it up by the same rules.
 - What no host can start (U+0000 in a string, `=` in the name of a variable) is CommandFailure with the same message on every target.
 
+#### Windows
+
+The rules of `[api.std.command]` are written for POSIX systems, and they do not hold on Windows:
+
+- A program in PATH is often a batch file next to a file of the same name without an extension (`npm` and `npm.cmd`). Finding it needs the extensions in PATHEXT, which the rule for PATH does not have.
+- A batch file is started by `cmd.exe`, which splits and expands the arguments. Starting it without a shell is not possible.
+- There are no process groups and no signals, so the rules for stopping a program and what it has started cannot be met.
+
+The JS target is supported on Windows (windows-release), so a program that uses `Command` compiles for it. There `run` of `SystemCommand` fails with CommandFailure without starting anything, so that a Windows user gets a failure and not a program that half works. Rules for Windows can be added in a later proposal without changing the API. `TestCommand` works there, so tests of code that uses `Command` run on Windows.
+
 #### The end of a program
 
 - `run` returns when the program has ended and its output is closed, so `stdout` and `stderr` are whole.
-- `max_output` bounds the memory that a program which does not stop writing can take. Its default is 64 MiB.
+- `max_output` bounds the memory that a program which does not stop writing can take. Its default is 64 MiB. A value less than 1 is a defect of `with_max_output`, as a `max` less than 1 is for `Tcp.read`.
+- `run_success` is for the calls where an exit code other than 0 means that something went wrong, which are most of the calls in build tools and scripts. Without it, each caller writes the check, and forgetting it is not a type error. It takes the Request and not the Output, so that UnexpectedExit can say which program failed. `program`, `status` and `stderr` are what a person needs to see when the failure reaches main.
 
 #### Leaving nothing behind
 
 - The program has a process group of its own. This is what makes it possible to stop the programs that it has started as well.
+- It also has a session of its own, so it has no controlling terminal. A program in another process group of the same session that reads the terminal is stopped by SIGTTIN, and `run` would wait until a timeout or Ctrl-C. Without a terminal, a program that asks a question (`git push` asking for credentials, `ssh` asking about a new host) fails at once when it opens the terminal. This is also the only choice on JS, where the way to give the child a process group of its own (`detached`) also gives it a session of its own; with a rule only for the group, native and JS would behave differently.
 - When the waiting fiber is interrupted, the interruption goes on only after the group has ended. After `Task.timeout(1000, || cmd.run(request))` returns `None`, nothing of the program runs.
 - Since the group is its own, the SIGINT that a terminal sends for Ctrl-C does not reach the program. `SystemCommand` therefore stops the programs it runs before SIGINT, SIGTERM or SIGHUP ends this process. The process then ends by that signal, so its parent sees the same as without `Command`.
 - No fiber runs while that happens. Otherwise a fiber would receive the result of a program that was stopped, and could start the next one.
@@ -76,7 +82,11 @@ The declarations and the rules are in `[api.std.command]`. This section gives th
 
 #### Request
 
-`Request` is not opaque: a handler of `Command` reads it. Cidery shows `program` and `args` in the plan of a build, and runs the same request with other arguments to ask a tool for its version. A later version will want more fields (see Alternatives), so the specification says that they may be added in a minor release, and that a program makes a Request with `new` and writes `..` in patterns of it.
+`Request` is opaque. A later version will want more fields: the time between SIGTERM and SIGKILL for each request, and how the standard streams are given (see Alternatives). With an opaque type a field is added together with a function that sets it, and no program stops compiling. With a type whose constructor is visible, every program that writes the constructor in full, or a pattern of it without `..`, would.
+
+A handler of `Command` still reads the request through `program`, `args` and `dir`. Cidery shows `program` and `args` in the plan of a build, and runs the same request with other arguments (`with_args`) to ask a tool for its version. Functions that read the other contents are added when a program needs them.
+
+Only the functions of the module make a Request, so they check what they are given: `with_max_output` makes a value less than 1 a defect.
 
 #### Tests
 
@@ -96,6 +106,7 @@ There is a prototype for emela 0.29.2 on JS and native.
 
 - JS uses `node:child_process`. Native uses `posix_spawn` and the event loop (`[ext.c-host]`), and a thread for each program that waits for its end.
 - Its tests cover the rules of `[api.std.command]` on both targets, except for a JS host without `node:child_process`. The rule about signals was checked with native, Node.js, Bun and Deno and each of the three signals, including a program that ignores SIGTERM and one that the program has started.
+- The prototype was written before `Request` became opaque and before `run_success`, the session of its own and the rule for Windows were added. They are not in it yet.
 - It has run on macOS only. It has not been tried on Linux. On JS, telling a process that has ended but was not collected from one that runs uses `/proc` there, and that code has not run yet.
 - When a caller is interrupted, the releases of the implementation of the operation it called end before the caller goes on (`[task.interrupt]`). The runtimes did not wait for them. That was fixed on its own in emela-lang/emela#1158.
 
@@ -106,7 +117,10 @@ There is a prototype for emela 0.29.2 on JS and native.
 - Return the output as a String. Output that is not UTF-8 (images, archives) could not be read. `Bytes.decode_utf8` is one more step.
 - Put it in `Std.Process`. That module is for what the process has exactly one of (std-process). A program can start any number of others.
 - Return a value for the running program, with operations to read its output and to wait for it. Development servers and reading output as it comes need this. How long such a value lives has to be decided first, and it would be opened with a `with`. `run` can be written on top of it, so `run` is not lost when it comes.
-- Let the program inherit the standard streams of this process. Showing the progress of a long build, and programs that ask questions, need this. It belongs with the previous item, in a later proposal. `Request` can get a field for it.
+- Let the program inherit the standard streams of this process. Showing the progress of a long build, and programs that ask questions, need this. It belongs with the previous item, in a later proposal. `Request` can get a field for it. The rule that the program has a session of its own is for `run` and does not bind that proposal: a program that answers questions on the terminal has to be in the foreground process group of the terminal, so that proposal will either leave the program in the process group of this process, and give up stopping what it starts, or give it the foreground of the terminal and take it back. Until then, the cost of the rule is that a program started by `run` cannot use the terminal.
+- Leave `Request` a type with a visible constructor, so that a handler can write a pattern of it. Each added field would then break programs that wrote the constructor in full or a pattern without `..`, and the specification could only ask them not to.
+- Leave out `run_success`, or make it `require_success(output)`. Without it, each Pome that runs programs writes its own error type and helper, and they are hard to replace when std gets one later. `require_success` takes only the output, so its error could not say which program failed.
+- Start the program on Windows, with the rules of PATHEXT and of `cmd.exe`. The rules for stopping a program would need another mechanism (job objects), and the native target does not run on Windows yet. This is for a later proposal.
 - Leave the program in the process group of this process. Ctrl-C would reach it, but an interruption could not stop what the program has started.
 - Leave programs running when a signal ends this process, and say so. A compiler that goes on after its build was stopped with Ctrl-C looks like a defect of the tool that started it.
 - Fix the time between SIGTERM and SIGKILL. No program should depend on it. The prototype waits 2 seconds.
