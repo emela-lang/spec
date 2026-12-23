@@ -57,7 +57,7 @@ A column is counted in Unicode scalar values (code points), in the answer, in th
 `inputs` is what lets a tool skip a compilation: when the files and directories it lists are unchanged, the answer and the output are the same.
 
 - `dirs` is needed besides `files`: a file added to `src` is checked even when nothing imports it, and a file added next to a host file is copied to the output.
-- The condition names everything else the answer depends on: the arguments, the current directory (paths in the arguments may be relative), the compiler, and the environment variables of `[cmd.compiler]`. No other environment variable changes the answer.
+- The condition names everything else the answer depends on: the arguments, the current directory (paths in the arguments may be relative), the compiler, the environment variables of `[cmd.compiler]`, and the home directory when `EMELA_POME_CACHE` is not set. The cache of Pomes is then under the home directory (`[module.pome]`), and the files of dependencies are listed by absolute path. No other environment variable changes the answer.
 - `check` and `emit --tests` read the test root and `[dev-dependencies]` (`[cmd.build]`, `[cmd.test.out-dir]`), and `emit` does not, so `inputs` differs between them.
 - When the answer depends on something that is not a file, `inputs` is null. This is the case of a dependency that could not be fetched: the network or a proxy may let the next try pass without any file changing. A tool reruns the command every time `inputs` is null.
 - The files that a C source of a host includes are not listed. The C compiler reads them, not `emela compiler`, so a tool asks the C compiler for them (`-MD`).
@@ -66,7 +66,11 @@ A column is counted in Unicode scalar values (code points), in the answer, in th
 
 - `emit` writes what `emela build` (with `--tests`, `emela test`) writes before it starts another program, so a tool that runs `cc` or the tests itself gets the same program.
 - For a library-only project, `emit` without `--tests` writes nothing, as `emela build` does, and `output` is null. With `--tests` it writes the test program, as `emela test` does.
-- `cc` describes the call of the C compiler that `emela build` makes when `EMELA_CC_ARGS` is not set. `emela compiler` reads neither `EMELA_CC` nor `EMELA_CC_ARGS`: which compiler to run, and with which extra flags, is for the tool to decide. Extra compile flags go after `flags`, and extra libraries after `libs`, so that they can add include paths and link libraries without changing what the compiler chose.
+- `entry` is the file that a host is started with, so a tool does not guess it from the target and the flags: the JS module (`serve.mjs` for an HTTP service, the launcher module with `--tests`) or `main.wasm`. It is null for `native`, because what runs is `cc.executable`, not a C source.
+- `cc` describes the call of the C compiler that `emela build` makes when `EMELA_CC_ARGS` is not set. `emela compiler` reads neither `EMELA_CC` nor `EMELA_CC_ARGS`: which compiler to run, and with which extra flags, is for the tool to decide.
+- A C compiler lets a later flag override an earlier one of the same kind, so a flag that a tool adds after `flags` can undo what the emitted C relies on (`-fstrict-aliasing` against `-fno-strict-aliasing`, `-ffast-math` against IEC 60559 arithmetic). `last` holds the flags that select those, and the tool puts them after its own compile flags, so that its flags add include paths, warnings or sanitizers without changing that choice. Extra libraries go after `libs`.
+- Whether the flags added by a tool or by `EMELA_CC_ARGS` may make an executable break the rules of `[target]` is emela-lang/spec#51. The answer there is expected to be that they may not, with `last` holding flags such as `-fno-fast-math -ffp-contract=off`; if it is the other way, `last` is empty. Either way the form of `cc` stays the same.
+- `wasmtime` gives the arguments that `emela run` and `emela test` pass to wasmtime, because they depend on what `main.wasm` imports (`[target.wasm.run]`): without them a tool would read the imports of the component itself to know whether to give access to the network.
 - `--experimental-<name>` is taken as by `emela check`, so a project that uses an experimental feature can be compiled by a tool.
 
 #### Result lines
@@ -79,7 +83,7 @@ A column is counted in Unicode scalar values (code points), in the answer, in th
 
 #### The form of the answer
 
-`api` goes up when a key is removed or changes its meaning, and that may happen in any release. Only tools read the answer, and they can stop on an `api` they do not know. Adding a key does not change `api`.
+`api` starts at 1, and goes up when a key is removed or changes its meaning, and when a key with a listed set of strings (`severity`, `outcome`) gets a new one, because a tool cannot act on a value it does not know. That may happen in any release. Only tools read the answer, and they can stop on an `api` they do not know. Adding a key does not change `api`.
 
 ## Diagnostics
 
@@ -93,11 +97,11 @@ A column is counted in Unicode scalar values (code points), in the answer, in th
 
 ## Implementation
 
-- The prototype is in the branch `experimental/compiler-api` of emela-lang/emela. It is a hidden command, and its `api` is 2.
+- The prototype is in the branch `experimental/compiler-api` of emela-lang/emela. It is a hidden command. Its `api` is 2, and goes back to 1.
 - emela-driver: `build` and `test` are split into the steps up to writing the output and the steps after it, and `emela compiler` uses the first. The answer is made in `command/compiler.rs`.
 - emela-cli: the subcommand `compiler`.
 - The prototype does not return `inputs` yet. It returns `sources`, the `.emel` files that were read. `inputs` is added before this proposal is marked ready for review.
-- The prototype still has `digest` and `--no-opt`, which this proposal leaves out.
+- The prototype still has `digest` and `--no-opt`, which this proposal leaves out. It does not return `cc.last` or `wasmtime` yet, and returns the C source as `entry` for `native`.
 - Checked so far:
   - On all three targets, `emit` writes the same files as `emela build`.
   - It works with an empty PATH (it starts no other program).
@@ -107,6 +111,8 @@ A column is counted in Unicode scalar values (code points), in the answer, in th
   - The answer for errors: a path that does not exist, a broken `Pome.toml`, a dependency that cannot be fetched.
   - `inputs` notices an added file in `src` and next to a host file, a change to `[replace]`, a dependency Pome, and a file that `@external` points to.
   - A test that writes no newline at the end, and a test that writes `event_prefix`.
+  - With `-ffast-math` and `-fstrict-aliasing` between `flags` and `last`, the executable gives the same results as JS (once emela-lang/spec#51 is answered).
+  - `wasmtime.args` of a program that uses `SystemTcp`, and of an HTTP service.
 - Cidery replaced the C compiler, skipped `cc` when the output was the same, and showed test results on top of the prototype. The released version of Cidery does not do this yet.
 
 ## Alternatives
@@ -119,6 +125,9 @@ A column is counted in Unicode scalar values (code points), in the answer, in th
 - Publish the compiler as a Rust crate. Tools written in Emela or JS could not use it, and it would commit to the internal types of the compiler.
 - Count columns in UTF-8 bytes. The answer and `rendered` would disagree on a line with characters outside ASCII, and so would the locations of test failures.
 - Make `event_prefix` contain a value that changes for each build, so that no test can write it by chance. The output would then change between builds of the same inputs.
+- Let the tool put its flags after `flags` with nothing after them. A flag such as `-ffast-math` would then undo what the emitted C relies on (emela-lang/spec#51).
+- Describe two calls of the C compiler, one for the emitted C and the runtime and one for the C of the project, and give the tool's flags only to the second. `[target.native.cc]` compiles everything in one call, and `cc` would no longer be the call that `emela build` makes.
+- Return whether a wasm program uses the network as a boolean. A tool would then have to know the flags of wasmtime that it stands for, and follow `[target.wasm.run]` when they change.
 - Return `digest`, a hash of the paths and contents of the files written. A tool can compute it from `files`.
 - Take `--no-opt`, to compile without the optimization passes, and `--profile` (`[cmd.profile]`). `emela build` has no `--no-opt`, and `emit` follows `emela build`. Both can be added later without changing the rest.
 - `emela build --dry-run`, which writes nothing and runs no `cc` (a local draft, build-dry-run). A tool that wants only the diagnostics that depend on the target runs `emit` with a temporary `--out-dir`.
