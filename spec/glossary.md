@@ -98,7 +98,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | queue | 待ち行列 |
 | bundled core, bundled std | 同梱の core、同梱の std |
 | external function | 外部関数 |
-| pure fn (an external function declared with `pure`, `[ext.decl]`). Not the same as a pure function, whose E and R are empty (`[type.judgment]`): the compiler checks that, and trusts a pure fn | pure fn |
+| pure fn (an external function declared with `pure`, `[ext.decl]`). Not the same as a pure function, whose E and R are empty (`[type.judgment]`): the compiler checks that, and trusts a pure fn. Nor the same as the constraint Pure on effect sets (`[type.effect-bound]`) | pure fn |
 | host | ホスト |
 | boundary type | 境界を越えられる型 |
 | entry adapter | 入口アダプタ |
@@ -172,4 +172,4 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | design flaw | 設計の不具合 |
 | last resort | 逃げ道 |
 
-Used as they are: defect, escape, fail, fails, use, uses, with, handler, layer, effect, Immediate, Async, task, fiber, Deferred, Prelude, Pome, trait, Tier.
+Used as they are: defect, escape, fail, fails, use, uses, with, handler, layer, effect, Immediate, Pure, Async, Io, task, fiber, Deferred, Prelude, Pome, trait, Tier.
