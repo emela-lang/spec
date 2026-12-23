@@ -1012,19 +1012,20 @@ The platform layer and the test layer (`[lib.layers]`). Runs another program and
 |---|---|---|
 | `Request` | `opaque type Request` | The program to run and how. Its contents are the program, its arguments, the directory, the environment, the standard input and `max_output` |
 | `EnvChange` | `enum EnvChange { Set(name: String, value: String), Unset(name: String) }` | A change to the environment variables given to the program |
-| `ExitStatus` | `enum ExitStatus { Exited(code: Int), Signaled(signal: Int) }` | How the program ended. `signal` is a POSIX signal number |
+| `ExitStatus` | `enum ExitStatus { Exited(code: Int), Signaled(signal: Int) }` | How the program ended. `signal` is the number of the signal on the system that ran the program, which differs between systems (SIGUSR1 is 10 on Linux and 30 on macOS) |
 | `Output` | `type Output(status: ExitStatus, stdout: Bytes, stderr: Bytes)` | How the program ended and what it wrote |
 | `ProgramNotFound` | `error ProgramNotFound(program: String)` | No program of that name |
 | `OutputTooLarge` | `error OutputTooLarge(program: String, limit: Int)` | The program wrote more than `max_output` bytes |
-| `CommandFailure` | `error CommandFailure(program: String, message: String)` | The program could not be started or waited for. `message` is the text of the host |
-| `UnexpectedExit` | `error UnexpectedExit(program: String, status: ExitStatus, stderr: Bytes)` | The program did not end with exit code 0, in `run_success` |
+| `CommandFailure` | `error CommandFailure(program: String, message: String)` | The program could not be started or waited for. `message` is given below |
+| `UnexpectedExit` | `error UnexpectedExit(program: String, status: ExitStatus, stderr: String)` | The program did not end with exit code 0, in `run_success`. `stderr` is its standard error decoded as UTF-8 |
 | `Command` | `effect Command` | Runs programs and waits for them |
 | `new`, `with_args`, `in_dir`, `with_env`, `without_env`, `clear_env`, `with_stdin`, `with_max_output` | | Make and change a Request |
 | `program`, `args`, `dir` | | Read a Request |
-| `success` | `(Output) -> Bool` | Whether `status` is `Exited(code: 0)` |
-| `run_success` | `(Request) -> Output` | `run`, and UnexpectedExit when the program did not succeed |
+| `success` | | Whether `status` is `Exited(code: 0)` |
+| `run_success` | | `run`, and UnexpectedExit when the program did not succeed |
 | `SystemCommand` | `handler SystemCommand: Command` | `node:child_process` on JS, `posix_spawn` on native. Requires Async and ProcessHost. Bundled in `Process` (`[api.std.process]`) |
-| `CommandScript` | `type CommandScript(answers: List[(String, List[String], Output)], received: List[Request])` | The state of TestCommand |
+| `Answer` | `enum Answer { Ran(output: Output), NotFound, TooLarge, CannotStart(message: String) }` | What TestCommand does for a request: return `output`, or fail with ProgramNotFound, OutputTooLarge or CommandFailure |
+| `CommandScript` | `type CommandScript(respond: fn(Request, Int) -> Option[Answer], received: List[Request])` | The state of TestCommand. `respond` takes a request and its count (from 0) |
 | `TestCommand` | `handler TestCommand: Command` | Requires `State[CommandScript]` |
 
 ```emel
@@ -1053,7 +1054,7 @@ pub fn run_success(request: Request) -> Output
 ```
 
 - `run` starts `program`, and returns after it has ended and its standard output and standard error are closed. An exit code other than 0 is not a failure: it is in `status`.
-- `run_success` calls `run` with `request`. When `success` of the output is false, it fails with UnexpectedExit, which has the program, the status and the standard error. Otherwise it returns the output.
+- `run_success` calls `run` with `request`. When `success` of the output is false, it fails with UnexpectedExit, which has the program, the status and the standard error. The standard error is decoded as UTF-8, with each maximal invalid subsequence replaced by U+FFFD. Otherwise it returns the output.
 - No shell is involved. Each element of `args` is one argument of the program, as it is.
 - A Request is made with `new` and changed with the other functions. `new` gives the program the directory and the environment of this process, an empty standard input, and a `max_output` of 67108864 (64 MiB).
 - `with_args` replaces the arguments and keeps the rest of the request.
@@ -1061,17 +1062,26 @@ pub fn run_success(request: Request) -> Output
 - `with_env` and `without_env` add a change to the environment. The changes are applied in order. `clear_env` starts from an empty environment and drops the changes made so far.
 - `with_stdin` writes `input` to the standard input of the program and then closes it. It is not a failure when the program ends before it has read all of it. The standard input of this process is never given to the program.
 - `with_max_output` with `bytes` less than 1 is a defect (``Command.with_max_output was given <bytes>, which is less than 1``).
-- A `program` without `/` is looked up in the PATH of the environment given to the program. With `/` it is the path of the file. Relative paths, in `program` and in PATH, are resolved from the directory the program runs in. When there is no such file, `run` fails with ProgramNotFound.
-- `run` fails with CommandFailure when the program cannot be started for another reason (a directory that does not exist, no permission). It does so without starting anything when a string of the request contains U+0000, and when the name of an environment variable is empty or contains `=`.
+- A `program` without `/` is looked up in the PATH of the environment given to the program, in the order of its entries. A file that is a directory, or that this process may not execute, is passed over. With `/` it is the path of the file. Relative paths, in `program` and in PATH, are resolved from the directory the program runs in. When there is no such file, `run` fails with ProgramNotFound. A path with `/` that names a directory, or a file that cannot be executed, is CommandFailure.
+- `run` fails with CommandFailure when the program cannot be started for another reason (a directory that does not exist, no permission). Its `message` is then the text of the host.
+- `run` fails with CommandFailure without starting anything in the cases below, with the `message` given, on every target:
+
+  | Case | `message` |
+  |---|---|
+  | `program` is empty | `the program is empty` |
+  | A string of the request contains U+0000 | `a string of the request contains U+0000` |
+  | The name of an environment variable is empty or contains `=` | ``the name of an environment variable is empty or contains `=` `` |
+  | `SystemCommand` on Windows, or on a JS host without `node:child_process` | `running a program is not supported on this platform` |
 - When the program has written more than `max_output` bytes to its standard output, or to its standard error, it is stopped and `run` fails with OutputTooLarge. What it wrote is dropped.
 - The program runs in a session and a process group of its own, which the programs it starts belong to unless they leave them. It has no controlling terminal, so opening the terminal fails in it. To stop the program is to send SIGTERM to the group, and SIGKILL if something of the group is left after an implementation-defined time, and to wait until all of it has ended.
 - When the fiber waiting in `run` is interrupted, the program is stopped, and the interruption goes on after that (`[task.interrupt]`). There is no timeout: write it with `Task.timeout` (`[task.combinators]`). Several `run`s MAY wait at the same time.
 - When SIGINT, SIGTERM or SIGHUP ends this process, every program that `SystemCommand` is running is stopped first, and then the process ends by that signal. No fiber of this program runs in between. A signal that the process ignores stops nothing.
 - Command is not Immediate (`[type.effect-bound]`), so it cannot be used inside the callback of an external function.
-- `SystemCommand` requires the host kind ProcessHost (`[effect.host-kind]`). It is not available on WASM (`[target.wasm.external]`). On Windows, and on a JS host without `node:child_process`, its `run` fails with CommandFailure without starting anything.
-- The `run` of `TestCommand` adds the request to `received` and resumes at once with the first of `answers` whose program and arguments are those of the request. When there is none, it is a defect (``TestCommand has no answer for `<program and arguments, separated by spaces>` ``). It never fails. It behaves the same on every platform, Windows included.
+- `SystemCommand` requires the host kind ProcessHost (`[effect.host-kind]`). It is not available on WASM (`[target.wasm.external]`). On Windows, and on a JS host without `node:child_process`, its `run` fails with CommandFailure without starting anything (above).
+- `SystemCommand` has no state. Its init and release call no external function, so a `with` that names it, or `Process`, reaches no external function of it until `run` is called (`[ext.decl]`).
+- The `run` of `TestCommand` appends the request to the end of `received` and then calls `respond` with the request and the length of `received` before the append. It resumes at once: with `output` for `Ran`, and with ProgramNotFound, OutputTooLarge (with the `max_output` of the request as `limit`) or CommandFailure (with `message`) for `NotFound`, `TooLarge` and `CannotStart`. The `program` of each error is that of the request. When `respond` returns None, it is a defect (``TestCommand has no answer for `<command>` ``), where `<command>` is the program followed by the arguments, each word written as in the line ``running `<command>` `` of `[cmd.build]`. It behaves the same on every platform, Windows included.
 
-impl (`[trait.derive]`): `Request`, `EnvChange`, `ExitStatus`, `Output` and `CommandScript` have `derive Eq, Show`. Every error has `derive Show`.
+impl (`[trait.derive]`): `Request`, `EnvChange`, `ExitStatus`, `Output` and `Answer` have `derive Eq, Show`. Every error has `derive Show`. What Show writes for a `Request` is not specified, and MAY change when a field is added to it.
 
 ### Std.FileSystem (`std/file_system.emel`, `std/file_system.mjs`, `std/file_system.c`) `[api.std.file-system]`
 
