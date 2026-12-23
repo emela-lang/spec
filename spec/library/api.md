@@ -579,25 +579,15 @@ The mutable state of `[effect.state]`. The handler State is built in.
 |---|---|---|---|
 | `State` (effect) | `effect State[S] { fn get() -> S; fn set(value: S) -> (); fn update(f: fn(S) -> S) -> () }` | Emela | Reads and writes a state of type `S` |
 | `State` (handler) | `@intrinsic handler State[S](initial: S): State[S]` | intrinsic | Opens a state whose initial value is `initial`. Its release does nothing |
-| `run` | `run[S, A, E, R](initial: S, body: fn() -> A fails E uses { State[S], R }) -> (A, S) fails E uses { R }` | Emela | `@deprecated`, remains for one minor version. Opens `State(initial)` without a name, runs `body`, and returns the value and the final state. On failure, the state is discarded |
 
 ```emel
 import Std.State.{State}
-
-fn count() -> Int uses { State[Int] } {
-  st <- State[Int]
-  st.update(|n| n + 1)
-  st.get()
-}
 
 fn bump(c: use State[Int]) {
   c.update(|n| n + 1)
 }
 
 fn main() {
-  with State(0) {
-    n = count()
-  }
   with hits = State(0), misses = State(0) {
     bump(hits)
     last = (hits.get(), misses.get())
@@ -613,7 +603,7 @@ The platform layer and the test layer (`[lib.layers]`).
 |---|---|---|
 | `Console` | `effect Console { fn print_line(text: String) -> (); fn print_error_line(text: String) -> () }` | Writes one line at a time to standard output and standard error. Does not fail |
 | `SystemConsole` | `handler SystemConsole: Console` | The host's standard output and standard error (`console.log` and `console.error` on JS, `stdout` and `stderr` on native). Has no state |
-| `TestConsole` | `handler TestConsole: Console` | Appends the lines of `print_line` to `State[List[String]]` in the order written. Discards `print_error_line`. Listed together with an item `State(...)` (`[effect.state]`) |
+| `TestConsole` | `handler TestConsole(out: use State[List[String]], err: use State[List[String]]): Console` | Appends the lines of `print_line` to the state `out` and those of `print_error_line` to the state `err`, in the order written (`[effect.state]`). init takes the two capabilities: `TestConsole(out:, err:)` |
 
 ```emel
 import Std.Console.{Console, SystemConsole}
@@ -640,16 +630,13 @@ The platform layer and the test layer (`[lib.layers]`). What the process has exa
 | error | `InvalidInput`, `StdinFailure(message: String)` | InvalidInput when standard input is not valid UTF-8. StdinFailure when the host cannot read standard input; `message` is the host's text |
 | `Stdin` | `effect Stdin { suspend fn read_line() -> Option[String] fails InvalidInput \| StdinFailure; suspend fn read_text() -> String fails InvalidInput \| StdinFailure }` | Reads standard input as text (UTF-8). `read_line` returns the next line without its line terminator, and `None` at the end of the input. `read_text` returns the rest of the input, line terminators included, and `""` at the end of the input |
 | `SystemStdin` | `handler SystemStdin: Stdin` | The standard input of the process. `process.stdin` on JS and file descriptor 0 on native. Requires Async. Has no state |
-| `StdinLines` | `type StdinLines(lines: List[String])` | The state of TestStdin: the lines not read yet |
-| `TestStdin` | `handler TestStdin: Stdin` | Kept in `State[StdinLines]` and resumes immediately. Does not raise InvalidInput or StdinFailure |
+| `TestStdin` | `handler TestStdin(lines: use State[List[String]]): Stdin` | Reads the lines not read yet from the state `lines`, whose capability init takes (`TestStdin(lines:)`), and resumes immediately. Does not raise InvalidInput or StdinFailure |
 | `Stdout` | `effect Stdout { fn print(text: String) -> (); fn print_line(text: String) -> () }` | Writes to the standard output of the process. `print` writes `text` as is, and `print_line` writes `text` followed by `\n`. Does not fail |
 | `Stderr` | `effect Stderr { fn print(text: String) -> (); fn print_line(text: String) -> () }` | The same for the standard error of the process |
 | `SystemStdout` | `handler SystemStdout: Stdout` | File descriptor 1, written synchronously, on JS, `stdout` on native, and `write-via-stream` of `wasi:cli/stdout@0.3.0` on WASM. Has no state |
 | `SystemStderr` | `handler SystemStderr: Stderr` | File descriptor 2, written synchronously, on JS, `stderr` on native, and `write-via-stream` of `wasi:cli/stderr@0.3.0` on WASM. Has no state |
-| `StdoutText` | `type StdoutText(text: String)` | The state of TestStdout: everything written so far |
-| `StderrText` | `type StderrText(text: String)` | The state of TestStderr: everything written so far |
-| `TestStdout` | `handler TestStdout: Stdout` | Appends what is written to `text` of `State[StdoutText]`, with `\n` after the text of `print_line` |
-| `TestStderr` | `handler TestStderr: Stderr` | Appends what is written to `text` of `State[StderrText]`, with `\n` after the text of `print_line` |
+| `TestStdout` | `handler TestStdout(out: use State[String]): Stdout` | Appends what is written to the state `out`, whose capability init takes (`TestStdout(out:)`), with `\n` after the text of `print_line` |
+| `TestStderr` | `handler TestStderr(err: use State[String]): Stderr` | Appends what is written to the state `err`, whose capability init takes (`TestStderr(err:)`), with `\n` after the text of `print_line` |
 | `ExitCode` | `opaque type ExitCode` | The exit code of a program. Its contents are an Int from 0 to 255 |
 | `exit_code` | `exit_code(code: Int) -> ExitCode` | The exit code `code`. A `code` outside 0 to 255 is a defect. Implemented in Emela |
 | `exit_code_to_int` | `exit_code_to_int(code: ExitCode) -> Int` | The number of the exit code. Implemented in Emela |
@@ -678,7 +665,7 @@ Stdin:
 - Waiting for input does not stop other tasks on any target.
 - SystemStdin does not hold the host open: a program that has no operation of Stdin waiting ends when its main ends, even if standard input is still open (a terminal, for example).
 - Under `emela test`, standard input is not passed to the program (`[cmd.test.output]`). SystemStdin reads it as an empty input.
-- `read_line` of TestStdin removes the first element of `lines` and returns it, or returns `None` when `lines` is empty. `read_text` returns the elements of `lines` joined with `\n` and sets `lines` to `[]`.
+- `read_line` of TestStdin removes the first element of the list in the state `lines` and returns it, or returns `None` when the list is empty. `read_text` returns the elements of the list joined with `\n` and sets the state to `[]`.
 
 Stdout and Stderr:
 
@@ -698,7 +685,7 @@ ExitCode:
 - The constants are named with the prefix `EXIT_` because a const is used through an import, not as a qualified name (`[grammar.expr]`), so its name appears in user code on its own.
 - The upper bound 255 comes from the exit status of POSIX processes and the argument of `exit-with-code` of WASI, which are 8 bits wide.
 
-impl (`[trait.derive]`): StdinLines has `derive Eq, Show`. Both errors have `derive Show`.
+impl (`[trait.derive]`): both errors have `derive Show`.
 
 impl of `ExitCode` (`[trait.derive]`, `[trait.builtin]`): `derive Eq, Show`. The Show impl gives `ExitCode(2)`.
 
@@ -737,7 +724,7 @@ fn main() {
 |---|---|---|
 | `Clock` | `effect Clock { suspend fn sleep(ms: Int) -> (); fn now() -> Instant }` | Waits (a negative value is the same as 0). The current point in time |
 | `SystemClock` | `handler SystemClock: Clock` | `sleep` waits on `setTimeout` through an `@external suspend fn` (an interruption clears the timer, `[ext.call]`), and `now` is `Date.now()` (`timespec_get` on native). On native, `sleep` waits on a timer of the runtime's event loop (`em_after`); when interrupted, it completes at once and clears the timer (`[ext.c-host]`). Has no state. Requires Async (`[effect.async]`) |
-| `TestClock` | `handler TestClock: Clock` | The time is a virtual time in `State[Instant]` (`[effect.state]`). `sleep(ms)` really waits; when no fiber can make progress and the host has no pending work, the clock advances to the earliest scheduled time and wakes that sleeper (at the same time, in call order; a negative value is 0). `now` is that time. Requires Async. The waiting external function `when_stalled` is held by the runtime on both JS and native (`em_when_stalled` on native) |
+| `TestClock` | `handler TestClock(now: use State[Instant]): Clock` | The time is a virtual time (`[effect.state]`) in the state `now`, whose capability init takes (`TestClock(now:)`). `sleep(ms)` really waits; when no fiber can make progress and the host has no pending work, the clock advances to the earliest scheduled time and wakes that sleeper (at the same time, in call order; a negative value is 0). `now` is that time. Requires Async. The waiting external function `when_stalled` is held by the runtime on both JS and native (`em_when_stalled` on native) |
 
 - The time that sleep waits follows the precision of the timer, and its accuracy is not guaranteed.
 - When a TestClock sleep wakes up, if the time in the state is already later than the wake-up time, the time is not advanced (nor moved back).
@@ -771,7 +758,7 @@ Concurrency (`[task]`). Used with `import Std.Task.{Task}`.
 | `TaskGroup` | `@intrinsic effect TaskGroup[E, R] { fn start[A](f: fn() -> A fails E uses { R }) -> Task[A] }` | built-in | The capability to start tasks whose results are awaited. Only `Group` provides it |
 | `Spawn` | `@intrinsic effect Spawn[E, R] { fn start(f: fn() -> () fails E uses { R }) -> () }` | built-in | The capability to start tasks whose results are not awaited. Only `Background` provides it |
 | `Group` | `@intrinsic handler Group[E, R]: TaskGroup[E, R]` | intrinsic | When the body ends, interrupts the tasks left and waits until they have unwound. A failure of a task interrupts its siblings and fails the with |
-| `Background` | `@intrinsic handler Background[E, R]: Spawn[E, R]`, `init(on_failure: fn(Cause[E]) -> () uses { R })` | intrinsic | When the body ends, waits until the tasks have ended, including the ones they start while it waits. It does not close, so a start on it is never a defect. A failure of a task goes to `on_failure` (`[task.background]`) |
+| `Background` | `@intrinsic handler Background[E, R]: Spawn[E, R]`, `init(on_failure: fn(Cause[E]) -> () uses { R })` | intrinsic | When the body ends, waits until the tasks have ended, including the ones started while it waits. It does not close, so a start on it is never a defect. A failure of a task goes to `on_failure` (`[task.background]`) |
 | `join` | `join[A](task: Task[A]) -> A uses { Async }` | intrinsic | Waits for the task to finish and returns its value |
 | `all` | `all[A, E, R](fs: List[fn() -> A fails E uses { R }]) -> List[A] fails E uses { Async, R }` | Emela | Runs all of them concurrently and collects the results in the original order |
 | `race` | `race[A, E, R](fs: List[fn() -> A fails E uses { R }]) -> A fails E uses { Async, R }` | Emela | Takes the first one to finish and interrupts the rest |
@@ -851,10 +838,10 @@ The client effect, its errors, and the entry adapter for HTTP services. Requests
 | `post` | `post(url: String, body: String) -> Response fails ... uses { Http }` | Sends a POST with a body |
 | `SystemHttp` | `handler SystemHttp: Http` | JS `fetch`. Follows redirects and does not store cookies. Requires Async |
 | `TestServer` | `type TestServer(respond: fn(Request, Int) -> Option[Response], sent: List[Request])` | The counterpart of TestHttp. `respond` takes a request and its count (from 0) |
-| `TestHttp` | `handler TestHttp: Http` | The state is `State[TestServer]`. Appends the request to `sent` and resumes immediately with the response from `respond`. `None` means ConnectionFailed |
+| `TestHttp` | `handler TestHttp(server: use State[TestServer]): Http` | The state is `server`, whose capability init takes (`TestHttp(server:)`). Appends the request to `sent` and resumes immediately with the response from `respond`. `None` means ConnectionFailed |
 | `Incoming` | `@external type Incoming` | The request as the host handed it over. Used only when writing an export by hand |
 | `Outgoing` | `@external type Outgoing` | The response for the host to send |
-| `serve` | `serve[E, F](app: fn(Request) -> Response fails E uses { Spawn[F, { Async }], Async }, incoming: Incoming) -> Outgoing uses { Async }` | An entry adapter (`[ext.entry]`). `@entry(Http.serve)` makes the fn the entry of an HTTP service (`[lib.http-service]`) |
+| `serve` | `serve[E, F](app: fn(Request, use Spawn[F, { Async, ProcessHost }]) -> Response fails E uses { Async, ProcessHost }, incoming: Incoming) -> Outgoing uses { Async, ProcessHost }` | An entry adapter (`[ext.entry]`). `@entry(Http.serve)` makes the fn the entry of an HTTP service (`[lib.http-service]`) |
 
 - `request`, `add_header`, `header`, `headers`, `encode_query`, `require_ok`, and `response` remain for one minor version with `@deprecated`, pointing to their new places (`Request.new`, `Request.add_header`, `Response.header`, `Response.header_values`, `Request.encode_query`, `Response.require_ok`, `Response.new`).
 - The message of ConnectionFailed is the text of the host's exception. If cause information is available, the cause's code and text, joined by a space, are appended after `: ` (`fetch failed: ECONNREFUSED connect ECONNREFUSED 127.0.0.1:1234`). The text depends on the host.
@@ -873,12 +860,11 @@ import Std.State.{State}
 
 @test
 fn fetches() {
-  server = TestServer(respond: |req, n| Some(Response.new(200, "ok")), sent: [])
-  with State(server), TestHttp {
-    res = Http.get("https://example.com")
+  start = TestServer(respond: |req, n| Some(Response.new(200, "ok")), sent: [])
+  with server = State(start) {
+    res = with TestHttp(server:) { Http.get("https://example.com") }
     assert res.body == "ok"
-    after <- State[TestServer]
-    assert List.length(after.get().sent) == 1
+    assert List.length(server.get().sent) == 1
   }
 }
 ```
@@ -982,7 +968,7 @@ The platform layer and the test layer (`[lib.layers]`). Handles only text (UTF-8
 | `remove` | `suspend fn remove(path: String) -> () fails FileNotFound \| FileAccessDenied \| DirectoryNotEmpty \| FileSystemFailure` | Deletes a file or an empty directory |
 | `SystemFileSystem` | `handler SystemFileSystem: FileSystem` | `node:fs/promises` on JS. On native, it calls the POSIX functions synchronously inside an external function and completes immediately (other fibers are also stopped during reads and writes). Has no state |
 | `TestFiles` | `type TestFiles(files: List[(String, String)], directories: List[String])` | The state of TestFileSystem. files is in path order. The ancestors of files and directories are also treated as directories |
-| `TestFileSystem` | `handler TestFileSystem: FileSystem` | Kept in `State[TestFiles]` and resumes immediately. Errors follow the same rules as SystemFileSystem. Does not raise FileAccessDenied, InvalidText, or FileSystemFailure |
+| `TestFileSystem` | `handler TestFileSystem(files: use State[TestFiles]): FileSystem` | Kept in the state `files`, whose capability init takes (`TestFileSystem(files:)`), and resumes immediately. Errors follow the same rules as SystemFileSystem. Does not raise FileAccessDenied, InvalidText, or FileSystemFailure |
 
 - The System handler requires the host kind `ProcessHost` (`[effect.host-kind]`).
 - SystemFileSystem maps host errors as follows. ENOENT and ENOTDIR are FileNotFound, EACCES and EPERM are FileAccessDenied, and everything else is FileSystemFailure (message is the host's text). However, EISDIR in read_text, write_text, and append_text is IsADirectory; ENOTDIR in list_directory is NotADirectory; ENOTDIR and EEXIST in create_directory are NotADirectory; and ENOTEMPTY and EEXIST in remove are DirectoryNotEmpty.
@@ -1024,7 +1010,7 @@ The value layer (`[lib.layers]`). Pure functions that build path strings. Only `
 
 | Declaration | Contents | Description |
 |---|---|---|
-| `Platform` | `layer Platform { SystemConsole, SystemClock, SystemRandom, SystemHttp }` | The System handlers that every host has. Requires no host kind. To replace some of them, list the replacements after it, as in `with Platform, TestClock { ... }` |
+| `Platform` | `layer Platform { SystemConsole, SystemClock, SystemRandom, SystemHttp }` | The System handlers that every host has. Requires no host kind. To replace some of them, list the replacements after it, as in `with Platform, TestClock(now:) { ... }`, where `now` is the capability of a State (`[effect.state]`) |
 
 - The order of the list has no meaning (`[effect.layer]`). SystemClock and SystemHttp require Async, so Async remains in the R of `with Platform { ... }`. In main and test functions, the runtime provides Async.
 
@@ -1050,20 +1036,23 @@ import Std.State.{State}
 
 @test
 fn greets() {
-  with State([]), TestConsole {
-    greet(1)
-    lines <- State[List[String]]
-    assert lines.get() == ["Hello, 1!"]
+  with out = State([]), err = State([]) {
+    with TestConsole(out:, err:) { greet(1) }
+    assert out.get() == ["Hello, 1!"]
+    assert err.get() == []
   }
 }
 
 @test
 fn waits() {
-  with State(Instant.from_unix_milliseconds(0)), TestClock {
-    clock <- Clock
-    clock.sleep(1000)
-    time <- State[Instant]
-    assert Instant.to_unix_milliseconds(time.get()) == 1000
+  with now = State(Instant.from_unix_milliseconds(0)) {
+    with TestClock(now:) {
+      clock <- Clock
+      clock.sleep(1000)
+    }
+    assert Instant.to_unix_milliseconds(now.get()) == 1000
   }
 }
 ```
+
+- The test handlers take the capabilities of their states as arguments of init (`[effect.state]`). The states of several test handlers are opened in one with, and the handlers are listed in the with inside it (`with now = State(...), out = State([]), err = State([]) { with TestClock(now:), TestConsole(out:, err:) { ... } }`).
