@@ -53,7 +53,8 @@ The declarations and the rules are in `[api.std.command]`. This section gives th
 
 - An argument is never split or expanded, so a value with a space, a quote or `*` is safe to pass. A program that wants a shell says so: `Command.new("sh", ["-c", script])`.
 - `program` is looked up in the PATH that the program is given, not in the one of this process, so that `with_env("PATH", ...)` chooses the program as well as what the program finds. Every target looks it up by the same rules.
-- What no host can start (U+0000 in a string, `=` in the name of a variable) is CommandFailure with the same message on every target.
+- What no host can start (an empty program, U+0000 in a string, `=` in the name of a variable) is CommandFailure with the same message on every target, given in `[api.std.command]`. Otherwise the message is the text of the host, which differs between hosts.
+- In PATH, a directory or a file that may not be executed is passed over, and the search goes on. A directory named `git` in an early entry of PATH does not hide the `git` of a later one.
 
 #### Windows
 
@@ -70,6 +71,7 @@ The JS target is supported on Windows (windows-release), so a program that uses 
 - `run` returns when the program has ended and its output is closed, so `stdout` and `stderr` are whole.
 - `max_output` bounds the memory that a program which does not stop writing can take. Its default is 64 MiB. A value less than 1 is a defect of `with_max_output`, as a `max` less than 1 is for `Tcp.read`.
 - `run_success` is for the calls where an exit code other than 0 means that something went wrong, which are most of the calls in build tools and scripts. Without it, each caller writes the check, and forgetting it is not a type error. It takes the Request and not the Output, so that UnexpectedExit can say which program failed. `program`, `status` and `stderr` are what a person needs to see when the failure reaches main.
+- `stderr` of UnexpectedExit is a String, so that the derived Show writes it as text when the failure reaches main (`stderr: "fatal: not a git repository\n"`). As Bytes it would be shown as `Bytes.hex("…")` (`[api.std.bytes]`). Bytes that are not UTF-8 are replaced by U+FFFD, as for the arguments of this process (`[api.std.process]`). A caller that needs the bytes uses `run` and `success`.
 
 #### Leaving nothing behind
 
@@ -88,9 +90,15 @@ A handler of `Command` still reads the request through `program`, `args` and `di
 
 Only the functions of the module make a Request, so they check what they are given: `with_max_output` makes a value less than 1 a defect.
 
+`Request` has `derive Show` for tests and debugging, but what it writes is not specified: the derived Show writes the contents, so it would change each time a field is added.
+
 #### Tests
 
-`TestCommand` answers from a list and keeps the requests it received. A request without an answer is a defect and not ProgramNotFound: otherwise a test could not tell a forgotten answer from the case of a missing program. A test of a failure uses a handler that fails.
+`TestCommand` answers with a function, `respond`, and keeps the requests it received. The function takes the whole request and its count, so a test can answer differently by the count (a retry that fails once and then succeeds), by the directory (two checkouts), and with a failure (`bun` not found, so that the caller falls back to `node`). `Answer` gives the failures as values, so a test writes them without a handler of its own.
+
+- `respond` returns `Option[Answer]`, and None is a defect and not ProgramNotFound: otherwise a test could not tell a forgotten answer from the case of a missing program.
+- The request is appended to the end of `received` before `respond` is called, and the count is the length before the append. A test compares `received` with `==` and gets the order of the calls.
+- `CommandScript` holds a function, so it has neither Eq nor Show.
 
 ## Diagnostics
 
@@ -100,13 +108,15 @@ None are added. Reaching `run` of `SystemCommand` on WASM is E5001 (`[ext.decl]`
 
 Only additions. No program changes its meaning. The module is under `Std`, so it does not collide with a module of a user.
 
+`Process` gets `SystemCommand`, and `Process` is also written on WASM, where `SystemTcp` runs. `[api.std.command]` says that `SystemCommand` has no state and that its init and release call no external function, so a WASM program with `with Process` that does not call `run` does not become E5001.
+
 ## Implementation
 
 There is a prototype for emela 0.29.2 on JS and native.
 
 - JS uses `node:child_process`. Native uses `posix_spawn` and the event loop (`[ext.c-host]`), and a thread for each program that waits for its end.
 - Its tests cover the rules of `[api.std.command]` on both targets, except for a JS host without `node:child_process`. The rule about signals was checked with native, Node.js, Bun and Deno and each of the three signals, including a program that ignores SIGTERM and one that the program has started.
-- The prototype was written before `Request` became opaque and before `run_success`, the session of its own and the rule for Windows were added. They are not in it yet.
+- The prototype was written before `Request` became opaque and before `run_success`, the session of its own, the rule for Windows, `respond` and `Answer` of `TestCommand`, and the fixed messages of CommandFailure were added. They are not in it yet.
 - It has run on macOS only. It has not been tried on Linux. On JS, telling a process that has ended but was not collected from one that runs uses `/proc` there, and that code has not run yet.
 - When a caller is interrupted, the releases of the implementation of the operation it called end before the caller goes on (`[task.interrupt]`). The runtimes did not wait for them. That was fixed on its own in emela-lang/emela#1158.
 
@@ -119,6 +129,11 @@ There is a prototype for emela 0.29.2 on JS and native.
 - Return a value for the running program, with operations to read its output and to wait for it. Development servers and reading output as it comes need this. How long such a value lives has to be decided first, and it would be opened with a `with`. `run` can be written on top of it, so `run` is not lost when it comes.
 - Let the program inherit the standard streams of this process. Showing the progress of a long build, and programs that ask questions, need this. It belongs with the previous item, in a later proposal. `Request` can get a field for it. The rule that the program has a session of its own is for `run` and does not bind that proposal: a program that answers questions on the terminal has to be in the foreground process group of the terminal, so that proposal will either leave the program in the process group of this process, and give up stopping what it starts, or give it the foreground of the terminal and take it back. Until then, the cost of the rule is that a program started by `run` cannot use the terminal.
 - Leave `Request` a type with a visible constructor, so that a handler can write a pattern of it. Each added field would then break programs that wrote the constructor in full or a pattern without `..`, and the specification could only ask them not to.
+- Keep `stderr` of UnexpectedExit as Bytes, and write its Show by hand to decode it. The value in the error would keep every byte, but the fields of an error would no longer be shown the way every other error shows them, and a caller that reads `stderr` would decode it every time.
+- Keep `stderr` as Bytes with the derived Show, and expect callers to read it with `escape`. A failure that reaches main would show hex.
+- Answer from a list of `(program, args, output)`, as the first version did. A test could not answer the same command differently, and could not make `run` fail.
+- Remove the answer from the list when it is used. Retries would work, but not answers that depend on the directory, and failures would still need another form.
+- Let `respond` fail with the errors of `run` instead of returning `Answer`. A function value with `fails` in its type would make `CommandScript` harder to write, and the other test handlers of std give failures as values (`TestServer` returns None for ConnectionFailed).
 - Leave out `run_success`, or make it `require_success(output)`. Without it, each Pome that runs programs writes its own error type and helper, and they are hard to replace when std gets one later. `require_success` takes only the output, so its error could not say which program failed.
 - Start the program on Windows, with the rules of PATHEXT and of `cmd.exe`. The rules for stopping a program would need another mechanism (job objects), and the native target does not run on Windows yet. This is for a later proposal.
 - Leave the program in the process group of this process. Ctrl-C would reach it, but an interruption could not stop what the program has started.
