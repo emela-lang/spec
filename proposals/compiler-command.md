@@ -100,13 +100,12 @@ A column is counted in Unicode scalar values (code points), in the answer, in th
 - The prototype is in the branch `experimental/compiler-api` of emela-lang/emela. It is a hidden command. Its `api` is 2, and goes back to 1.
 - emela-driver: `build` and `test` are split into the steps up to writing the output and the steps after it, and `emela compiler` uses the first. The answer is made in `command/compiler.rs`.
 - emela-cli: the subcommand `compiler`.
-- The prototype does not return `inputs` yet. It returns `sources`, the `.emel` files that were read. `inputs` is added before this proposal is marked ready for review.
-- The prototype still has `digest` and `--no-opt`, which this proposal leaves out. It does not return `wasmtime` yet, and returns the C source as `entry` for `native`.
+- The prototype is behind this proposal, and is brought in line with it after adoption, in the implementation issue. It does not return `inputs` (it returns `sources`, the `.emel` files that were read) or `wasmtime`, it returns the C source as `entry` for `native`, and it still has `digest` and `--no-opt`, which this proposal leaves out.
 - Checked so far:
   - On all three targets, `emit` writes the same files as `emela build`.
   - It works with an empty PATH (it starts no other program).
   - A native `--tests` program built as `cc` says runs, and writes the same result lines as JS.
-- To be checked before the proposal is ready:
+- To be checked in the implementation:
   - The files of `emit` and `emit --tests` are those of `emela build` and `emela test` on all three targets.
   - The answer for errors: a path that does not exist, a broken `Pome.toml`, a dependency that cannot be fetched.
   - `inputs` notices an added file in `src` and next to a host file, a change to `[replace]`, a dependency Pome, and a file that `@external` points to.
