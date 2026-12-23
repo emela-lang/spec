@@ -1,10 +1,10 @@
 # 15. Scope of the standard library `[lib]`
 
-The Prelude contains only pure things. Features that touch the host are provided in two parts: an effect declaration and handlers for each target. This chapter defines the scope of the standard library, how it is divided into layers, and the API conventions. `[api]` (`library/api.md`) defines the declarations, signatures, and behavior of the individual modules.
+The Prelude contains only pure things, except `dbg` (`[lib.prelude]`). Features that touch the host are provided in two parts: an effect declaration and handlers for each target. This chapter defines the scope of the standard library, how it is divided into layers, and the API conventions. `[api]` (`library/api.md`) defines the declarations, signatures, and behavior of the individual modules.
 
 ## 15.1 Prelude `[lib.prelude]`
 
-The Prelude is visible from every module without an import. It contains only pure things, so a function written with the Prelude alone is pure.
+The Prelude is visible from every module without an import. It contains only pure things except `dbg`, which has `Io` in its type, so a function written with the Prelude alone, without calling `dbg`, is pure.
 
 | Category | Contents |
 |---|---|
