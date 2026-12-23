@@ -68,8 +68,8 @@ A column is counted in Unicode scalar values (code points), in the answer, in th
 - For a library-only project, `emit` without `--tests` writes nothing, as `emela build` does, and `output` is null. With `--tests` it writes the test program, as `emela test` does.
 - `entry` is the file that a host is started with, so a tool does not guess it from the target and the flags: the JS module (`serve.mjs` for an HTTP service, the launcher module with `--tests`) or `main.wasm`. It is null for `native`, because what runs is `cc.executable`, not a C source.
 - `cc` describes the call of the C compiler that `emela build` makes when `EMELA_CC_ARGS` is not set. `emela compiler` reads neither `EMELA_CC` nor `EMELA_CC_ARGS`: which compiler to run, and with which extra flags, is for the tool to decide.
-- A C compiler lets a later flag override an earlier one of the same kind, so a flag that a tool adds after `flags` can undo what the emitted C relies on (`-fstrict-aliasing` against `-fno-strict-aliasing`, `-ffast-math` against IEC 60559 arithmetic). `last` holds the flags that select those, and the tool puts them after its own compile flags, so that its flags add include paths, warnings or sanitizers without changing that choice. Extra libraries go after `libs`.
-- Whether the flags added by a tool or by `EMELA_CC_ARGS` may make an executable break the rules of `[target]` is emela-lang/spec#51. The answer there is expected to be that they may not, with `last` holding flags such as `-fno-fast-math -ffp-contract=off`; if it is the other way, `last` is empty. Either way the form of `cc` stays the same.
+- Extra compile flags go after `flags`, and extra libraries after `libs`, so that a library is linked after the sources that use it.
+- A C compiler lets a later flag override an earlier one of the same kind, so a flag that a tool adds can undo what the emitted C relies on (`-fstrict-aliasing` against `-fno-strict-aliasing`, `-ffast-math` against IEC 60559 arithmetic). The flags that do this cannot be listed: besides those two there are `-m32`, `-mfpmath=387`, a `-D` that redefines a macro of the runtime, `-include`, and flags of the linker. So `[target]` does not hold for an executable built with flags added by a tool, whether the results differ or it ends abnormally. The tool chose the flags. `EMELA_CC_ARGS` is answered the same way in a separate proposal (emela-lang/spec#51).
 - `wasmtime` gives the arguments that `emela run` and `emela test` pass to wasmtime, because they depend on what `main.wasm` imports (`[target.wasm.run]`): without them a tool would read the imports of the component itself to know whether to give access to the network.
 - `--experimental-<name>` is taken as by `emela check`, so a project that uses an experimental feature can be compiled by a tool.
 
@@ -101,7 +101,7 @@ A column is counted in Unicode scalar values (code points), in the answer, in th
 - emela-driver: `build` and `test` are split into the steps up to writing the output and the steps after it, and `emela compiler` uses the first. The answer is made in `command/compiler.rs`.
 - emela-cli: the subcommand `compiler`.
 - The prototype does not return `inputs` yet. It returns `sources`, the `.emel` files that were read. `inputs` is added before this proposal is marked ready for review.
-- The prototype still has `digest` and `--no-opt`, which this proposal leaves out. It does not return `cc.last` or `wasmtime` yet, and returns the C source as `entry` for `native`.
+- The prototype still has `digest` and `--no-opt`, which this proposal leaves out. It does not return `wasmtime` yet, and returns the C source as `entry` for `native`.
 - Checked so far:
   - On all three targets, `emit` writes the same files as `emela build`.
   - It works with an empty PATH (it starts no other program).
@@ -111,7 +111,6 @@ A column is counted in Unicode scalar values (code points), in the answer, in th
   - The answer for errors: a path that does not exist, a broken `Pome.toml`, a dependency that cannot be fetched.
   - `inputs` notices an added file in `src` and next to a host file, a change to `[replace]`, a dependency Pome, and a file that `@external` points to.
   - A test that writes no newline at the end, and a test that writes `event_prefix`.
-  - With `-ffast-math` and `-fstrict-aliasing` between `flags` and `last`, the executable gives the same results as JS (once emela-lang/spec#51 is answered).
   - `wasmtime.args` of a program that uses `SystemTcp`, and of an HTTP service.
 - Cidery replaced the C compiler, skipped `cc` when the output was the same, and showed test results on top of the prototype. The released version of Cidery does not do this yet.
 
@@ -125,7 +124,7 @@ A column is counted in Unicode scalar values (code points), in the answer, in th
 - Publish the compiler as a Rust crate. Tools written in Emela or JS could not use it, and it would commit to the internal types of the compiler.
 - Count columns in UTF-8 bytes. The answer and `rendered` would disagree on a line with characters outside ASCII, and so would the locations of test failures.
 - Make `event_prefix` contain a value that changes for each build, so that no test can write it by chance. The output would then change between builds of the same inputs.
-- Let the tool put its flags after `flags` with nothing after them. A flag such as `-ffast-math` would then undo what the emitted C relies on (emela-lang/spec#51).
+- Add `last`, flags that the tool puts after its own, to select again what the emitted C relies on (`-fno-fast-math -ffp-contract=off`). It covers only the flags known to break it, so it would not make `[target]` hold, and a key whose contents guarantee nothing is not worth committing to. It can be added later without a change of `api`.
 - Describe two calls of the C compiler, one for the emitted C and the runtime and one for the C of the project, and give the tool's flags only to the second. `[target.native.cc]` compiles everything in one call, and `cc` would no longer be the call that `emela build` makes.
 - Return whether a wasm program uses the network as a boolean. A tool would then have to know the flags of wasmtime that it stands for, and follow `[target.wasm.run]` when they change.
 - Return `digest`, a hash of the paths and contents of the files written. A tool can compute it from `files`.
