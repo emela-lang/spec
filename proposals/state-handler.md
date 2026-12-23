@@ -146,7 +146,7 @@ fn waits() {
 ## Compatibility
 
 - Adding the handler changes no program: every item that names `State` as a handler is a compile error today (E4202, and E4104 for `State(...)`).
-- The deprecation of `State.run` marks it `@deprecated` in a patch release and removes nothing for one minor version (it warns once `@deprecated` does, see Implementation). Its removal is a breaking change of a minor release. Every use has a replacement from the patch on: `(a, n) = State.run(0, || e)` becomes `with State(0) { a = e; st <- State[Int]; ... }`, where `st.get()` reads the state, or `with st = State(0) { ... }` when the body takes the capability.
+- The deprecation of `State.run` marks it `@deprecated` in a patch release and removes nothing for one minor version (it warns once `@deprecated` does, see Implementation). Its removal is a breaking change of a minor release. Every use has a replacement from the patch on: `(a, n) = State.run(0, || e)` becomes `with st = State(0) { a = e; n = st.get(); ... }`, where the code in e that used `State[Int]` by name takes the capability `st` as a parameter instead (`fn bump(c: use State[Int])`, `[effect.state]`). The replacement is a named item, which provides nothing by name (`[effect.with]`), so the state is reached only through `st`.
 - The test handlers do not change.
 - In this repository, `State.run` appears in 6 files of the bundled sources (14 lines, mostly doc comments), 2 examples, 12 Emela test programs, and 128 lines of Rust test sources (counted at `cc70949`).
 
