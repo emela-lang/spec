@@ -3,7 +3,7 @@ title: The host effect Io, and pure fn
 authors: [somnicattus]
 status: draft
 issue:
-touches: [glossary.terms, kw.contextual, module.resolution, module.pome, grammar.decl, effect.decl, effect.with, effect.async, effect.host, effect.host-access (new), effect.external, ext, ext.decl, ext.call, ext.boundary, ext.export, test.constraints, lib.prelude, lib.layers, api.prelude, lib.http-service, api.std.process, api.std.clock, api.std.http, api.std.tcp, api.std.platform, fmt.io, fmt.signature, lsp.code-action, target.impl-hint, diag.list, open.next]
+touches: [glossary.terms, kw.contextual, module.resolution, module.pome, grammar.decl, effect.decl, effect.with, effect.async, effect.host, effect.host-access (new), effect.external, ext, ext.decl, ext.call, ext.boundary, ext.export, test.constraints, lib, lib.prelude, lib.layers, api.prelude, lib.http-service, api.std.process, api.std.clock, api.std.http, api.std.tcp, api.std.platform, fmt.io, fmt.signature, lsp.code-action, target.impl-hint, diag.list, open.next]
 requires: []
 related: [external-effect, host-kinds, host-effects]
 ---
@@ -28,8 +28,6 @@ fn roll() -> Int uses { Io } { # Random is removed by the with, and Io is not
   }
 }
 ```
-
-Open proposals that touch the same ground: spec#37 (`bind-by-name-provider`) makes binding a host effect E4402, which covers `Io`; spec#39 (`std-command`) adds `SystemCommand`, which requires `Io` as every System handler does (`[lib.layers]`); spec#36 (`init-provide`) removes External in `finally` blocks, and `Io` stays there as it stays everywhere. Declaring host kinds in a Pome (the issue spec#12) is not affected.
 
 ## Motivation
 
@@ -100,6 +98,7 @@ What a call of an external function adds to R (`[ext.call]`); External and host 
 - A reference to an external function as a value adds what a call adds, and the functions it returns have `Io` in their uses, as they have its External (`[effect.external]`).
 - A handler whose init, release or operation bodies call an external function that is not a pure fn requires `Io` (requires(H) in `[effect.handler]`), so `Io` stays in the R of a with that lists it, or a layer that contains it. Every System handler of std requires `Io`. The test handlers do not, except TestClock, which waits through the external function `when_stalled` (`[api.std.clock]`).
 - The R of a callback passed to an external function MAY contain `Io`, as it may contain Async (`[ext.boundary]`). The R of a callback passed to a pure fn MUST NOT contain `Io` (E5003): a call of a pure fn adds nothing, and the host may call the callback during it.
+- `[effect.external]` said that the host calls a value with External, passed to a `uses {}` external function, wherever that function is called. The External of such a value is added to the side that calls the external function through the hidden set of the callback's type (`[type.fn]`), as `0.29.2+cc70949` does, so that call too is made in a handler of the module; the sentence now says so.
 - `dbg` has `Io` in its type: `dbg[A](value: A) -> A uses { Io }` (`[lib.prelude]`). It writes to standard error in every build, so its output is a side effect as any other is, and a call adds `Io`.
 - A pure fn says that the function reads and changes nothing outside the program, and that its result depends only on its arguments. The compiler cannot check it; the person who declares it is responsible, as for `uses {}` today.
 
@@ -112,7 +111,7 @@ No new rule. `Io` is an effect in R. The rules that check R (uses clauses, const
 ### Moving from `uses {}`
 
 - `uses {}` on an external function that is not a `suspend fn` declares a pure fn until the minor version after the one that adds `Io`, with the warning W5001. From that version it is E5002. `[open.next]` records the step.
-- The formatter rewrites it as `pure fn` (`[fmt.signature]`), and the language server offers the rewrite as a quick fix (`[lsp.code-action]`). It goes by the written form: the declaration has `@external`, no body and no `suspend`.
+- The formatter rewrites it as `pure fn` (`[fmt.signature]`), and the language server offers the rewrite as a quick fix (`[lsp.code-action]`). It goes by the written form: the declaration has `@external`, no body, no `suspend` and no `pure`.
 - `uses {}` on an external `suspend fn` keeps adding External and Async, now with `Io`, and gets no warning.
 
 ### Std
@@ -126,7 +125,7 @@ No new rule. `Io` is an effect in R. The rules that check R (uses clauses, const
 - [ ] W5001 (new): `uses {}` on an external function that is not a `suspend fn`, until the minor version after the one that adds `Io`. At the uses clause. Message: `` `uses {}` on an external function is deprecated``, with ``= help: write `pure fn` and remove `uses {}`, or remove `uses {}` if the function reaches the host``.
 - [ ] E5002: `Io` in the uses clause of an external function, with ``= help: `Io` is added to every external function that is not a `pure fn` `` (the help for External says `pure fn` in place of `uses {}`). A uses clause on a pure fn (``a `pure fn` cannot have a uses clause``, ``= help: remove it``). From the minor version after the one that adds `Io`, `uses {}` on an external function that is not a `suspend fn`, with the help of W5001.
 - [ ] E5003: `Io` is allowed in the R of a callback, except in a callback passed to a pure fn: ``effect `Io` cannot be used by a callback of pure fn `sort_with` ``, with ``= help: declare `sort_with` without `pure` ``.
-- [ ] E4301: when `Io` is missing, the help does not offer `with`: ``= help: add it to `uses` `` for a uses clause, and no help elsewhere. The note names where it comes from: ``= note: `Io` comes from `SystemRandom`, and a `with` does not remove it`` (the innermost item of a with whose handler requires it, or the function whose call adds it: an external function that is not a pure fn, `dbg`, or a function with `Io` in its uses). For an `@export` fn, the note says ``provides only `Async` and `Io` ``.
+- [ ] E4301: when `Io` is missing, the help does not offer `with`: ``= help: add it to `uses` `` for a uses clause, and no help elsewhere. The note names where it comes from: ``= note: `Io` comes from `SystemRandom`, and a `with` does not remove it`` (the innermost item of a with whose handler requires it, or the function whose call adds it: an external function that is not a pure fn, `dbg`, or a function whose type has `Io` in its R). The help that offers `with` is not given when every missing effect is `Io` or a host kind; the help for the arguments of a layer item is kept. For an `@export` fn, the note says ``provides only `Async` and `Io` ``.
 - [ ] E4003 and E4402 name `Io` among the host effects (``handler `H` cannot implement `Io`: only the host provides it``, `` `Io` is a host effect and cannot be used with `use` ``).
 
 ## Compatibility
@@ -161,12 +160,14 @@ Release (`docs/release.md` of emela-lang/emela):
 
 `Io` enters in a minor release directly, not first as an experimental feature, and not after warnings in patches. `docs/release.md` brings a large feature that touches the meaning of stable programs in as an experimental feature first; `Io` is an exception to that. A program does not write `Io` for its own sake: it is asked for where a written uses clause, or a place that asks for a pure function, meets a computation that reaches the host. The fix is the same in every stage: add `Io` to the clause, as the help of E4301 says, or stop calling that computation where a pure function is asked for. A stage in which `Io` is tried first would not change that fix.
 
+Open proposals that touch the same ground: spec#37 (`bind-by-name-provider`) makes binding a host effect E4402, which covers `Io`; spec#39 (`std-command`) adds `SystemCommand`, which requires `Io` as every System handler does (`[lib.layers]`); spec#36 (`init-provide`) removes External in `finally` blocks, and `Io` stays there as it stays everywhere. Declaring host kinds in a Pome (the issue spec#12) is not affected.
+
 ## Implementation
 
 - `emela-syntax`: the contextual keyword `pure` in `fn_decl`, and E5005.
-- `emela-resolve`: `Io` among the host effects (`HOST_EFFECTS` in `hir.rs`), visible as a name of the Prelude.
+- `emela-resolve`: `Io` among the host effects (`HOST_EFFECTS` in `hir.rs`), visible as a name of the Prelude. The places that tell host kinds from host effects by the name `Async` (E5002 in `decl/signature.rs`, the host kinds of an entry adapter in `check/export.rs` of `emela-types`) leave `Io` out too.
 - `emela-types`: an external function that is not pure adds `Io` besides its External, to a call and to the functions it returns (`add_external` in `decl/signature.rs`); `uses {}` on a non-`suspend` external function is read as `pure`, with W5001. Entries provide `Io`. E5002, E5003, E4003, E4402 and the help and note of E4301.
-- `emela-core`: `dbg` in `core/prelude.emel` declares `uses { Io }`.
+- `emela-core`: `dbg` in `core/prelude.emel` declares `uses { Io }`, and its row in `intrinsics.rs` is no longer `pure`.
 - `emela-core` and the code generators: `Io` has no handler value, and is left out of the evidence table, as Async is.
 - `emela-fmt` and `emela-lsp`: the rewrite of `uses {}` to `pure fn`.
 - Std:
