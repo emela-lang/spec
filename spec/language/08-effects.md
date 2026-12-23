@@ -466,10 +466,10 @@ const LUCKY: Int = roll() # E4301: the value of a const cannot use Io
 @external(js, "./write.mjs", "hostWrite")
 fn host_write(s: String) -> ()
 
-fn tagged(tag: String, msg: String) { host_write("[#{tag}] #{msg}") } # R: { External }
+fn tagged(tag: String, msg: String) { host_write("[#{tag}] #{msg}") } # R: { External, Io }
 
 pub handler FileLog: Log {
-  fn info(msg) { tagged("info", msg) } # External is removed here
+  fn info(msg) { tagged("info", msg) } # External is removed here, and Io is not
 }
 ```
 
@@ -477,7 +477,7 @@ pub handler FileLog: Log {
 - The name `External` is treated as a name of the Prelude (`[module.resolution]`). A definition or an import named `External` in a module shadows it (W2102). In that module, `External` names the definition or the import, and the built-in External of that module has no name: it is not written, and is only inferred. In another module, `M.External` names that definition of M, and the built-in External of M has no name there either.
 - Every external function, except a pure fn (`[ext.decl]`), has in its type the External of the module that declares it (`[ext.call]`). External is not written in the declaration. A call, or a reference as a value, adds that External, in the module that declares the function and in any other module that refers to it (an `@external` fn MAY be pub, `[ext.decl]`). A function value that refers to such an external function, or calls one, has that External in the uses of its type. The functions that such an external function returns have that External, `Io` (`[effect.host-access]`), and the host kinds in its uses clause, in their uses: the return type when it is a function type, and the return types of those function types in turn. The parameters of those function types are callbacks, and follow `[ext.boundary]`.
 - The External of a module M is removed from the R of the init, the release and the operation bodies of the handlers declared in M, inner handlers included (`[effect.handler]`). It is not removed from the types of the anonymous functions and local fns written inside those bodies. No other place removes it: a with does not, and an entry does not.
-- As a result, a value that calls an external function can be carried wherever its type allows, other modules included, and Emela code calls it only inside the handlers of its module. Outside them, only the host calls it, as a callback passed by a handler of the module to one of the external functions of the module that is not a pure fn: the R of a callback of a pure fn is Pure, and has no External (`[type.effect-bound]`). Which handler of the module, and which instance, calls it is not restricted; the state of an instance is reached through `self` (`[effect.handler]`).
+- As a result, a value that calls an external function can be carried wherever its type allows, other modules included, and Emela code calls it only inside the handlers of its module. Outside them, only the host calls it, as a callback passed by a handler of the module to one of the external functions of the module that is not a pure fn: the R of a callback passed to a pure fn is Pure, and has no External (`[type.effect-bound]`). Which handler of the module, and which instance, calls it is not restricted; the state of an instance is reached through `self` (`[effect.handler]`).
 - A handler for External is a compile error (E4003), `use External` is a compile error (E4402), and External cannot be listed in a with or a layer.
 - External has no operations, and is Immediate (`[type.effect-bound]`).
 - A function value MAY be passed to an external function that is not a pure fn as a callback with the External of the module of the external function in its R. The host may call it after the operation that passed it has ended (`[ext.boundary]`). The External of another module in its R is a compile error (E5003).
