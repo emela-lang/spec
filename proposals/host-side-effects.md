@@ -1,26 +1,26 @@
 ---
-title: The host effect Effect, and pure fn
+title: The host effect Io, and pure fn
 authors: [somnicattus]
 status: draft
 issue:
-touches: [glossary.terms, kw.contextual, module.resolution, module.pome, grammar.decl, effect.decl, effect.with, effect.handler, effect.async, effect.host, effect.host-access (new), effect.external, ext, ext.decl, ext.call, ext.boundary, ext.export, test.constraints, lib.prelude, lib.layers, lib.http-service, api.std.process, api.std.clock, api.std.http, api.std.tcp, api.std.platform, fmt.io, fmt.signature, lsp.code-action, target.impl-hint, diag.list, open.next]
+touches: [glossary.terms, kw.contextual, module.resolution, module.pome, grammar.decl, effect.decl, effect.with, effect.async, effect.host, effect.host-access (new), effect.external, ext, ext.decl, ext.call, ext.boundary, ext.export, test.constraints, lib.prelude, lib.layers, lib.http-service, api.std.process, api.std.clock, api.std.http, api.std.tcp, api.std.platform, fmt.io, fmt.signature, lsp.code-action, target.impl-hint, diag.list, open.next]
 requires: []
 related: [external-effect, host-kinds, host-effects]
 ---
 
-# The host effect Effect, and pure fn
+# The host effect Io, and pure fn
 
 ## Summary
 
-- A new host effect `Effect` records in R that a computation reaches the host. A call of an external function adds it unless the function is declared `pure fn`. Only the entry provides it, and a with does not remove it, as for `Async`.
-- `pure fn` replaces `uses {}` as the declaration of an external function without host side effects. `uses {}` on an external function keeps that meaning, with the warning W5001, until the minor version after the one that adds `Effect`, and is then a compile error.
-- No rule that asks for a pure function changes. With `Effect` in R, those rules (the value of a const, the arguments of a layer item, a function type written with `uses {}`, the function types inside declarations, trait functions) reject a function that reaches the host, which they accept today.
+- A new host effect `Io` records in R that a computation reaches the host. A call of an external function adds it unless the function is declared `pure fn`. Only the entry provides it, and a with does not remove it, as for `Async`.
+- `pure fn` replaces `uses {}` as the declaration of an external function without host side effects. `uses {}` on an external function keeps that meaning, with the warning W5001, until the minor version after the one that adds `Io`, and is then a compile error.
+- No rule that asks for a pure function changes. With `Io` in R, those rules (the value of a const, the arguments of a layer item, a function type written with `uses {}`, the function types inside declarations, trait functions) reject a function that reaches the host, which they accept today.
 
 ```emel
 @external(js, "Math.sin")
 pure fn sin(x: Float) -> Float # adds nothing
 
-fn roll() -> Int uses { Effect } { # Random is removed by the with, and Effect is not
+fn roll() -> Int uses { Io } { # Random is removed by the with, and Io is not
   with SystemRandom {
     random <- Random
     random.int()
@@ -28,7 +28,7 @@ fn roll() -> Int uses { Effect } { # Random is removed by the with, and Effect i
 }
 ```
 
-Open proposals that touch the same ground: spec#37 (`bind-by-name-provider`) makes binding a host effect E4402, which covers `Effect`; spec#39 (`std-command`) adds `SystemCommand`, which requires `Effect` as every System handler does (`[lib.layers]`); spec#36 (`init-provide`) removes External in `finally` blocks, and `Effect` stays there as it stays everywhere. Declaring host kinds in a Pome (the issue spec#12) is not affected.
+Open proposals that touch the same ground: spec#37 (`bind-by-name-provider`) makes binding a host effect E4402, which covers `Io`; spec#39 (`std-command`) adds `SystemCommand`, which requires `Io` as every System handler does (`[lib.layers]`); spec#36 (`init-provide`) removes External in `finally` blocks, and `Io` stays there as it stays everywhere. Declaring host kinds in a Pome (the issue spec#12) is not affected.
 
 ## Motivation
 
@@ -67,7 +67,7 @@ Std breaks the promise twice. `host_respond` of `Std.Http`, which hands the resp
 
 ### What the specification allows today
 
-A program can declare an effect of its own that only `main` provides, and make its handlers require it. The checks then reject the four programs above (the same programs with such an effect in place of `Effect`, `0.29.2+cc70949`: E4301 at each). But the handlers of std and of other Pomes do not require it, so a program cannot rely on it.
+A program can declare an effect of its own that only `main` provides, and make its handlers require it. The checks then reject the four programs above (the same programs with such an effect in place of `Io`, `0.29.2+cc70949`: E4301 at each). But the handlers of std and of other Pomes do not require it, so a program cannot rely on it.
 
 ## Proposal
 
@@ -82,7 +82,7 @@ fn_decl      = [ "pure" ] [ "suspend" ] "fn" lower_name [ type_params ]
 
 `pure` is allowed only on an external function that is not a `suspend fn` (E5005). A pure fn has no uses clause (E5002). Elsewhere `pure` stays an ordinary identifier, so no program that compiles now changes.
 
-`Effect` is a name visible without an import, as `Async` is (`[module.resolution]`). It is written in uses clauses and in the R of function types.
+`Io` is a name visible without an import, as `Async` is (`[module.resolution]`). It is written in uses clauses and in the R of function types.
 
 ### Meaning
 
@@ -91,109 +91,110 @@ What a call of an external function adds to R (`[ext.call]`); External and host 
 | Declaration | What a call adds to R |
 |---|---|
 | `pure fn` | Nothing |
-| `fn` | `Effect`, the External of its module, and the host kinds in its uses |
-| `suspend fn` | Async, `Effect`, the External of its module, and the host kinds in its uses |
+| `fn` | `Io`, the External of its module, and the host kinds in its uses |
+| `suspend fn` | Async, `Io`, the External of its module, and the host kinds in its uses |
 
-- `Effect` is a host effect (`[effect.host]`): only the host provides it. A handler for it is E4003, `use Effect` is E4402, and a with does not remove it. Every entry provides it: `main`, test functions, `@export` fns and entry adapters.
-- `Effect` has no operations, no handler value and no meaning at run time. It is Immediate (`[type.effect-bound]`).
-- A reference to an external function as a value adds what a call adds, and the functions it returns have `Effect` in their uses, as they have its External (`[effect.external]`).
-- A handler whose init, release or operation bodies call an external function that is not a pure fn requires `Effect` (requires(H) in `[effect.handler]`), so `Effect` stays in the R of a with that lists it, or a layer that contains it. Every System handler of std requires `Effect`. The test handlers do not, except TestClock, which waits through the external function `when_stalled` (`[api.std.clock]`).
-- The R of a callback passed to an external function MAY contain `Effect`, as it may contain Async (`[ext.boundary]`). The R of a callback passed to a pure fn MUST NOT contain `Effect` (E5003): a call of a pure fn adds nothing, and the host may call the callback during it.
+- `Io` is a host effect (`[effect.host]`): only the host provides it. A handler for it is E4003, `use Io` is E4402, and a with does not remove it. Every entry provides it: `main`, test functions, `@export` fns and entry adapters.
+- `Io` has no operations, no handler value and no meaning at run time. It is Immediate (`[type.effect-bound]`).
+- A reference to an external function as a value adds what a call adds, and the functions it returns have `Io` in their uses, as they have its External (`[effect.external]`).
+- A handler whose init, release or operation bodies call an external function that is not a pure fn requires `Io` (requires(H) in `[effect.handler]`), so `Io` stays in the R of a with that lists it, or a layer that contains it. Every System handler of std requires `Io`. The test handlers do not, except TestClock, which waits through the external function `when_stalled` (`[api.std.clock]`).
+- The R of a callback passed to an external function MAY contain `Io`, as it may contain Async (`[ext.boundary]`). The R of a callback passed to a pure fn MUST NOT contain `Io` (E5003): a call of a pure fn adds nothing, and the host may call the callback during it.
 - `dbg` adds nothing, as now (`[lib.prelude]`).
 - A pure fn says that the function reads and changes nothing outside the program, and that its result depends only on its arguments. The compiler cannot check it; the person who declares it is responsible, as for `uses {}` today.
 
-With `Effect`, a function whose E and R are empty reaches the host only through `dbg` and through a pure fn declared wrongly. The example in the Motivation is E4301 at the with (`Effect` is not declared in `uses`), and `roll` with an inferred R has `uses { Effect }`, which the const, `twice`, the trait function and `State.update` reject with E4301.
+With `Io`, a function whose E and R are empty reaches the host only through `dbg` and through a pure fn declared wrongly. The example in the Motivation is E4301 at the with (`Io` is not declared in `uses`), and `roll` with an inferred R has `uses { Io }`, which the const, `twice`, the trait function and `State.update` reject with E4301.
 
 ### Typing rules
 
-No new rule. `Effect` is an effect in R. The rules that check R (uses clauses, consts, the arguments of layer items, function types, entries) apply to it as they apply to Async.
+No new rule. `Io` is an effect in R. The rules that check R (uses clauses, consts, the arguments of layer items, function types, entries) apply to it as they apply to Async.
 
 ### Moving from `uses {}`
 
-- `uses {}` on an external function that is not a `suspend fn` declares a pure fn until the minor version after the one that adds `Effect`, with the warning W5001. From that version it is E5002. `[open.next]` records the step.
+- `uses {}` on an external function that is not a `suspend fn` declares a pure fn until the minor version after the one that adds `Io`, with the warning W5001. From that version it is E5002. `[open.next]` records the step.
 - The formatter rewrites it as `pure fn` (`[fmt.signature]`), and the language server offers the rewrite as a quick fix (`[lsp.code-action]`). It goes by the written form: the declaration has `@external`, no body and no `suspend`.
-- `uses {}` on an external `suspend fn` keeps adding External and Async, now with `Effect`, and gets no warning.
+- `uses {}` on an external `suspend fn` keeps adding External and Async, now with `Io`, and gets no warning.
 
 ### Std
 
-- `Http.serve` gives its fn `Effect`, and its tasks Async and `Effect`: `app: fn(Request) -> Response fails E uses { Spawn[F, { Async, Effect }], Async, Effect }` (`[api.std.http]`, `[lib.http-service]`). A task of an HTTP service gets its handlers from outside the background, which `serve` opens outside the fn, or from a with inside the task; a with of the fn does not reach it (`[task.background]`). To open a System handler inside the task, its R needs `Effect`.
-- The rows of `[api.std.process]`, `[api.std.clock]`, `[api.std.http]`, `[api.std.tcp]` and `[api.std.platform]` that list what a handler or a layer requires add `Effect`. `[lib.layers]` says that every System handler requires `Effect`.
+- `Http.serve` gives its fn `Io`, and its tasks Async and `Io`: `app: fn(Request) -> Response fails E uses { Spawn[F, { Async, Io }], Async, Io }` (`[api.std.http]`, `[lib.http-service]`). A task of an HTTP service gets its handlers from outside the background, which `serve` opens outside the fn, or from a with inside the task; a with of the fn does not reach it (`[task.background]`). To open a System handler inside the task, its R needs `Io`.
+- The rows of `[api.std.process]`, `[api.std.clock]`, `[api.std.http]`, `[api.std.tcp]` and `[api.std.platform]` that list what a handler or a layer requires add `Io`. `[lib.layers]` says that every System handler requires `Io`.
 
 ## Diagnostics
 
 - [ ] E5005 (new): `pure` on an fn that is not an external function, or on a `suspend fn`. At `pure`, with ``= help: remove `pure` ``. Messages: `` `pure` can only be written on an external function`` / ``an external `suspend fn` cannot be `pure` ``.
-- [ ] W5001 (new): `uses {}` on an external function that is not a `suspend fn`, until the minor version after the one that adds `Effect`. At the uses clause. Message: `` `uses {}` on an external function is deprecated``, with ``= help: write `pure fn` and remove `uses {}`, or remove `uses {}` if the function reaches the host``.
-- [ ] E5002: `Effect` in the uses clause of an external function, with ``= help: `Effect` is added to every external function that is not a `pure fn` `` (the help for External says `pure fn` in place of `uses {}`). A uses clause on a pure fn (``a `pure fn` cannot have a uses clause``, ``= help: remove it``). From the minor version after the one that adds `Effect`, `uses {}` on an external function that is not a `suspend fn`, with the help of W5001.
-- [ ] E5003: `Effect` is allowed in the R of a callback, except in a callback passed to a pure fn: ``effect `Effect` cannot be used by a callback of pure fn `sort_with` ``, with ``= help: declare `sort_with` without `pure` ``.
-- [ ] E4301: when `Effect` is missing, the help does not offer `with`: ``= help: add it to `uses` `` for a uses clause, and no help elsewhere. The note names where it comes from: ``= note: `Effect` comes from `SystemRandom`, and a `with` does not remove it`` (the innermost item of a with whose handler requires it, or the external function that adds it). For an `@export` fn, the note says ``provides only `Async` and `Effect` ``.
-- [ ] E4003 and E4402 name `Effect` among the host effects (``handler `H` cannot implement `Effect`: only the host provides it``, `` `Effect` is a host effect and cannot be used with `use` ``).
+- [ ] W5001 (new): `uses {}` on an external function that is not a `suspend fn`, until the minor version after the one that adds `Io`. At the uses clause. Message: `` `uses {}` on an external function is deprecated``, with ``= help: write `pure fn` and remove `uses {}`, or remove `uses {}` if the function reaches the host``.
+- [ ] E5002: `Io` in the uses clause of an external function, with ``= help: `Io` is added to every external function that is not a `pure fn` `` (the help for External says `pure fn` in place of `uses {}`). A uses clause on a pure fn (``a `pure fn` cannot have a uses clause``, ``= help: remove it``). From the minor version after the one that adds `Io`, `uses {}` on an external function that is not a `suspend fn`, with the help of W5001.
+- [ ] E5003: `Io` is allowed in the R of a callback, except in a callback passed to a pure fn: ``effect `Io` cannot be used by a callback of pure fn `sort_with` ``, with ``= help: declare `sort_with` without `pure` ``.
+- [ ] E4301: when `Io` is missing, the help does not offer `with`: ``= help: add it to `uses` `` for a uses clause, and no help elsewhere. The note names where it comes from: ``= note: `Io` comes from `SystemRandom`, and a `with` does not remove it`` (the innermost item of a with whose handler requires it, or the external function that adds it). For an `@export` fn, the note says ``provides only `Async` and `Io` ``.
+- [ ] E4003 and E4402 name `Io` among the host effects (``handler `H` cannot implement `Io`: only the host provides it``, `` `Io` is a host effect and cannot be used with `use` ``).
 
 ## Compatibility
 
-Programs that compile now and stop compiling in the minor version that adds `Effect`:
+Programs that compile now and stop compiling in the minor version that adds `Io`:
 
-- A function with a written uses clause, or a value of a function type with a written R, that reaches the host without `Effect` in that clause: it opens a System handler, a layer such as `Platform` or `Process`, or TestClock, or calls an external function that is not pure. E4301; the fix is to add `Effect` to the clause. An entry is not affected: what it is given is checked, not its uses clause (`[effect.with]`), so `fn main() uses { Async } { with Process { ... } }` keeps compiling.
+- A function with a written uses clause, or a value of a function type with a written R, that reaches the host without `Io` in that clause: it opens a System handler, a layer such as `Platform` or `Process`, or TestClock, or calls an external function that is not pure. E4301; the fix is to add `Io` to the clause. An entry is not affected: what it is given is checked, not its uses clause (`[effect.with]`), so `fn main() uses { Async } { with Process { ... } }` keeps compiling.
 - A function that reaches the host, used where a pure function is asked for: the value of a const, the arguments of a layer item, a function type written with `uses {}`, a function type inside a declaration (a field, an operation such as `State.update`), an impl of a trait function declared without a uses clause. E4301. These are the programs the hole lets through.
-- An HTTP service whose fn writes `Spawn[F, { Async }]`: E5105, since `serve` asks for `Spawn[F, { Async, Effect }]`. The fix is to write `{ Async, Effect }`. The example of `[lib.http-service]` changes so.
-- A module that declares or imports something named `Effect` gets W2102 and keeps compiling (`[module.resolution]`). It cannot write the built-in `Effect` by name.
+- An HTTP service whose fn writes `Spawn[F, { Async }]`: E5105, since `serve` asks for `Spawn[F, { Async, Io }]`. The fix is to write `{ Async, Io }`. The example of `[lib.http-service]` changes so.
+- A module that declares or imports something named `Io` gets W2102 and keeps compiling (`[module.resolution]`). It cannot write the built-in `Io` by name.
 
 Surveyed in the 443 `.emel` files of emela-lang/emela at `cc709495`:
 
-- Outside std, no fn with a written uses clause opens a System handler, a layer of them or TestClock, except four `main`s in the tests of `emela-cli` and `emela-codegen-c` that write `uses { Async }`; they keep compiling. A function that calls an external function outside the handlers of its module writes External in its uses clause, and only one test writes External: `external_effect.emel` of `emela-codegen-c`, in four function types, which add `Effect`.
-- In std, the private fns `args_onto`, `next_line` and `rest_text` of `Std.Process` write `uses { External, ProcessHost }` or `uses { Async, External, ProcessHost }`, and `serve` and `launch` of `Std.Http` write their uses clauses; each adds `Effect`. No external function of std takes a callback or returns a function.
+- Outside std, no fn with a written uses clause opens a System handler, a layer of them or TestClock, except four `main`s in the tests of `emela-cli` and `emela-codegen-c` that write `uses { Async }`; they keep compiling. A function that calls an external function outside the handlers of its module writes External in its uses clause, and only one test writes External: `external_effect.emel` of `emela-codegen-c`, in four function types, which add `Io`.
+- In std, the private fns `args_onto`, `next_line` and `rest_text` of `Std.Process` write `uses { External, ProcessHost }` or `uses { Async, External, ProcessHost }`, and `serve` and `launch` of `Std.Http` write their uses clauses; each adds `Io`. No external function of std takes a callback or returns a function.
 - 65 external functions outside std are declared with `uses {}`: 60 in 55 test programs of `emela-codegen-c`, 54 of them `print` (`console.log`) declared pure so that a test can print anywhere, and 5 in the test data of `emela-syntax` and `emela-fmt`. They get W5001 and keep their meaning until step 3 below; the formatter rewrites them as `pure fn`.
 
-No program changes what it does. `Effect` has no value at run time, and the generated code does not change.
+No program changes what it does. `Io` has no value at run time, and the generated code does not change.
 
-The types of pub fns that reach the host gain `Effect` (`emela doc`, the hover of the language server). A depending Pome that writes such a type in a uses clause or a function type changes as above.
+The types of pub fns that reach the host gain `Io` (`emela doc`, the hover of the language server). A depending Pome that writes such a type in a uses clause or a function type changes as above.
 
 Release (`docs/release.md` of emela-lang/emela):
 
-1. A patch release adds `pure fn`, E5005, W5001, and the rewrites of the formatter and the language server. Nothing breaks: `pure fn` is the same as `uses {}` until `Effect` exists.
-2. A minor release adds `Effect`. It is a breaking change (`feat!:`).
+1. A patch release adds `pure fn`, E5005, W5001, and the rewrites of the formatter and the language server. Nothing breaks: `pure fn` is the same as `uses {}` until `Io` exists.
+2. A minor release adds `Io`. It is a breaking change (`feat!:`).
 3. The minor release after it makes `uses {}` on an external function that is not a `suspend fn` E5002.
 
-`Effect` is not first an experimental feature. Whether a call adds `Effect` is decided by the declaration of the external function, and most of them are in std, whose handlers would have to require `Effect` or not depending on the Pome being built. A warning in the patches before step 2 for each place that `Effect` would reject needs the whole of `Effect`'s inference there, with every check of R reporting a warning in place of an error. The programs that break are the ones the hole lets through, and the ones whose written uses clause leaves `Effect` out; the messages of step 2 name `Effect` and where it comes from.
+`Io` is not first an experimental feature. Whether a call adds `Io` is decided by the declaration of the external function, and most of them are in std, whose handlers would have to require `Io` or not depending on the Pome being built. A warning in the patches before step 2 for each place that `Io` would reject needs the whole of `Io`'s inference there, with every check of R reporting a warning in place of an error. The programs that break are the ones the hole lets through, and the ones whose written uses clause leaves `Io` out; the messages of step 2 name `Io` and where it comes from.
 
 ## Implementation
 
 - `emela-syntax`: the contextual keyword `pure` in `fn_decl`, and E5005.
-- `emela-resolve`: `Effect` among the host effects (`HOST_EFFECTS` in `hir.rs`), visible as a name of the Prelude.
-- `emela-types`: an external function that is not pure adds `Effect` besides its External, to a call and to the functions it returns (`add_external` in `decl/signature.rs`); `uses {}` on a non-`suspend` external function is read as `pure`, with W5001. Entries provide `Effect`. E5002, E5003, E4003, E4402 and the help and note of E4301.
-- `emela-core` and the code generators: `Effect` has no handler value, and is left out of the evidence table, as Async is.
+- `emela-resolve`: `Io` among the host effects (`HOST_EFFECTS` in `hir.rs`), visible as a name of the Prelude.
+- `emela-types`: an external function that is not pure adds `Io` besides its External, to a call and to the functions it returns (`add_external` in `decl/signature.rs`); `uses {}` on a non-`suspend` external function is read as `pure`, with W5001. Entries provide `Io`. E5002, E5003, E4003, E4402 and the help and note of E4301.
+- `emela-core` and the code generators: `Io` has no handler value, and is left out of the evidence table, as Async is.
 - `emela-fmt` and `emela-lsp`: the rewrite of `uses {}` to `pure fn`.
 - Std:
   - The 19 external functions declared with `uses {}` that read host values or build a response become `pure fn`.
-  - `host_respond` and `set_exit_code` become `fn`. `host_respond` is called through an operation of the private effect `HostHttp`, as `host_read` is. `set_exit_code` stays called by `exit_with`, which only the wrapper of `main` made by lowering calls; its R gains `Effect` and its External, and nothing type checks that call.
-  - `args_onto`, `next_line` and `rest_text` of `Std.Process`, and `serve` and `launch` of `Std.Http`, add `Effect` to their uses clauses.
-- Tests: the programs of the Motivation (E4301 at each), W5001 and E5005, the rewrite of the formatter, a callback with `Effect` passed to a pure fn (E5003), a task of an HTTP service that opens a System handler, and an entry whose uses clause leaves `Effect` out.
+  - `host_respond` and `set_exit_code` become `fn`. `host_respond` is called through an operation of the private effect `HostHttp`, as `host_read` is. `set_exit_code` stays called by `exit_with`, which only the wrapper of `main` made by lowering calls; its R gains `Io` and its External, and nothing type checks that call.
+  - `args_onto`, `next_line` and `rest_text` of `Std.Process`, and `serve` and `launch` of `Std.Http`, add `Io` to their uses clauses.
+- Tests: the programs of the Motivation (E4301 at each), W5001 and E5005, the rewrite of the formatter, a callback with `Io` passed to a pure fn (E5003), a task of an HTTP service that opens a System handler, and an entry whose uses clause leaves `Io` out.
 
-No prototype has been written. The programs of the Motivation were checked at `cc709495` (`0.29.2+cc70949`, debug build): as they are (they compile), and with an effect of the program that only `main` provides in place of `Effect`, required by a handler that calls an external function (E4301 at the with with `uses {}`, at the const, at the impl of the trait function, at `State.update` and at `twice(roll)`). With the same effect, a task started through a Spawn whose R has Async and that effect can open such a handler, and through a Spawn whose R has only Async it is E4301. A fn of an HTTP service that writes another R in its Spawn than `serve` asks for is E5105.
+No prototype has been written. The programs of the Motivation were checked at `cc709495` (`0.29.2+cc70949`, debug build): as they are (they compile), and with an effect of the program that only `main` provides in place of `Io`, required by a handler that calls an external function (E4301 at the with with `uses {}`, at the const, at the impl of the trait function, at `State.update` and at `twice(roll)`). With the same effect, a task started through a Spawn whose R has Async and that effect can open such a handler, and through a Spawn whose R has only Async it is E4301. A fn of an HTTP service that writes another R in its Spawn than `serve` asks for is E5105.
 
 ## Alternatives
 
-- **Do not remove External in the bodies of handlers.** External would then be in R wherever the host is reached. Not chosen: External is per module, so it would bring the module of each System handler into the signatures of user code, and a test handler replacing it would still leave the External of the other module in the type of the code it serves. External is for hiding which host functions run; `Effect` is for saying that the host is reached.
-- **One host effect per kind of access** (clock, randomness, input and output, network). The effects of std already tell these apart (Clock, Random, Console, Http), and their handlers are replaced in tests. `Effect` answers only whether the host is reached, which those effects stop saying once a with removes them.
-- **No pure external function.** Every external function would add `Effect`. Not chosen: some host functions are pure (`Math.sin`), and reading the parts of a host value that has been received (`host_received_url`) is pure as well; a const or a trait function could not call them.
+- **Do not remove External in the bodies of handlers.** External would then be in R wherever the host is reached. Not chosen: External is per module, so it would bring the module of each System handler into the signatures of user code, and a test handler replacing it would still leave the External of the other module in the type of the code it serves. External is for hiding which host functions run; `Io` is for saying that the host is reached.
+- **One host effect per kind of access** (clock, randomness, input and output, network). The effects of std already tell these apart (Clock, Random, Console, Http), and their handlers are replaced in tests. `Io` answers only whether the host is reached, which those effects stop saying once a with removes them.
+- **No pure external function.** Every external function would add `Io`. Not chosen: some host functions are pure (`Math.sin`), and reading the parts of a host value that has been received (`host_received_url`) is pure as well; a const or a trait function could not call them.
 - **Mark purity on `@external`** (`@external(js, "Math.sin", pure)`), the form `external-effect` mentions. `@external` is written once for each language, and purity belongs to the function, so the mark would be repeated and could disagree. `pure fn` is written once, where `suspend fn` says the other thing about how a call of an external function is typed.
 - **Keep `uses {}` as the declaration of a pure external function.** It reads as the R of an Emela fn with `uses {}`, which the compiler checks; on an external function it is an unchecked promise. `pure` marks the promise where it is made, and can be searched for.
-- **`Effect` only for a `suspend fn`** (a wait reaches the host, a synchronous call does not). Not chosen: the synchronous external functions of the Motivation (`random_int`) reach the host as much as a wait does.
+- **`Io` only for a `suspend fn`** (a wait reaches the host, a synchronous call does not). Not chosen: the synchronous external functions of the Motivation (`random_int`) reach the host as much as a wait does.
 - **Host kinds on a pure fn** (`pure fn normalize(path: String) -> String uses { ProcessHost }`: a pure function that only some hosts have). A function whose R is not empty is not pure (`[type.judgment]`). The form can be added later without changing anything here.
 - **An experimental feature first, or a warning in patches before the minor release.** See Compatibility.
-- **Another name.** `Effect` names what it records: a side effect, which a pure function does not have and a `pure fn` declares it does not have. The word is also the general term for the elements of R, so the specification writes the built-in one in code font (`Effect`), and a diagnostic reads ``effect `Effect` is not declared in `uses` `` (`0.29.2+cc70949`, with an effect of the program named `Effect`). Names considered:
+- **Another name.** `Io` says what the effect records: the function reads or changes something outside the program through the host. `IO` cannot be written, since a name of only uppercase letters is not a type name (`[lex.name]`; `effect IO` is E1101), and `Io` follows `Http` and `Db` there. A diagnostic reads ``effect `Io` is not declared in `uses` `` (`0.29.2+cc70949`, with an effect of the program named `Io`). Names considered:
   - `Host`, the working name of the draft. It reads as "the host", while `ProcessHost` and `PageHost` are host kinds (`[effect.host-kind]`) and not kinds of it, and it is common in programs that deal with networks, where a definition named `Host` would shadow it (W2102).
-  - A name of the kind of access (`IO`, `World`). Not chosen: it says how the host is reached, where `Effect` says that a function is not pure, which is what the rules that use it ask (`[type.judgment]`).
+  - `Effect`. It is also the general term for the elements of R, so the specification would have to set the built-in one in code font wherever both meet, and a diagnostic would read ``effect `Effect` is not declared in `uses` ``.
+  - `World`.
 
-  No definition named `Effect` is in the repository. One in a program shadows it (W2102). Whichever name is used, the section keeps the name `[effect.host-access]`.
+  No program in the repository defines `Io`. Test data of the formatter and the parser write `uses { Io, Clock }` without declaring `Io`; those files are only parsed and formatted, and keep their meaning. A definition named `Io` in a program shadows the built-in one (W2102). Whichever name is used, the section keeps the name `[effect.host-access]`.
 
 ## Prior art
 
 - An effect for interaction with the world outside the program, which only the runtime discharges at the entry: `IO` in Haskell and Flix, `io` in Effekt, and the `io` effects of Koka (`ndet`, `console` among them, which handlers written in the program do not remove). Here it is a host effect, provided by the entry as Async is.
 - Unchecked declarations of the purity of foreign functions: a foreign import in Haskell is pure unless its type is in `IO`, and the programmer is responsible for that. `pure fn` makes the promise a keyword, and the default the other way: an external function reaches the host unless declared pure.
-- Encapsulated effects (External, `external-effect`) are removed where they are hidden. `Effect` is the part of the same fact that stays visible.
+- Encapsulated effects (External, `external-effect`) are removed where they are hidden. `Io` is the part of the same fact that stays visible.
 
 ## Open questions
 
-- Whether `dbg` keeps its exception. This proposal keeps it: `dbg` adds nothing (`[lib.prelude]`), so it can be called in a const, a trait function and other pure code while debugging. Adding `Effect` to it would make the types say that it writes to standard error, and a call of `dbg` in pure code would then be E4301.
+- Whether `dbg` keeps its exception. This proposal keeps it: `dbg` adds nothing (`[lib.prelude]`), so it can be called in a const, a trait function and other pure code while debugging. Adding `Io` to it would make the types say that it writes to standard error, and a call of `dbg` in pure code would then be E4301.
 
 ## Decision
