@@ -3,7 +3,7 @@ title: The host effect Io, and pure fn
 authors: [somnicattus]
 status: draft
 issue:
-touches: [glossary.terms, kw.contextual, module.resolution, module.pome, grammar.decl, effect.decl, effect.with, effect.async, effect.host, effect.host-access (new), effect.external, ext, ext.decl, ext.call, ext.boundary, ext.export, test.constraints, lib.prelude, lib.layers, lib.http-service, api.std.process, api.std.clock, api.std.http, api.std.tcp, api.std.platform, fmt.io, fmt.signature, lsp.code-action, target.impl-hint, diag.list, open.next]
+touches: [glossary.terms, kw.contextual, module.resolution, module.pome, grammar.decl, effect.decl, effect.with, effect.async, effect.host, effect.host-access (new), effect.external, ext, ext.decl, ext.call, ext.boundary, ext.export, test.constraints, lib.prelude, lib.layers, api.prelude, lib.http-service, api.std.process, api.std.clock, api.std.http, api.std.tcp, api.std.platform, fmt.io, fmt.signature, lsp.code-action, target.impl-hint, diag.list, open.next]
 requires: []
 related: [external-effect, host-kinds, host-effects]
 ---
@@ -99,10 +99,10 @@ What a call of an external function adds to R (`[ext.call]`); External and host 
 - A reference to an external function as a value adds what a call adds, and the functions it returns have `Io` in their uses, as they have its External (`[effect.external]`).
 - A handler whose init, release or operation bodies call an external function that is not a pure fn requires `Io` (requires(H) in `[effect.handler]`), so `Io` stays in the R of a with that lists it, or a layer that contains it. Every System handler of std requires `Io`. The test handlers do not, except TestClock, which waits through the external function `when_stalled` (`[api.std.clock]`).
 - The R of a callback passed to an external function MAY contain `Io`, as it may contain Async (`[ext.boundary]`). The R of a callback passed to a pure fn MUST NOT contain `Io` (E5003): a call of a pure fn adds nothing, and the host may call the callback during it.
-- `dbg` adds nothing, as now (`[lib.prelude]`).
+- `dbg` has `Io` in its type: `dbg[A](value: A) -> A uses { Io }` (`[lib.prelude]`). It writes to standard error in every build, so its output is a side effect as any other is, and a call adds `Io`.
 - A pure fn says that the function reads and changes nothing outside the program, and that its result depends only on its arguments. The compiler cannot check it; the person who declares it is responsible, as for `uses {}` today.
 
-With `Io`, a function whose E and R are empty reaches the host only through `dbg` and through a pure fn declared wrongly. The example in the Motivation is E4301 at the with (`Io` is not declared in `uses`), and `roll` with an inferred R has `uses { Io }`, which the const, `twice`, the trait function and `State.update` reject with E4301.
+With `Io`, a function whose E and R are empty reaches the host only through a pure fn declared wrongly. The example in the Motivation is E4301 at the with (`Io` is not declared in `uses`), and `roll` with an inferred R has `uses { Io }`, which the const, `twice`, the trait function and `State.update` reject with E4301.
 
 ### Typing rules
 
@@ -125,7 +125,7 @@ No new rule. `Io` is an effect in R. The rules that check R (uses clauses, const
 - [ ] W5001 (new): `uses {}` on an external function that is not a `suspend fn`, until the minor version after the one that adds `Io`. At the uses clause. Message: `` `uses {}` on an external function is deprecated``, with ``= help: write `pure fn` and remove `uses {}`, or remove `uses {}` if the function reaches the host``.
 - [ ] E5002: `Io` in the uses clause of an external function, with ``= help: `Io` is added to every external function that is not a `pure fn` `` (the help for External says `pure fn` in place of `uses {}`). A uses clause on a pure fn (``a `pure fn` cannot have a uses clause``, ``= help: remove it``). From the minor version after the one that adds `Io`, `uses {}` on an external function that is not a `suspend fn`, with the help of W5001.
 - [ ] E5003: `Io` is allowed in the R of a callback, except in a callback passed to a pure fn: ``effect `Io` cannot be used by a callback of pure fn `sort_with` ``, with ``= help: declare `sort_with` without `pure` ``.
-- [ ] E4301: when `Io` is missing, the help does not offer `with`: ``= help: add it to `uses` `` for a uses clause, and no help elsewhere. The note names where it comes from: ``= note: `Io` comes from `SystemRandom`, and a `with` does not remove it`` (the innermost item of a with whose handler requires it, or the external function that adds it). For an `@export` fn, the note says ``provides only `Async` and `Io` ``.
+- [ ] E4301: when `Io` is missing, the help does not offer `with`: ``= help: add it to `uses` `` for a uses clause, and no help elsewhere. The note names where it comes from: ``= note: `Io` comes from `SystemRandom`, and a `with` does not remove it`` (the innermost item of a with whose handler requires it, the external function that adds it, or `dbg`). For an `@export` fn, the note says ``provides only `Async` and `Io` ``.
 - [ ] E4003 and E4402 name `Io` among the host effects (``handler `H` cannot implement `Io`: only the host provides it``, `` `Io` is a host effect and cannot be used with `use` ``).
 
 ## Compatibility
@@ -135,12 +135,14 @@ Programs that compile now and stop compiling in the minor version that adds `Io`
 - A function with a written uses clause, or a value of a function type with a written R, that reaches the host without `Io` in that clause: it opens a System handler, a layer such as `Platform` or `Process`, or TestClock, or calls an external function that is not pure. E4301; the fix is to add `Io` to the clause. An entry is not affected: what it is given is checked, not its uses clause (`[effect.with]`), so `fn main() uses { Async } { with Process { ... } }` keeps compiling.
 - A function that reaches the host, used where a pure function is asked for: the value of a const, the arguments of a layer item, a function type written with `uses {}`, a function type inside a declaration (a field, an operation such as `State.update`), an impl of a trait function declared without a uses clause. E4301. These are the programs the hole lets through.
 - An HTTP service whose fn writes `Spawn[F, { Async }]`: E5105, since `serve` asks for `Spawn[F, { Async, Io }]`. The fix is to write `{ Async, Io }`. The example of `[lib.http-service]` changes so.
+- A call of `dbg` in a function whose written uses clause does not have `Io`, or where a pure function is asked for (the value of a const, a trait function declared without a uses clause, a function type written with `uses {}`). E4301; the fix is to add `Io` to the clause, or to remove the call when it was left from debugging.
 - A module that declares or imports something named `Io` gets W2102 and keeps compiling (`[module.resolution]`). It cannot write the built-in `Io` by name.
 
 Surveyed in the 443 `.emel` files of emela-lang/emela at `cc709495`:
 
 - Outside std, no fn with a written uses clause opens a System handler, a layer of them or TestClock, except four `main`s in the tests of `emela-cli` and `emela-codegen-c` that write `uses { Async }`; they keep compiling. A function that calls an external function outside the handlers of its module writes External in its uses clause, and only one test writes External: `external_effect.emel` of `emela-codegen-c`, in four function types, which add `Io`.
 - In std, the private fns `args_onto`, `next_line` and `rest_text` of `Std.Process` write `uses { External, ProcessHost }` or `uses { Async, External, ProcessHost }`, and `serve` and `launch` of `Std.Http` write their uses clauses; each adds `Io`. No external function of std takes a callback or returns a function.
+- `dbg` is called 1075 times in 126 files, none in std. 1061 calls are in `main` and in functions without a uses clause, whose inferred R takes `Io` up to an entry. 14 are in four functions with a written uses clause, all in tests: `permits` and `interrupted` (`uses { Async }`) of `builtin_handlers.emel` in `emela-codegen-c`, `errors` of `closed_stderr.emel` and `lines` of `interleave.emel` in `emela-cli`. Among the programs embedded in Rust tests, one calls it in a const (`const SHOWN = dbg(LIMIT)` in the tests of `emela-codegen-wasm`). The count goes by the header of the enclosing fn, so a call in an impl of a trait function would be counted as in a function without a uses clause.
 - 65 external functions outside std are declared with `uses {}`: 60 in 55 test programs of `emela-codegen-c`, 54 of them `print` (`console.log`) declared pure so that a test can print anywhere, and 5 in the test data of `emela-syntax` and `emela-fmt`. They get W5001 and keep their meaning until step 3 below; the formatter rewrites them as `pure fn`.
 
 No program changes what it does. `Io` has no value at run time, and the generated code does not change.
@@ -160,6 +162,7 @@ Release (`docs/release.md` of emela-lang/emela):
 - `emela-syntax`: the contextual keyword `pure` in `fn_decl`, and E5005.
 - `emela-resolve`: `Io` among the host effects (`HOST_EFFECTS` in `hir.rs`), visible as a name of the Prelude.
 - `emela-types`: an external function that is not pure adds `Io` besides its External, to a call and to the functions it returns (`add_external` in `decl/signature.rs`); `uses {}` on a non-`suspend` external function is read as `pure`, with W5001. Entries provide `Io`. E5002, E5003, E4003, E4402 and the help and note of E4301.
+- `emela-core`: `dbg` in `core/prelude.emel` declares `uses { Io }`.
 - `emela-core` and the code generators: `Io` has no handler value, and is left out of the evidence table, as Async is.
 - `emela-fmt` and `emela-lsp`: the rewrite of `uses {}` to `pure fn`.
 - Std:
@@ -179,6 +182,7 @@ No prototype has been written. The programs of the Motivation were checked at `c
 - **Keep `uses {}` as the declaration of a pure external function.** It reads as the R of an Emela fn with `uses {}`, which the compiler checks; on an external function it is an unchecked promise. `pure` marks the promise where it is made, and can be searched for.
 - **`Io` only for a `suspend fn`** (a wait reaches the host, a synchronous call does not). Not chosen: the synchronous external functions of the Motivation (`random_int`) reach the host as much as a wait does.
 - **Host kinds on a pure fn** (`pure fn normalize(path: String) -> String uses { ProcessHost }`: a pure function that only some hosts have). A function whose R is not empty is not pure (`[type.judgment]`). The form can be added later without changing anything here.
+- **Keep `dbg` an exception** (it adds nothing, and can be called in a const, a trait function and other pure code while debugging). Not chosen: dbg writes to standard error in every build, as no build removes it, so a pure function calling it would have output that its type hides, and a const calling it would write when it is first referenced (`[data.const]`), at a point that the program does not say. Output from pure code while debugging is left to a function that production builds remove (Open questions).
 - **An experimental feature first, or a warning in patches before the minor release.** See Compatibility.
 - **Another name.** `Io` says what the effect records: the function reads or changes something outside the program through the host. `IO` cannot be written, since a name of only uppercase letters is not a type name (`[lex.name]`; `effect IO` is E1101), and `Io` follows `Http` and `Db` there. A diagnostic reads ``effect `Io` is not declared in `uses` `` (`0.29.2+cc70949`, with an effect of the program named `Io`). Names considered:
   - `Host`, the working name of the draft. It reads as "the host", while `ProcessHost` and `PageHost` are host kinds (`[effect.host-kind]`) and not kinds of it, and it is common in programs that deal with networks, where a definition named `Host` would shadow it (W2102).
@@ -195,6 +199,6 @@ No prototype has been written. The programs of the Motivation were checked at `c
 
 ## Open questions
 
-- Whether `dbg` keeps its exception. This proposal keeps it: `dbg` adds nothing (`[lib.prelude]`), so it can be called in a const, a trait function and other pure code while debugging. Adding `Io` to it would make the types say that it writes to standard error, and a call of `dbg` in pure code would then be E4301.
+- A debugging function that pure code can call. With this proposal, a const, a trait function declared without a uses clause and other pure code cannot call `dbg`. A function for that is typed pure, and production builds remove its calls, leaving the value of the argument; its output is then never a side effect of a program in production. Emela has no production build now (`emela build` has one mode). Whether that function is part of this proposal or of another one, how a build is chosen as a production build, and the name of the function are open.
 
 ## Decision

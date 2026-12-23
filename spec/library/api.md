@@ -19,7 +19,7 @@ This document defines the API of the `.emel` sources bundled with the compiler. 
 | `Ordering` | `enum Ordering { Less, Equal, Greater }` | Emela | The result of a comparison |
 | `panic` | `panic(message: String) -> Never` | intrinsic | Raises a defect |
 | `todo` | `todo() -> Never` | intrinsic | A defect with `not yet implemented` |
-| `dbg` | `dbg[A](value: A) -> A` | intrinsic | Writes the debug representation to standard error and returns the value. Does not require Show. For a type that satisfies Show, the same as `inspect`; for a type that does not, the constructed form (values inside that satisfy Show use Show, functions are `<fn>`) |
+| `dbg` | `dbg[A](value: A) -> A uses { Io }` | intrinsic | Writes the debug representation to standard error and returns the value. Does not require Show. For a type that satisfies Show, the same as `inspect`; for a type that does not, the constructed form (values inside that satisfy Show use Show, functions are `<fn>`) |
 | `inspect` | `inspect[A: Show](value: A) -> String` | intrinsic | The debug representation. The result of the Show implementation; a String is enclosed in `"` even at the top level |
 | `ParseError` | `error ParseError(input: String)` | Emela | A malformed input to `Int.parse`, `Float.parse`, `Bool.parse`, `Instant.parse` (`[api.std.instant]`), `Duration.parse` (`[api.std.duration]`), `Number.parse` (`[api.std.dynamic.number]`), or `decode_query` (`[api.std.http.request]`). `input` is the whole input |
 | `Result` | Experimental (`option-error-operators`). `enum Result[A, E] { Ok(A), Err(E) }` | Emela | A success value or a single error value (`[api.result]`). `E` MUST be a single error type (E3202) |

@@ -15,7 +15,7 @@ The Prelude is visible from every module without an import. It contains only pur
 
 Other functions are called qualified by their module name, as in `List.map`.
 
-- `dbg[A](value: A) -> A` writes the debug representation (10.6) of value to standard error as one line and returns value unchanged. It does not require Show. The output is a side effect, but as an exception for debugging it is not listed in R (it adds neither External nor `Io`, `[effect.host-access]`), and the function is treated as pure.
+- `dbg[A](value: A) -> A uses { Io }` writes the debug representation (10.6) of value to standard error as one line and returns value unchanged. It does not require Show. The output is a side effect, and dbg writes it in every build, so a call adds the host effect `Io` to R (`[effect.host-access]`). dbg cannot be called where only pure functions are accepted, such as the value of a const (E4301).
 - `inspect[A: Show](value: A) -> String` returns the result of the Show implementation. A String is enclosed in `"` (10.6).
 - Bool (`False < True`) and Ordering satisfy Eq, Ord, and Show. Option satisfies whatever `A` satisfies.
 - Experimental (`option-error-operators`). The Prelude also includes the type `Result` with constructors `Ok` and `Err` (`[api.prelude]`, `[api.result]`). `Result[A, E]` satisfies `Eq`, `Ord`, or `Show` when both `A` and `E` do. The error that postfix `!` raises on `None`, `Option.Missing`, is in the module `Option`, not in the Prelude (`[api.option]`).
