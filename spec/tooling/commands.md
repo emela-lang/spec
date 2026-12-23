@@ -226,7 +226,7 @@ Output of `emit`:
   | `tests` | With `--tests`, `names` (the selected tests, in the order they run, named as in `[cmd.test.output]`), `filtered_out` (the number of the others) and `event_prefix` (`[cmd.test.events]`); null without it |
 
 - For `native`, running a C compiler (`[target.native.cc]`) in `dir` with `flags`, `-o`, `executable`, `sources` and `libs`, in this order, makes the executable that `emela build` makes with that compiler when `EMELA_CC_ARGS` is not set. `emela compiler` reads neither `EMELA_CC` nor `EMELA_CC_ARGS`.
-- A tool that adds flags puts compile flags after `flags` and libraries after `libs`. A flag added by a tool MAY make the executable give results that differ from the other targets, or end abnormally: `[target]` does not hold for it. The values of `flags` and `libs` are implementation-defined.
+- A tool that adds flags puts compile flags after `flags` and libraries after `libs`. A flag added by a tool that changes how the emitted C, the runtime and the bundled C sources are compiled or linked MAY make the executable give results that differ from the other targets, or end abnormally: `[target]` does not hold for it. Which flags do so is not listed. The values of `flags` and `libs` are implementation-defined.
 - For `wasm`, running wasmtime with `args`, `entry` and the arguments of the program, in this order, runs the program as `emela run` does (with `--tests`, as `emela test` does). For an HTTP service, the arguments that `emela run` passes to wasmtime before `main.wasm` go between `args` and `entry`.
 
 ## Core and std from a directory `[cmd.lib-dir]`
