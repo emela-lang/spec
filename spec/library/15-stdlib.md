@@ -211,7 +211,7 @@ pub fn app(request: Request) -> Response {
 
 ```emel
 @entry(Http.serve)
-pub fn app(request: Request) -> Response uses { Spawn[{}, { Async, Io }] } {
+pub fn app(request: Request) -> Response uses { Spawn[{}, { Async }] } {
   spawn <- Spawn
   spawn.start(|| audit(request))
   Routes.route(request)
@@ -233,7 +233,7 @@ pub fn app(request: Request) -> Response uses { Spawn[{}, { Async, Io }] } {
   - `status <status> cannot have a body`: the status is 204, 205 or 304 and the body is not empty.
   - ``header name `<name>` ``: a header name is empty or has a character that is not an ASCII letter, a digit, or one of ``!#$%&'*+-.^_`|~``.
   - ``header value of `<name>` ``: a header value has a character other than a tab and the printable ASCII characters (U+0020 to U+007E). The Headers of the JS Fetch API take only Latin-1, and `wasi:http` rejects control characters, so this is what both accept.
-- The R of the fn MAY contain Spawn besides Async and `Io`. The tasks started with it MAY have Async and `Io` in their R, so a task can open the System handlers it uses. `serve` provides Spawn by name with a `Task.Background` (`[task.background]`) for each request, and calls the fn inside it. When the fn returns, the response is handed to the host at once, and the launch ends when the release of that background ends. A task started with Spawn MAY start further tasks after the fn has returned, and the release waits for them too. Its `on_failure` writes `Cause.to_string` of the cause to standard error as one line. On a host that calls the entry once per request and waits for its promise (`fetch` of the default export), the promise of the response is resolved first, and the end of the launch is passed to the host's way of extending the lifetime of the request where it has one (`waitUntil` of the context on Cloudflare Workers).
+- The R of the fn MAY contain Spawn besides Async. The tasks started with it MAY have Async in their R, and `Io` with it (`[effect.host-access]`), so a task can open the System handlers it uses. `serve` provides Spawn by name with a `Task.Background` (`[task.background]`) for each request, and calls the fn inside it. When the fn returns, the response is handed to the host at once, and the launch ends when the release of that background ends. A task started with Spawn MAY start further tasks after the fn has returned, and the release waits for them too. Its `on_failure` writes `Cause.to_string` of the cause to standard error as one line. On a host that calls the entry once per request and waits for its promise (`fetch` of the default export), the promise of the response is resolved first, and the end of the launch is passed to the host's way of extending the lifetime of the request where it has one (`waitUntil` of the context on Cloudflare Workers).
 - When the fn ends with an error or a defect, one line describing the cause (`Cause.to_string`) is written to standard error, and the response has status 500. The cause is not written in the response.
 - When the launch ends with an interruption (it stalled, `[dyn.suspend]`), no response is made, and the host gets an error: on JS the Promise that `fetch` returned rejects (`[target.js.module]`). `serve.mjs` then writes `interrupted` to standard error and answers with status 500.
 - The responses with status 405, 400 and 500 above have the body `Method Not Allowed`, `Bad Request` and `Internal Server Error`, with `content-type: text/plain;charset=UTF-8`.

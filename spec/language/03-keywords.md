@@ -44,7 +44,7 @@ Until 0.30, `finally`, `break`, `continue`, `for`, `null`, `nil`, `typeof`, `ens
 - Experimental (`option-error-operators`). `Ok` and `Err` are constructors of `Result` in the Prelude (`[api.result]`).
 - `panic`, `todo`, and `dbg` are functions in the Prelude.
 - `resume` is the conventional name given to a handler parameter.
-- `Immediate`, `Async`, `Eq`, and similar names are the names of built-in Traits and effects.
+- `Immediate`, `Pure`, `Async`, `Io`, `Eq`, and similar names are the names of built-in Traits and effects.
 
 ## 3.5 Attributes `[kw.annotation]`
 
