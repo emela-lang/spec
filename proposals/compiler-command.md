@@ -60,13 +60,15 @@ A column is counted in Unicode scalar values (code points), in the answer, in th
 - A directory that was looked for and does not exist is listed in `dirs`, and the condition compares the existence of the directories as well as their entries. `check` of a project without `test/` passes, and adding `test/` with a test that does not compile makes it fail.
 - The condition names everything else the answer depends on: the arguments, the current directory (paths in the arguments may be relative), the compiler, the environment variables of `[cmd.compiler]`, and the home directory when `EMELA_POME_CACHE` is not set. The cache of Pomes is then under the home directory (`[module.pome]`), and the files of dependencies are listed by absolute path. No other environment variable changes the answer.
 - `check` and `emit --tests` read the test root and `[dev-dependencies]` (`[cmd.build]`, `[cmd.test.out-dir]`), and `emit` does not, so `inputs` differs between them.
-- When the answer depends on something that is not a file, `inputs` is null. This is the case of a dependency that could not be fetched: the network or a proxy may let the next try pass without any file changing. A tool reruns the command every time `inputs` is null.
+- When the answer depends on something that the condition does not name, `inputs` is null. This is the case of a dependency that could not be fetched: the network or a proxy may let the next try pass without any file changing. It is also the case of a file or directory that exists and could not be read, and of output that could not be written: permissions, a file in the way of the output directory, or a read-only output file may change without any listed file changing. A tool reruns the command every time `inputs` is null.
+- A path given that does not exist may later become a file or a directory, so it is listed in both `files` and `dirs`.
 - The files that a C source of a host includes are not listed. The C compiler reads them, not `emela compiler`, so a tool asks the C compiler for them (`-MD`).
 
 #### emit
 
 - `emit` writes what `emela build` (with `--tests`, `emela test`) writes before it starts another program, so a tool that runs `cc` or the tests itself gets the same program.
 - For a library-only project, `emit` without `--tests` writes nothing, as `emela build` does, and `output` is null. With `--tests` it writes the test program, as `emela test` does.
+- `emit` reports the diagnostics of `emela build` (with `--tests`, `emela test`), not those of `emela check`: a build reports errors that `check` does not, such as a path in the test root (E2006), an entry that is not found (E2007), or an external function without `@external` for the target (E5001). A tool that runs only `emit` gets every error that the build would report.
 - `entry` is the file that a host is started with, so a tool does not guess it from the target and the flags: the JS module (`serve.mjs` for an HTTP service, the launcher module with `--tests`) or `main.wasm`. It is null for `native`, because what runs is `cc.executable`, not a C source.
 - `cc` describes the call of the C compiler that `emela build` makes when `EMELA_CC_ARGS` is not set. `emela compiler` reads neither `EMELA_CC` nor `EMELA_CC_ARGS`: which compiler to run, and with which extra flags, is for the tool to decide.
 - Extra compile flags go after `flags`, and extra libraries after `libs`, so that a library is linked after the sources that use it.
@@ -101,7 +103,7 @@ A column is counted in Unicode scalar values (code points), in the answer, in th
 - The prototype is in the branch `experimental/compiler-api` of emela-lang/emela. It is a hidden command. Its `api` is 2, and goes back to 1.
 - emela-driver: `build` and `test` are split into the steps up to writing the output and the steps after it, and `emela compiler` uses the first. The answer is made in `command/compiler.rs`.
 - emela-cli: the subcommand `compiler`.
-- The prototype is behind this proposal, and is brought in line with it after adoption, in the implementation issue. It does not return `inputs` (it returns `sources`, the `.emel` files that were read) or `wasmtime`, it returns the C source as `entry` for `native`, and it still has `digest` and `--no-opt`, which this proposal leaves out.
+- The prototype is behind this proposal, and is brought in line with it after adoption, in the implementation issue. It does not return `inputs` (it returns `sources`, the `.emel` files that were read) or `wasmtime`, it returns the C source as `entry` for `native`, and it still has `digest` and `--no-opt`, which this proposal leaves out. It counts `column` in bytes of UTF-8, returns an empty list as `packages` for the targets other than `js`, and returns `output.dir` and the `location.path` of E9003 as relative paths when `--out-dir` is relative.
 - Checked so far:
   - On all three targets, `emit` writes the same files as `emela build`.
   - It works with an empty PATH (it starts no other program).

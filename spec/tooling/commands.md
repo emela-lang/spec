@@ -182,7 +182,7 @@ Running:
   | `emela` | The version that `emela --version` prints |
   | `ok` | Whether the diagnostics include no error |
   | `diagnostics` | The diagnostics, in the order of `[diag]` |
-  | `rendered` | The text that `emela check` writes to standard error for the diagnostics, including the last line with the counts, without color. Empty when there are no diagnostics |
+  | `rendered` | The text that `emela check` (for `emit`, the command whose diagnostics it reports, below) writes to standard error for the diagnostics, including the last line with the counts, without color. Empty when there are no diagnostics |
   | `project` | `base` (the project directory), `entry` (null when there is none), `library_only` and `single_file`; null when no project was determined |
   | `inputs` | `files` and `dirs`, the files and directories that the answer depends on; null when it depends on something else (below) |
   | `output` | What `emit` wrote; null for `check`, when there is an error, and for a library-only project without `--tests` |
@@ -198,15 +198,16 @@ Inputs:
 - `inputs.files` lists every file whose contents or existence the answer or the output depends on: the `.emel` files, `Pome.toml` and `Pome.lock`, the files that `@external` points to, and the files copied to the output directory, of the project and of its dependencies (including the targets of `[replace]`). A file that was looked for and does not exist is listed too.
 - `inputs.dirs` lists every directory whose entries the answer or the output depends on: the source roots and their subdirectories, and the directories whose files are copied to the output directory. A subdirectory is listed by itself. A directory that was looked for and does not exist (a test root that is not there) is listed too.
 - `check` and `emit --tests` also list the files and directories of the test root and of `[dev-dependencies]`; `emit` without `--tests` does not.
-- When the errors stop before a project is determined, `inputs` lists what was read or looked for (the path given, `Pome.toml`).
+- When the errors stop before a project is determined, `inputs` lists what was read or looked for (the path given, `Pome.toml`). A path given that does not exist is listed in both `inputs.files` and `inputs.dirs`.
 - Both lists are sorted by path, and have no duplicates.
 - The answer and the output are the same as long as all of these are the same: the arguments, the current directory, the compiler, the values of the environment variables `EMELA_LIB_DIR`, `EMELA_POME_CACHE`, `EMELA_POMEPROXY`, `EMELA_POMEPRIVATE` and `EMELA_POMESUMDB`, the home directory when `EMELA_POME_CACHE` is not set (`[module.pome]`), the contents and existence of `inputs.files`, and the existence of `inputs.dirs` and the names of their entries. No other environment variable changes them, except through the home directory.
-- `inputs` is null when the answer depends on something that is not a file, which is when a dependency could not be fetched. A tool runs the command again in that case.
+- `inputs` is null when the answer depends on something other than these, which is when a dependency could not be fetched, a file or directory that exists could not be read, or the output could not be written. A tool runs the command again in that case.
 - The files bundled with the compiler are not listed. Those read from the directory of `EMELA_LIB_DIR` (`[cmd.lib-dir]`) are.
 - The files that a C source of a host includes are not listed: the C compiler reads them, and `emela compiler` does not.
 
 Output of `emit`:
 
+- `emit` reports the diagnostics that `emela build` (with `--tests`, `emela test`) with the same options reports before it starts another program. They MAY include errors that `check` does not report.
 - `emit` writes the files that `emela build` with the same `--target` and `--out-dir` writes before it starts another program. The defaults of both options are those of `build`. For a library-only project it writes nothing, as `build` does.
 - `--require-main` reports an entry without `main` as `emela run` does (E2009).
 - `--tests` writes the program that `emela test` writes instead, to the output directory of `[cmd.test.out-dir]` by default, on any target. `--filter <text>` selects the tests whose names contain the text (`[test.command]`). The program writes its results as in `[cmd.test.events]`.

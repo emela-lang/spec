@@ -130,6 +130,7 @@ A program written by `emela compiler emit --tests` (`[cmd.compiler]`) writes its
 - When a test ends, the program writes `{"event":"result","name":<name>,"outcome":<outcome>}`, with a newline, and flushes standard output before the next test starts. `name` is the name of `[cmd.test.output]`. `outcome` is `ok`, `defect`, `error` or `interrupted` (`[cmd.test.outcome]`). For a `defect` and an `error`, `message` is the text after `defect: ` or `error: ` in the details of the failure. `location` is present when the failure has a location, in the form of `[cmd.test.outcome]`. An `ok` and an `interrupted` have neither.
 - After the last test, the program writes `{"event":"done"}`. If the program ends without it, the first of the selected tests that has no result is the one that was running (an early exit), whatever the exit code is.
 - The exit code of a program that reaches `done` is 0, whether or not a test failed.
+- `emela test` starts the program with no arguments and an empty standard input (`[cmd.test.output]`). A tool that starts it with arguments or with a standard input MAY get other results.
 - Keys MAY be added to the objects. Any other change to them raises `api` (`[cmd.compiler]`).
 
 ## Exit code `[cmd.test.exit]`
