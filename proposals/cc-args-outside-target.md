@@ -27,8 +27,8 @@ related: [native-target]
 
 - A flag in `EMELA_CC_ARGS` that changes how the emitted C, the runtime and the bundled C sources are compiled or linked MAY make the executable give results that differ from the other targets, or end abnormally. `[target]` does not hold for such an executable.
 - Which flags do so is not listed. The one who passes a flag is responsible for knowing what it does to the emitted C.
-- The usual uses keep working as before: a version of C for the sources of the project (`-std=c23`), an include path and a library for a host (`-I`, `-l`), a sanitizer, and `-O0`. None of them changes the results of the emitted C with the compilers that the implementation is tested with, but the specification does not promise it.
-- `emela build`, `emela run`, `emela test` and `emela doctor` report nothing about the flags of `EMELA_CC_ARGS`.
+- The usual uses keep working as before: a version of C for the sources of the project (`-std=c23`), an include path and a library for a host (`-I`, `-l`), a sanitizer, and `-O0`. None of them changes the results of the emitted C with the compilers that the implementation is tested with, but the specification does not promise it. An `-I` that shadows a header of the runtime can change them, so no kind of flag is excepted from the rule.
+- `emela build`, `emela run`, `emela test` and `emela doctor` do not warn that a flag of `EMELA_CC_ARGS` may break `[target]`.
 - `[cmd.compiler]` of emela-lang/spec#41 (compiler-command) gives the same answer, in the same words, for the flags that a build tool adds to `cc.flags`.
 
 Changes to the specification:
@@ -43,18 +43,18 @@ Changes to the specification:
 ## Compatibility
 
 - No program changes its meaning. An executable built without `EMELA_CC_ARGS` keeps the guarantee of `[target]`.
-- The implementation may keep passing flags that protect the emitted C (`-ffp-contract=off`, emela-lang/emela#1166) before `EMELA_CC_ARGS`. A flag in `EMELA_CC_ARGS` still takes precedence over them.
+- The implementation may keep passing flags that protect the emitted C (`-ffp-contract=off`, emela-lang/emela#1184) before `EMELA_CC_ARGS`. A flag in `EMELA_CC_ARGS` still takes precedence over them.
 
 ## Implementation
 
-- No change to the compiler. emela-lang/emela#1166 already says that an explicit `-ffp-contract=fast` or `-ffast-math` in `EMELA_CC_ARGS` takes precedence.
+- No change to the compiler. emela-lang/emela#1184 passes `-ffp-contract=off` before `EMELA_CC_ARGS`, so an explicit `-ffp-contract=fast` or `-ffast-math` there takes precedence.
 
 ## Alternatives
 
 - Pass the flags that emela chose (`-fno-fast-math -ffp-contract=off -fno-strict-aliasing`) again after `EMELA_CC_ARGS`. This undoes only the flags known to break the emitted C, so `[target]` would still not hold, and it stops the C of a host from using those flags on purpose.
 - Report a diagnostic for the flags that change floating-point arithmetic. They cannot be listed (`-Ofast`, `-funsafe-math-optimizations`, `-fno-signed-zeros`, and those of later compilers), and the build tool of `[cmd.compiler]` passes its flags without emela.
 - Compile the emitted C and the runtime in one invocation, and the C of the project and of Pomes in another, and give `EMELA_CC_ARGS` only to the second. This changes "compiled and linked by one invocation" of `[target.native.cc]`, and the linker flags still apply to the whole executable. A flag that the emitted C should get (`-O0` in CI) would need another variable.
-- Say that every flag of `EMELA_CC_ARGS` puts the executable outside `[target]`. Then the usual uses (`-lsqlite3`) would also lose the guarantee in the text, although they do not touch the emitted C.
+- Say that every flag of `EMELA_CC_ARGS` puts the executable outside `[target]`. The rule depends on what a flag does to the emitted C, the runtime and the bundled C sources, not on its being set. A flag that changes nothing there gives no reason to drop the guarantee.
 
 ## Prior art
 
