@@ -118,7 +118,7 @@ Changes to the specification:
   - a function type or a uses clause that is checked against the R of a closure containing such a with (E4301).
   In each case the program waits for a capability from outside that the type did not show, and the check now reports it.
 - In emela-lang/emela (std, examples, tests) and in the examples of the specification, 56 handlers have a field of a capability type. None of the programs becomes a compile error: every with that opens one is in a function without a uses clause or in the same function as the with that made the capability, and none is in a body that must not suspend. Nearly half of them fill the field with a handler member opened by their own init, which is excluded. std and the examples have no such handler.
-- The inferred R of three functions in the tests of emela-types grows by the capability (`closing`, `closing_local` and `opened` in `handlers/member.rs`); their snapshots and the doc comments that describe the current rule change with the implementation.
+- The inferred R of four functions in the tests of emela-types grows by the capability (`closing`, `closing_local` and `opened` in `handlers/member.rs`, and `as_item` in `capabilities.rs`). `as_item` opens a handler member whose init uses the capability it is given but does not put it in a field: the item does not name the handler that implements the member, so the prototype counts the capabilities of all the arguments. The snapshots of these functions and the doc comments that describe the current rule change with the implementation.
 
 ## Implementation
 
