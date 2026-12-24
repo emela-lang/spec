@@ -191,16 +191,16 @@ Running:
 - Every path in the answer is absolute, except the paths in `output`, which are relative to `output.dir` (below).
 - `api` is 1 in the first version of the answer. It goes up when a key is removed or changes its meaning, or when a key whose value is one of listed strings (`severity`, `outcome`) gets a new value, which MAY happen in any release. A key MAY be added without a change of `api`.
 - A diagnostic has `severity` (`error` or `warning`), `code` (null when it has none), `message`, `location` (null when it has none), `labels` and `notes`. `labels` are the secondary locations, each with `message` and `location`, in the order of their locations. `notes` is a list of strings, the notes and help of the diagnostic in the order they are printed, each as printed after `= ` (`note: ...`, `help: ...`).
-- A location has `path`, `start` and `end`. `start` and `end` have `line` and `column`, counted as in `[diag]`; both are null when the location is a whole file or directory.
+- A location has `path`, `start` and `end`. `start` and `end` have `line` and `column`, counted as in `[diag]`; both are null when the location is a whole file or directory. `start` is the position of the first character of the range, and `end` the position just after its last character, so `start` and `end` are the same for an empty range.
 
 Inputs:
 
 - `inputs.files` lists every file whose contents or existence the answer or the output depends on: the `.emel` files, `Pome.toml` and `Pome.lock`, the files that `@external` points to, and the files copied to the output directory, of the project and of its dependencies (including the targets of `[replace]`). A file that was looked for and does not exist is listed too.
-- `inputs.dirs` lists every directory whose entries the answer or the output depends on: the source roots and their subdirectories, and the directories whose files are copied to the output directory. A subdirectory is listed by itself.
+- `inputs.dirs` lists every directory whose entries the answer or the output depends on: the source roots and their subdirectories, and the directories whose files are copied to the output directory. A subdirectory is listed by itself. A directory that was looked for and does not exist (a test root that is not there) is listed too.
 - `check` and `emit --tests` also list the files and directories of the test root and of `[dev-dependencies]`; `emit` without `--tests` does not.
 - When the errors stop before a project is determined, `inputs` lists what was read or looked for (the path given, `Pome.toml`).
 - Both lists are sorted by path, and have no duplicates.
-- The answer and the output are the same as long as all of these are the same: the arguments, the current directory, the compiler, the values of the environment variables `EMELA_LIB_DIR`, `EMELA_POME_CACHE`, `EMELA_POMEPROXY`, `EMELA_POMEPRIVATE` and `EMELA_POMESUMDB`, the home directory when `EMELA_POME_CACHE` is not set (`[module.pome]`), the contents and existence of `inputs.files`, and the names of the entries of `inputs.dirs`. No other environment variable changes them, except through the home directory.
+- The answer and the output are the same as long as all of these are the same: the arguments, the current directory, the compiler, the values of the environment variables `EMELA_LIB_DIR`, `EMELA_POME_CACHE`, `EMELA_POMEPROXY`, `EMELA_POMEPRIVATE` and `EMELA_POMESUMDB`, the home directory when `EMELA_POME_CACHE` is not set (`[module.pome]`), the contents and existence of `inputs.files`, and the existence of `inputs.dirs` and the names of their entries. No other environment variable changes them, except through the home directory.
 - `inputs` is null when the answer depends on something that is not a file, which is when a dependency could not be fetched. A tool runs the command again in that case.
 - The files bundled with the compiler are not listed. Those read from the directory of `EMELA_LIB_DIR` (`[cmd.lib-dir]`) are.
 - The files that a C source of a host includes are not listed: the C compiler reads them, and `emela compiler` does not.
@@ -219,15 +219,15 @@ Output of `emit`:
   | `dir` | The output directory |
   | `entry` | The file that a host is started with: for `js`, the module that `emela run` passes to the JS host (`serve.mjs` for an HTTP service), or with `--tests` the launcher module that `emela test` passes (`[cmd.test.out-dir]`); for `wasm`, `main.wasm`; null for `native`, whose program is `cc.executable` |
   | `files` | Every file written |
-  | `packages` | The packages that the JS output imports, without the modules of the host (`node:`) |
+  | `packages` | For `js`, the packages that the JS output imports, without the modules of the host (`node:`); null for the other targets |
   | `http_service` | Whether the program is an HTTP service (`[lib.http-service]`) |
   | `cc` | For `native`, `flags`, `sources`, `libs` and `executable`; null for the other targets |
   | `wasmtime` | For `wasm`, `args`, the arguments that `emela run` (with `--tests`, `emela test`) passes to wasmtime before `main.wasm` (`[target.wasm.run]`), starting with the subcommand; null for the other targets |
   | `tests` | With `--tests`, `names` (the selected tests, in the order they run, named as in `[cmd.test.output]`), `filtered_out` (the number of the others) and `event_prefix` (`[cmd.test.events]`); null without it |
 
-- For `native`, running a C compiler (`[target.native.cc]`) in `dir` with `flags`, `-o`, `executable`, `sources` and `libs`, in this order, makes the executable that `emela build` makes with that compiler when `EMELA_CC_ARGS` is not set. `emela compiler` reads neither `EMELA_CC` nor `EMELA_CC_ARGS`.
+- For `native`, running a C compiler (`[target.native.cc]`) in `dir` with `flags`, `-o`, `executable`, `sources` and `libs`, in this order, makes the executable that `emela build` (with `--tests`, `emela test`) makes with that compiler when `EMELA_CC_ARGS` is not set. `emela compiler` reads neither `EMELA_CC` nor `EMELA_CC_ARGS`.
 - A tool that adds flags puts compile flags after `flags` and libraries after `libs`. A flag added by a tool that changes how the emitted C, the runtime and the bundled C sources are compiled or linked MAY make the executable give results that differ from the other targets, or end abnormally: `[target]` does not hold for it. Which flags do so is not listed. The values of `flags` and `libs` are implementation-defined.
-- For `wasm`, running wasmtime with `args`, `entry` and the arguments of the program, in this order, runs the program as `emela run` does (with `--tests`, as `emela test` does). For an HTTP service, the arguments that `emela run` passes to wasmtime before `main.wasm` go between `args` and `entry`.
+- For `wasm`, running wasmtime with `args`, `entry` and the arguments of the program, in this order, runs the program as `emela run` does (with `--tests`, as `emela test` does). For an HTTP service, the arguments written after `--` of `emela run` (`[target.wasm.run]`) go between `args` and `entry`.
 
 ## Core and std from a directory `[cmd.lib-dir]`
 
