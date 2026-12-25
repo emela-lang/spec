@@ -120,6 +120,10 @@ handler SystemClock: Clock {
 - `Yield[Y, I]` is a built-in effect with one operation, a suspend fn that takes a Y and returns an I. The operation has no name: it is called only by the expression `yield x`, and there is no form that calls it through an effect alias or a capability. The value of `yield x` is the I given to the next `next`. `yield` is a reserved word (`[kw.reserved]`). Only the handler `Generator` provides Yield (E4003 for a handler of it).
 - The I of a `Yield[Y, I]` is the one written in the uses clause. When it is not written there, the uses of the value of `yield` and the inputs given to `next` determine it. When nothing does, it is `()`. `for` and the functions of `Std.Seq` run generators whose I is `()`; an I other than `()` comes from the input of `next`.
 
+#### Where `@intrinsic` is declared
+
+- `[lib.layers]`: "A new `@intrinsic` is declared in core, not in std" becomes "An `@intrinsic` that programs do not use by name is declared under `Rootstock`; one that they use by name can be in std". `Generator` and `Yield` are new, and programs import them by name as they import `Queue`. Under `Rootstock` a program could not name them, and as a core module with a short name they would reserve `generator.emel`. They cannot be written in Emela either, since only a built-in effect or handler has set parameters (E4009). What Rootstock keeps from programs is the declarations that they must not touch, not the ones they use.
+
 #### Suspend fn operations
 
 - A suspend fn operation, like an fn operation, takes the parameters of its declaration and returns the value of its body as its result. It does not take `resume`.
