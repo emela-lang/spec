@@ -39,6 +39,35 @@ with Platform {
 }
 ```
 
+A generator can also be given a value at each step. Here the body yields questions, and each answer decides what it asks or returns next:
+
+```emel
+import Std.Generator.{Done, Generator, Yield, Yielded}
+
+## Asks for what it needs. The value of `yield` is the answer.
+fn order(name: String) -> String uses { Yield[String, String] } {
+  drink = yield "Hello #{name}, tea or coffee?"
+  if drink == "tea" {
+    leaf: String = yield "Green or black?"
+    "#{leaf} tea for #{name}"
+  } else {
+    "coffee for #{name}"
+  }
+}
+
+fn main() {
+  with talk = Generator(order) {
+    dbg(talk.next("Ann")) # Yielded("Hello Ann, tea or coffee?"): the first input is `name`
+    dbg(talk.next("tea")) # Yielded("Green or black?"): "tea" is the value of the first `yield`
+    talk.next("green") match {
+      Yielded(question) -> dbg("one more question: #{question}")
+      Done(result)      -> dbg("result: #{result}") # "result: green tea for Ann"
+    }
+    ()
+  }
+}
+```
+
 ```emel
 handler SystemClock: Clock {
   # no resume and no suspend: the value of the body is the result
@@ -54,6 +83,7 @@ handler SystemClock: Clock {
 - When the caller of an operation is interrupted, a host operation can be cancelled only if the implementation waited for it with an `@external suspend fn`. A callback that calls `resume` cannot be cancelled (emela-lang/emela#1078).
 - A program cannot express a sequence produced step by step (the items of a paged API, the lines of a file, the nodes of a tree) except as a whole List, a callback, or a task and a Queue. `for`, `yield` and `break` are reserved for this (`[kw.future]`).
 - Recursion and `loop` repeat a step whose next state the code itself computes. They do not separate the code that produces the values from the code that uses them: a function that walks the pages of an API has to take what to do with each item as a callback, and the callback can stop the walk only by failing. A task and a Queue separate the two, but the program chooses a capacity, closes the queue, escapes QueueClosed, and the producer runs ahead of what is used. With `yield` and `for`, the producer runs only when the next value is asked for, and leaving the `for` ends it.
+- In a conversation, a protocol or a search, the code outside steps the code inside and answers it at each step. This is hard to write with the operations of an effect: an operation does not return control to the outside until it has its answer. A generator returns to the outside at each `yield`, and the input of the next `next` is the answer.
 
 ## Proposal
 
@@ -211,6 +241,7 @@ In `[grammar.decl]`, the implementations of operations in a handler lose `[ "sus
 - Define tasks and groups on top of `Generator`, so that a program could write its own. It needs operations with type parameters (E1213), effects with set parameters (E4009) and a number of generators decided at run time (E4405) in the language, only for this. `Task.Group` and `Task.Background` stay built in, beside `Generator`.
 - Keep `next` for std only, and let programs use generators only through `for`. A program could not walk two sequences in step, pass a value in at each `yield`, or let several tasks take from one sequence without a task and a Queue for each. What this would avoid is settled by rules instead: calls wait in order, an ended generator gives its result again, and closing is not an operation.
 - Discard the input of the first `next`. A value passed by the program would reach nothing.
+- Remove the input of `next`. The type would be `Yield[Y]`, with fewer rules, but an answer would have to go through State, and the types would not catch a step that forgets to set it. Adding the input later would add a type argument to Yield and Generator, which is a breaking change.
 - Make `next` on an ended generator a defect, or prevent it by types. A defect is a mistake found only at run time, while giving the same result again is well defined; types would need values that can be used at most once, which the language does not have.
 - Make `yield` from a task a defect, or forbid Yield in the R of a task. Forbidding it by types needs a constraint that a set does not contain an effect, because the combinators take the R of their tasks as a type parameter. Letting tasks yield in order is well defined, and lets a generator hand out values that are produced concurrently.
 - Make a second `next` while one is running a defect. With tasks that yield and tasks that take values from one generator, waiting in order is the meaning a program expects.
