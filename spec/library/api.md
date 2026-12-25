@@ -853,14 +853,14 @@ fn main() {
 ```
 
 - `yield x` is the only operation of Yield: it takes a Y and its value is an I. The operation has no name, so an effect alias or a capability cannot call it.
-- `g.next(input)` runs the body until it yields or ends, and returns `Yielded(y)` or `Done(a)`. The input of the first `next` is the argument of the body. The input of each later one is the value of the `yield` whose value the previous `next` returned, and the code that stopped there continues.
+- `g.next(input)` runs the body until it yields or ends, and returns `Yielded(y)` or `Done(a)`, or fails with the failure of the body. The input of the first `next` is the argument of the body. The input of each later one is the value of the `yield` whose value the previous `next` returned, and the code that stopped there continues.
 - The body and the tasks started inside it MAY all yield. Code that yields stops there, and the values wait in the order in which they were yielded. `next` returns the first value that waits, and the code that yielded it stays stopped until the next `next`. While the generator is stopped, the other tasks inside it keep running.
 - A call of `next` made while another has not returned waits, and the calls are served in the order in which they started to wait.
 - A call of `next` that is interrupted before it returns leaves the line. The code it continued keeps running, and what it yields or returns goes to the next call. The input of that call has no `yield` to go to and is discarded, as is the input when the code that gave the last value has ended.
-- Only Yield stops `next`. The other effects of the body (R) are requirements of the handler, so they are in the R of the with.
-- A failure of the body is the failure of `next`. A failure of a task inside the body while the generator is stopped reaches the body when the next `next` continues it (`[task.group]`).
+- Only Yield stops `next`. The other effects of the body (R) are requirements of the handler.
+- A failure of a task inside the body while the generator is stopped reaches the body when the next `next` continues it (`[task.group]`).
 - After the body has ended, `next` returns the same `Done(a)`, or fails with the same error, each time.
-- Closing a stopped generator interrupts it at the `yield` where it stopped (`[task.interrupt]`). A failure of a task inside it that has not reached the body follows the rule for a group interrupted from outside (`[task.group]`).
+- Closing a stopped generator interrupts it at the `yield` where it stopped (`[task.interrupt]`).
 
 ### Std.Seq (`std/seq.emel`) `[api.std.seq]`
 

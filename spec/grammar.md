@@ -150,17 +150,17 @@ effect_item = type_ref [ "[" type { "," type } "]" ] | upper_name   (* an effect
 
 ```ebnf
 block      = "{" { stmt NL } "}"
-stmt       = binding | effect_alias | local_fn | ensure_stmt | for_stmt | break_stmt | expr
+stmt       = binding | effect_alias | local_fn | ensure_stmt | for_stmt | expr
 binding    = pattern [ ":" type ] "=" expr
 effect_alias = lower_name "<-" type_ref [ "[" type { "," type } "]" ]
 local_fn   = "fn" lower_name "(" [ params ] ")" [ signature ] block
 ensure_stmt = "ensure" ( pattern "=" expr [ "where" expr ] | expr ) "instead" block   (* experimental ensure; [fn.ensure] *)
 for_stmt   = "for" pattern "<-" expr block
-break_stmt = "break"
 
 expr       = "fail" expr
            | "assert" expr
            | "yield" expr
+           | "break"
            | pipe_expr { ( "escape" | "match" ) "{" { arm NL } "}" }
 
 pipe_expr  = or_expr  { "|>" or_expr }
