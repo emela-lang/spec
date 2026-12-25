@@ -55,7 +55,7 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
 
 ## 14.5 Suspension and exhaustion `[dyn.suspend]`
 
-- A call of a suspend operation, or of an external function that waits (`[ext.call]`), stops the caller until the call has its result. Other tasks may run meanwhile. How the caller is stopped and continued cannot be observed.
+- A call of a suspend operation, or of an `@external suspend fn` (`[ext.call]`), stops the caller until the call has its result. Other tasks may run meanwhile. How the caller is stopped and continued cannot be observed.
 - Exhaustion: nothing can run, and nothing can wake what waits. It is a defect (`[dyn.defect]`).
 - Local exhaustion is found by a with. The code inside a with is its body, the tasks started inside it and the bodies of the generators made inside it. When all of it waits, and each waits for something that this with or a with inside it made, nothing can wake it, because a capability cannot leave the with that made it (`[effect.escape]`). The innermost with for which this holds closes the code inside it (`[task.interrupt]`), and ends with the defect `deadlock`.
   - It is decided on the spot, whatever runs outside the with.

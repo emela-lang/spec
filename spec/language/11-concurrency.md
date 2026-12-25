@@ -10,7 +10,7 @@ The handlers `Tasks`, `Background`, `Semaphore` and `Queue`, and `join` and `att
 - A task runs until it waits for something that is not there yet: an operation whose result is not ready, or a completion of the host. A call that does not wait does not switch tasks.
 - The tasks that can run run in the order in which they became able to run: a started task when its starter next waits, and a waiting task when its wait is answered.
 - When it switches tasks, the runtime MAY take the completions that the host has delivered (`[ext.call]`). How often it does is unspecified, but a delivered completion is taken after a bounded number of switches, so tasks that keep waking each other cannot keep the host out.
-- A suspension point is a call to a suspend operation or to an external function that waits (`[ext.call]`), or the opening of a handler member declared `suspend handler`. Interruptions take effect there (11.5).
+- A suspension point is a call of a suspend operation or of an `@external suspend fn` (`[ext.call]`), or the opening of a handler member declared `suspend handler`. Interruptions take effect there (11.5).
 - So programs are written on the assumption that a switch to another task can happen at any call that can suspend. A stretch with no call that can suspend runs atomically. `st.set(st.get() + 1)` is atomic, but in `x = st.get(); helper(); st.set(x + 1)` other tasks can run in between unless the R of `helper` is Immediate.
 - An Immediate function runs atomically as seen from other tasks. The tasks started inside it switch only among themselves.
 
