@@ -27,7 +27,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | suspension point | 中断点 | Where interruptions take effect ([task.basic]) |
 | close, closing (code) | 閉じる | Interrupting what is no longer continued ([task.interrupt]) |
 | exhaustion, local exhaustion, global exhaustion, exhausted (a with) | 枯渇、局所の枯渇、全体の枯渇、枯渇した | Nothing can run and nothing can wake what waits ([dyn.suspend]) |
-| start, cancel, done (an operation of the host) | 始める、取り消す、終わった | The exchanges of an external function that waits ([ext.call]) |
+| start, cancel, done (an operation of the host) | 始める、取り消す、終わった | The exchanges of an external `suspend fn` ([ext.call]) |
 | type parameter | 型引数（宣言） | The `A` in `fn f[A]` |
 | type argument | 型引数（使う所） | The `Int` in `List[Int]` |
 | generator, step (a generator), close (a generator) | ジェネレータ、進める、閉じる | A computation that stops at `yield`, continuing it with `next`, and interrupting it where it stopped ([api.std.generator]) |
@@ -98,7 +98,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | completion, cancellation | 完了、取り消し |
 | queue | 待ち行列 |
 | bundled core, bundled std | 同梱の core、同梱の std |
-| external function, external function that waits (one with Async in its uses clause, `[ext.call]`) | 外部関数、待つ外部関数 |
+| external function | 外部関数 |
 | pure fn (an external function declared with `pure`, `[ext.decl]`). Not the same as a pure function, whose E and R are empty (`[type.judgment]`): the compiler checks that, and trusts a pure fn. Nor the same as the constraint Pure on effect sets (`[type.effect-bound]`) | pure fn |
 | host | ホスト |
 | boundary type | 境界を越えられる型 |

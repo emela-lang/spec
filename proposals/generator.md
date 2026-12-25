@@ -3,7 +3,7 @@ title: Generators, for, and handlers without resume
 authors: [Alliana]
 status: draft
 issue: emela-lang/spec#46
-touches: [diag.list, glossary.context, glossary.terms, grammar.lex, grammar.decl, grammar.expr, intro.premises, kw, kw.reserved, kw.contextual, kw.future, kw.non-keyword, module.resolution, fn.loop, error.defect, effect.decl, effect.use, effect.handler, effect.async, effect.host, type.inference, task, task.group, ext.decl, ext.call, ext.boundary, ext.c-host, dyn.suspend, lib.layers, api.std.clock, open.list, open.next, target.js.value, target.js.abort, target.native.event-loop, target.wasm.external, fmt.signature, lsp.hover, lsp.code-action, cmd.test.outcome, api.std.generator (new), api.std.seq (new)]
+touches: [diag.list, glossary.context, glossary.terms, grammar.lex, grammar.decl, grammar.expr, intro.premises, kw, kw.reserved, kw.future, kw.non-keyword, module.resolution, fn.loop, error.defect, effect.decl, effect.use, effect.handler, effect.async, effect.host, type.inference, task, task.group, ext.call, ext.c-host, dyn.suspend, lib.layers, open.list, target.js.abort, lsp.code-action, cmd.test.outcome, api.std.generator (new), api.std.seq (new)]
 requires: [handler-field-capability, host-side-effects]
 related: [handler-member-gaps-2]
 ---
@@ -12,7 +12,7 @@ related: [handler-member-gaps-2]
 
 ## Summary
 
-A generator is a computation that produces values one at a time: it stops at `yield` and is continued by `next`. A program uses generators through `for` and the functions of `Std.Seq`, or steps them with `next`. The implementation of a suspend fn operation returns its result as a value, and no longer receives `resume`; an external function that waits is declared with `uses { Async }`.
+A generator is a computation that produces values one at a time: it stops at `yield` and is continued by `next`. A program uses generators through `for` and the functions of `Std.Seq`, or steps them with `next`. The implementation of a suspend fn operation returns its result as a value, and no longer receives `resume`.
 
 ```emel
 ## Every item of a paged API, one at a time. The requests go to whichever Http handler is outside.
@@ -123,17 +123,11 @@ handler SystemClock: Clock {
 #### Suspend fn operations
 
 - A suspend fn operation, like an fn operation, takes the parameters of its declaration and returns the value of its body as its result. It does not take `resume`.
-- The body may suspend: it may call external functions that wait and suspend operations of other effects. A failure of the body is the failure of the operation, in the caller's E.
-- The `suspend` of the declaration stays: it tells the caller where another task may run (`[effect.decl]`). The implementation is written `fn`, whether the operation is a suspend fn or not; whether its body may suspend follows from the declaration. E4004 (an implementation whose `suspend` differs from the declaration) is retired.
+- The body may suspend: it may call an `@external suspend fn` and suspend operations of other effects. A failure of the body is the failure of the operation, in the caller's E.
+- `suspend` is written only in a declaration without a body: an operation or a handler member of an effect (`[effect.decl]`), or an external function (`[ext.decl]`). There it says what the body, which the reader does not see, may do. An fn with a body does not have it: the implementation of an operation is written `fn`, and whether its body may suspend follows from the declaration. E4004 (an implementation whose `suspend` differs from the declaration) is retired.
 - Calling a suspend operation stops the caller until the operation has its result; other tasks may run meanwhile. How an implementation stops and continues the caller is not observable, and is not described with generators.
 - Removed, because a program cannot hold a continuation any more: a second resume (defect), a discarded continuation (unwinding as interrupted at the end of its group), E4305, the defect for a failure after resume, the rule that the body of a suspend fn is `()`, and rules 2 to 4 of `[dyn.suspend]`.
 - `[effect.async]`: Async is added to the requirements of a handler only by calling what requires it. The rule that a use of `resume` other than a direct call adds Async is removed.
-
-#### External functions that wait
-
-- An external function that waits for the host is declared with Async in its uses clause (`fn sleep_milliseconds(ms: Int) -> () uses { Async }`), not as a `suspend fn`. What the call does and adds to R does not change: in JS the host function returns a Promise and receives an `AbortSignal` as its last argument (`[target.js.external]`, `[target.js.abort]`), and in C it reports its completion later (`[ext.c-host]`).
-- The uses clause of an external function contains host kinds and Async (`[ext.call]`). A `pure fn` (host-side-effects, emela-lang/spec#56) has none.
-- After this, `suspend` is written only in the declarations of an effect: its operations and handler members. An operation still has no uses clause (E1211): whether it waits for the host depends on its handler, so its declaration cannot say it.
 
 #### for and break
 
@@ -194,15 +188,13 @@ yield_expr = "yield" expr ;
 
 `for`, `break` and `yield` move from `[kw.future]` to `[kw.reserved]`.
 
-In `[grammar.decl]`, the implementations of operations in a handler lose `[ "suspend" ]` from 0.30 (both the form with a block and the form with `by`). So does `fn_decl`. `suspend` stays in the declarations of operations and handler members of an effect (`op_sig`, `member_sig`).
+In `[grammar.decl]`, the implementations of operations in a handler lose `[ "suspend" ]` from 0.30 (both the form with a block and the form with `by`).
 
 ## Diagnostics
 
 - [ ] E3113: `break` outside a `for` (``break` is only allowed inside `for``), including inside an anonymous function or a local fn in the body of a `for`.
 - [ ] E4016: Yield in the R of a release (``a release cannot `yield` ``).
 - [ ] E4017: an implementation written `suspend fn`, with or without `resume` (``the implementation of `wait` cannot take `resume` ``), with a code action that rewrites it when `resume` is called directly once at the end.
-- [ ] E1407: a top-level `suspend fn` (help: ``write `uses { Async }` instead of `suspend` ``), with a code action.
-- [ ] E5002: Async is allowed in the uses clause of an external function that is not a `pure fn`.
 - [ ] Retired: E4305, and E4004 from 0.30.
 
 ## Compatibility
@@ -214,7 +206,7 @@ In `[grammar.decl]`, the implementations of operations in a handler lose `[ "sus
   | Today | Replacement |
   |---|---|
   | Wait for an external function, then `resume(v)` once | Return the value |
-  | Call `resume` in a callback of a non-suspending external function | Call an external function with `uses { Async }`. The host operation can now be cancelled when the caller is interrupted |
+  | Call `resume` in a callback of a non-suspending external function | Call an `@external suspend fn`. The host operation can now be cancelled when the caller is interrupted |
   | `resume(())`, then hand the rest to a task | Start the task, then return |
   | Code after `resume` | Write it before the return |
   | End without calling `resume` (the caller is interrupted) | `fail` with an error of the operation, or end the enclosing `Task.Group` |
@@ -236,6 +228,7 @@ In `[grammar.decl]`, the implementations of operations in a handler lose `[ "sus
 ## Alternatives
 
 - Keep `resume` and add generators beside it. There would be two mechanisms for suspension, and the rules for `resume` would stay.
+- Declare an external function that waits with Async in its uses clause (`fn ... uses { Async }`), not as a `suspend fn`. What a call adds is written before `fn`: nothing for `pure fn`, `Io` for `fn`, `Io` and Async for `suspend fn` (host-side-effects). Waiting alone would be written in the uses clause, which otherwise says which hosts have the function.
 - Make `next` return every request of the body, not only `yield`. A program that uses a generator would forward every request it does not know by hand.
 - Add, beside `next`, a lower-level form that returns every request, so that a program can answer requests other than `yield`. The side that only wants the values would have to answer or pass on the effects of the body, and a stopped generator would be a continuation that a program can hold and order again, which removing `resume` takes away.
 - Define tasks and groups on top of `Generator`, so that a program could write its own. It needs operations with type parameters (E1213), effects with set parameters (E4009) and a number of generators decided at run time (E4405) in the language, only for this. `Task.Group` and `Task.Background` stay built in, beside `Generator`.
