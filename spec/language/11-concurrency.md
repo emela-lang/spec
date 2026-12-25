@@ -53,7 +53,7 @@ pub fn join[A](task: Task[A]) -> A uses { Async }
 - `with tasks = Task.Group { body }` makes a group. Its E and R are inferred from the tasks started in it (`[effect.with]`).
 - `tasks.start(f)` starts f as a task of the group and returns a `Task[A]`. start is not a suspension point (it is a fn operation). The task goes into the queue and starts running the next time the starting task suspends. A task interrupted before it starts running ends without calling f.
 - The E and R of f MUST be included in the E and R of the group. The exception is the capability of the group itself (and TaskGroup, which a group without a name provides by name): the R of f MAY contain it, so that a task can start siblings. A task of a named group starts siblings through the capability of the group, since a named item provides nothing by name (`[effect.with]`).
-- A `use` expression and an effect alias of TaskGroup MAY omit its type arguments (`use TaskGroup`, `tasks <- TaskGroup`); they are inferred. A uses clause, the type of a parameter and the other type positions MUST write them (E4008, the same rule as for State in 8.1).
+- A `use` expression, an effect alias and a named item of TaskGroup MAY omit its type arguments (`use TaskGroup`, `tasks <- TaskGroup`, `with tasks = TaskGroup`, `[effect.with]`); they are inferred. A uses clause, the type of a parameter and the other type positions MUST write them (E4008, the same rule as for State in 8.1).
 - A requirement `TaskGroup[E1, R1]` in an R is satisfied by a group `TaskGroup[E2, R2]` with E1 ⊆ E2 and R1 ⊆ R2. A function that starts tasks in a group it does not make writes the type arguments with type parameters, and puts the effects its tasks use in the set, so that another task can add a different error or effect to the same group:
 
 ```emel
@@ -109,7 +109,7 @@ pub handler Background[E, R]: Spawn[E, R] {
 }
 ```
 
-- Spawn is a built-in effect, and only `Task.Background` implements it (E4003). Its type arguments are treated as those of TaskGroup (11.2): they MAY be omitted in a `use` expression and an effect alias, and a requirement `Spawn[E1, R1]` is satisfied by a provided `Spawn[E2, R2]` with E1 ⊆ E2 and R1 ⊆ R2.
+- Spawn is a built-in effect, and only `Task.Background` implements it (E4003). Its type arguments are treated as those of TaskGroup (11.2): they MAY be omitted in a `use` expression, an effect alias and a named item `x = Spawn` (`[effect.with]`), and a requirement `Spawn[E1, R1]` is satisfied by a provided `Spawn[E2, R2]` with E1 ⊆ E2 and R1 ⊆ R2.
 - `bg.start(f)` starts f as a task and returns `()`. f returns `()`: a task whose value is wanted is started in a group. As in 11.2, start is not a suspension point, the task starts running the next time the starting task suspends, and a task interrupted before it starts running ends without calling f. The rules of 11.2 on the E and R of f and on where R is provided apply to a background as they are.
 - A background does not close. `bg.start(f)` is allowed while the body runs, after a task has failed, and after the body has ended while the release waits. A start on a background is never a defect.
 - The release of a background waits until all its tasks have ended, including the tasks started while it waits. It does not interrupt them, whether the body ended with a value or a failure. The value or failure of the with is that of the body.
@@ -133,7 +133,7 @@ The combinators are written in plain Emela on top of `Task.Group` and `Deferred`
 
 ```emel
 pub fn race[A, E, R](fs: List[fn() -> A fails E uses { R }]) -> A fails E uses { Async, R } {
-  with first = Deferred, tasks = Group {
+  with first = Deferred(), tasks = Group {
     List.map(fs, |f| tasks.start(|| first.complete(f())))
     first.await()
   }
@@ -226,13 +226,13 @@ pub handler Deferred[A]: Deferred[A]
 ```
 
 ```emel
-with ready = Deferred, tasks = Task.Group {
+with ready = Deferred(), tasks = Task.Group {
   tasks.start(|| serve(ready))
   port = ready.await()
 }
 ```
 
-- `with d = Deferred` makes an empty Deferred, and d is its capability. Its type argument is inferred (`[effect.with]`), or written (`Deferred[Port]`).
+- `with d = Deferred()` makes an empty Deferred, and d is its capability. Its type argument is inferred (`[effect.with]`), or written (`Deferred[Port]()`). Without parentheses, a named item binds the Deferred provided by name (`with d = Deferred[Port]`, `[effect.with]`); until 0.30 it makes an empty Deferred instead, with W4102.
 - `d.complete(value)` stores the value only the first time and returns True. From the second time on, it does nothing and returns False. `d.await()` waits until a value is stored. `d.poll()` is `Some(value)` if a value is stored and `None` otherwise. complete and poll do not suspend.
 - Any number of tasks MAY wait on one Deferred, and when a value is stored, all of them resume. A task waiting on a Deferred that no one fills is interrupted when its group ends.
 - There are three uses: waiting for any one of several things to finish (race), receiving an intermediate value from a task that keeps running (a signal that it is ready to accept), and distributing a stop signal (checked with `poll` at each step, or awaited in `race`).
