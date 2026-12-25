@@ -29,7 +29,7 @@ The standard library is divided into two parts: core, which cannot be separated 
 |---|---|---|
 | core | Short names (`List`, `String`). Usable without an import | The Prelude and the modules of the types the compiler knows as syntax (numbers, String, List, Option, Bool; literals, interpolation, `..`, and so on). They correspond one to one with the table of built-in functions, so they work only with the same version of the compiler |
 | core, for the bundled sources only | Under `Rootstock` (`Rootstock.Runtime`). Used through an import, by the modules of core and std only (`[module.resolution]`) | What core and std are built on and a program must not have. Not specified, and MAY change in any release: the specification describes what a program observes through the other modules |
-| std | Under `Std` (`Std.Console`). Used through an import | Everything else. Modules that can be written in pure Emela and the platform handlers can be distributed separately from the compiler. The modules that have `@intrinsic` (State, Task) work only with the same version of the runtime. A new `@intrinsic` is declared in core, not in std |
+| std | Under `Std` (`Std.Console`). Used through an import | Everything else. Modules that can be written in pure Emela and the platform handlers can be distributed separately from the compiler. The modules that have `@intrinsic` (State, Task) work only with the same version of the runtime. An `@intrinsic` that programs do not use by name is declared under `Rootstock`; one that they use by name (`Generator`, `Queue`) can be in std |
 
 The compiler does not bundle `Std.Embedded.*` modules.
 
