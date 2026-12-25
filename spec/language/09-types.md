@@ -74,7 +74,7 @@ Definitions whose types are inferred (a fn without a return type, a fn whose ret
 
 - Within a group, references use monomorphic types, and the group is generalized after its inference finishes. Using the same definition at different types within a group is a type mismatch (there is no polymorphic recursion). For a fn without a uses clause, T and E are as declared, and only R follows this rule.
 - When generalizing, set variables in the E and R of parameter function types that have neither a lower bound nor an upper bound are quantified as set type parameters (`fn caller() { |g| g() }` is `∀ A, E. fn() -> fn(fn() -> A fails E) -> A fails E`). Other set variables are fixed to the smallest set that satisfies the constraints.
-- When the I of a `Yield[Y, I]` (`[api.std.generator]`) is still undetermined after the inference of a definition (the value of `yield x` is discarded, and nothing fixes the input), it is `()`.
+- The I of a `Yield[Y, I]` (`[api.std.generator]`) is the one written in the uses clause. When it is not written there, the uses of the value of `yield` and the inputs given to `next` determine it. When nothing does, it is `()`.
 
 Types are displayed as follows.
 

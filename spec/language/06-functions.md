@@ -252,7 +252,7 @@ fn first_long(lines: List[String]) -> () uses { Yield[String, ()] } {
 }
 ```
 
-- `for x <- e { body }` is a statement whose value is `()`. e is the body of a generator: an expression whose R contains `Yield[Y, ()]`, which is not evaluated before the loop. The statement means the following, with `break` leaving the loop.
+- In the statement `for x <- e { body }`, e is the body of a generator: an expression whose R contains `Yield[Y, ()]`, which is not evaluated before the loop. The statement means the following, with `break` leaving the loop.
 
   ```emel
   with g = Generator(|_| e) {
@@ -268,8 +268,8 @@ fn first_long(lines: List[String]) -> () uses { Yield[String, ()] } {
   }
   ```
 
-- The left side of `<-` is an irrefutable pattern (`for (i, item) <- ...`), as that of a binding is (E3108).
-- `break` ends the innermost `for` that lexically encloses it, and takes no value. Outside a `for`, and inside an anonymous function or a local fn in the body of a `for`, it is a compile error (E3113).
+- The left side of `<-` is an irrefutable pattern (`for (i, item) <- ...`), as that of a binding is (E3108). Its type is Y, determined by e: body is checked after e.
+- `break` is an expression of type Never. It ends the innermost `for` that lexically encloses it, and takes no value. Outside a `for`, and inside an anonymous function or a local fn in the body of a `for`, it is a compile error (E3113).
 
 ## 6.9 Local functions `[fn.local]`
 
