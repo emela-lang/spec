@@ -12,7 +12,7 @@ related: [handler-member-gaps, handler-member-gaps-2, capability-identity]
 
 ## Summary
 
-A handler can hold, in a field, a capability that an enclosing with made (`handler IntQueueSink(queue: use Queue[Int])`). Today, calling an operation of it through `self` adds nothing to the requirements of the handler, so the R of the with that opens the handler does not show that its body may wait for that capability. This proposal adds the capabilities in the fields of a handler to the R of the with that opens it, in the same way as the capabilities that a closure captures are part of its R.
+A handler can hold, in a field, a capability that an enclosing with made (`handler IntQueueSink(queue: use Queue[Int])`). Today, calling an operation of it through `self` adds nothing to the requirements of the handler, so the R of the with that opens the handler does not show that its body may wait for that capability. This proposal adds such capabilities to the R of the with that opens the handler, in the same way as the capabilities that a closure captures are part of its R.
 
 ```emel
 import Std.Queue.{Queue, QueueClosed}
@@ -118,9 +118,9 @@ fn main() -> () fails QueueClosed {
 
 ### Meaning
 
-- captures(H) is the set of the capabilities that the arguments of the init bring into a handler H: those in the types of its fields, and those in the types of the arguments of the handler members that its init opens. The R of the with that opens H contains captures(H), next to requires(H). It is decided when an item of a with runs the init (`[effect.handler]`), so the R contains exactly the capabilities given to the init.
+- captures(H) is the set of the capabilities that the arguments of the init bring into a handler H: of the capabilities in the types of those arguments, the ones that the init puts in a field and the ones that it passes to a handler member it opens. The R of the with that opens H contains captures(H), next to requires(H). It is decided when an item of a with runs the init (`[effect.handler]`), so the R contains exactly the capabilities given to the init.
 - It does not depend on whether an operation of the field is called, as for a closure that captures a capability.
-- The capabilities in the type of a field count wherever they are in the type, as for a value that a closure captures: `List[use Queue[Int]]`, `(use Queue[Int], Int)`, a type with a field of type `use Queue[Int]` (`type Box(q: use Queue[Int])`), a capability-bound type, and the type argument of a type parameter (`Keep[A](v: A)` opened as `Keep(v: x)` with a capability x has x).
+- The capabilities in the type of such an argument count wherever they are in the type, as for a value that a closure captures: `List[use Queue[Int]]`, `(use Queue[Int], Int)`, a type with a field of type `use Queue[Int]` (`type Box(q: use Queue[Int])`), a capability-bound type, and the type argument of a type parameter (`Keep[A](v: A)` opened as `Keep(v: x)` with a capability x has x).
 - Opening a handler member (`Sources.Open(c, 1)`, `[effect.handler]`) captures the capabilities in the types of its arguments, besides requiring `{ E }` or `{ c }`. The item does not name the handler that implements the member, so its fields are not known there: every argument counts, whether or not that handler puts it in a field. When the init of a handler H opens the member, they are in captures(H).
 - The captured capabilities are separate from the requirements. The arguments of init are evaluated outside the with (`[effect.with]`), so a captured capability comes from outside: no item of the same with or layer provides it, it does not decide the initialization order, and it makes no cycle (E4101). This matters when the set has the name of an effect. In the program below, `Named` holds a `Ticket` of the outer `Desk`, and `Loud`, which provides `Desk` in the same with, requires `Label`, which `Named` provides. The program works today and keeps working; if `Desk` were a requirement of `Named`, it would be a cycle:
 
@@ -158,18 +158,43 @@ fn main() -> () fails QueueClosed {
   }
   ```
 - The with that made the capability removes it from R, as for any other use of it. Outside that with, R does not change.
-- A handler member that the init of H opens is not in captures(H), although a field holds it: it lives as long as H, and what opening it requires is in the R of the init.
-- In an operation body and in release, the special rule for calls through fields is removed: a capability held in a field is in R as any other, and counts as the effect in the declared type of the field for E4302, E4303 and E4305. requires(H) leaves out the capability sets of the fields (captures(H) has them, or they belong to a handler member that the init opened) and the capability of `self`, which ends with the body.
+- A capability that the init gets in another way is not in captures(H), even when the init puts it in a field or passes it to a handler member. What the init needs to get it is in the R of the init, and so in requires(H), as today. A handler member that the init opens is such a capability, and so is a value got from a requirement of the init. With `Ticket`, `Desk` and `Label` as above, `Desk` is a requirement of `Keeper`, which another item of the same with can provide:
+
+  ```emel
+  handler Plain: Desk {
+    fn issue() { Ticket(n: 1) }
+  }
+
+  handler Keeper(t: Ticket): Label {
+    init() {
+      d <- Desk
+      Self(t: d.issue())
+    }
+
+    fn label() { self.t.n + 10 }
+  }
+
+  fn main() -> () {
+    with Plain, Keeper { # Plain provides Desk to the init of Keeper
+      l <- Label
+      dbg(l.label()) # 11
+      ()
+    }
+  }
+  ```
+- requires(H) leaves out the capability sets of the fields, and the capability of `self`, which ends with the body, only from the Rs of the operation bodies and of release. No capability is left out of the R of the init.
+- The same holds for an inner handler. What its init needs is a requirement of the outer handler, also when a field of the inner handler holds what the init got. Only the capabilities that the arguments of its init bring are left out: they count where the handler member is opened.
+- In an operation body and in release, the special rule for calls through fields is removed: a capability held in a field is in R as any other. For E4302, E4303 and E4305, each capability set in the type of the field counts as the effects of the capability type or capability-bound type it belongs to (`use E1 + E2` has two), wherever that is in the declared type (a tuple, a field of `Box`).
 - In release, calling a suspend fn of a field still makes Async a requirement of the handler, as today.
 
 Changes to the specification:
 
-- `[effect.use]`: the bullet on calls through `self` is replaced by the rules above: what a handler captures, the handler members its init opens, the arguments of a handler member, and how a capability held in a field counts in an operation body and in release.
+- `[effect.use]`: the bullet on calls through `self` is replaced by the rules above: what a handler captures, the arguments of a handler member, and how a capability held in a field counts in an operation body and in release.
 - `[effect.with]`: the captured capabilities are not among the requirements that items of the same with satisfy, and make no cycle. An item that opens a handler member also captures the capabilities in the types of its arguments.
-- `[effect.handler]`: requires(H) leaves out the capability of `self` and the capabilities held in the fields. The bullets on fields of type `use E`, on inner handlers and on `fn name by e` refer to captures(H).
+- `[effect.handler]`: requires(H) refers to its definition in `[type.rules]`, and so do the bullets on fields of type `use E`, on inner handlers and on `fn name by e`.
 - `[effect.layer]`: the initialization order is decided from requires(H) as defined in `[type.rules]`, without the captured capabilities, which remain in the R of the with. A handler member item also captures the capabilities in the types of its arguments.
 - `[effect.label]`: `L.M(arguments)` and `L by P` capture what the handler or the handler member captures.
-- `[type.rules]`: captures(H), captures(E.M(a)) and captures(c.M(a)) are defined and added to the R of the rows of with; requires(H) is defined without the capability of `self` and the sets of the fields; a layer contributes the captures of its items.
+- `[type.rules]`: captures(H), captures(E.M(a)) and captures(c.M(a)) are defined and added to the R of the rows of with; requires(H) is defined as the R of the init, and the Rs of release and of the operation bodies without the capability of `self` and the sets of the fields; a layer contributes the captures of its items.
 - `[glossary.context]`: the term captures(H).
 - `[lsp.hover]`: the `uses` line of a handler and of a layer also shows the captured capabilities.
 
@@ -209,7 +234,7 @@ Changes to the specification:
   - compute captures(H) from what the init gives the fields and the handler members it opens, apart from requires(H), and add it to the R of the with only when an item instantiates the handler. The satisfaction of requirements in a with, the initialization order and what lowering passes to a handler do not change;
   - add the capabilities in the types of the arguments of a handler member to the R of the item that opens it, also on the right of `by` and in a layer;
   - remove the special case for calls through `self`, and remove the sets of the fields from the R of an operation body and of release at the end of the body. The rule for release is kept;
-  - in the checks of E4302, E4303 and E4305, count the set of a field in the R of a body as the effect of the declared type of the field. These checks count such a set as Immediate today, so without this the example of the Motivation would still be accepted.
+  - in the checks of E4302, E4303 and E4305, count each capability set of a field in the R of a body as the effects of the capability type or capability-bound type it belongs to in the declared type of the field. These checks count such a set as Immediate today, so without this the example of the Motivation would still be accepted.
 - emela-driver: show the captured capabilities in the hover of handlers and layers.
 
 ## Alternatives
