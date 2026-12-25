@@ -49,7 +49,7 @@ pub fn join[A](task: Task[A]) -> A
 
 - Tasks is a built-in effect, and only the handler `Tasks` implements it. Users cannot write a handler for it (E4003). Its set type parameters E and R, and the type parameters of its operations, are allowed only for built-in effects (8.1). `Tasks`, `Background` (11.3) and `Generator` (`[api.std.generator]`) are the only handlers with set type parameters.
 - `with tasks = Tasks { body }` makes a group. Its E and R are inferred from the tasks started in it (`[effect.with]`).
-- `tasks.start(f)` starts f as a task of the group and returns a `Task[A]`. start is not a suspension point (it is a fn operation). The task can run when the starting task next waits (`[task.basic]`). A task interrupted before it starts running ends without calling f.
+- `tasks.start(f)` starts f as a task of the group and returns a `Task[A]`. start is not a suspension point (it is a fn operation). A task interrupted before it starts running ends without calling f.
 - The E and R of f MUST be included in the E and R of the group. The exception is the capability of the group itself (and Tasks, which a group without a name provides by name): the R of f MAY contain it, so that a task can start siblings and join them. A task of a named group starts siblings through the capability of the group, since a named item provides nothing by name (`[effect.with]`).
 - A `use` expression and an effect alias of Tasks MAY omit its type arguments (`use Tasks`, `tasks <- Tasks`); they are inferred. A uses clause, the type of a parameter and the other type positions MUST write them (E4008, the same rule as for State in 8.1).
 - A requirement `Tasks[E1, R1]` in an R is satisfied by a group `Tasks[E2, R2]` with E1 ⊆ E2 and R1 ⊆ R2. A function that starts tasks in a group it does not make writes the type arguments with type parameters, and puts the effects its tasks use in the set, so that another task can add a different error or effect to the same group:
@@ -68,7 +68,7 @@ fn crawl[E, R](tasks: use Tasks[E, { Http, R }], url: String) -> () {
 - If a task ends with a defect while the body is unwinding because of an interruption from outside, that defect becomes the result (the same direction as a defect in a release in 14.4).
 - The group closes when its body ends or a task fails. A start on a closed group is a defect (`tasks were used after they closed`), and goes into the notes when it happens during the unwinding caused by a task's failure.
 - `Task[A]` is a capability-bound type of Tasks (9.4). The task returned by `tasks.start` records tasks, so it cannot leave the with of the group.
-- The function `join` calls the operation `join` of the capability that the type of its argument records, and its R is that capability. `t.join()` is the method call of this function. Calling the operation through a capability (`tasks.join(t)`) is a compile error (E4409).
+- The function `join` calls the operation `join` of the capability that the type of its argument records, and its R is that capability. Calling the operation through a capability (`tasks.join(t)`) is a compile error (E4409).
 - There are no tasks that outlive the with that started them. Long-running work is started in a group or a background whose with encloses the work that depends on it.
 - For E4301 about a missing effect, if the effect comes from the R of a task of a group, a note points at the call of start, and the help suggests providing the effect outside the with of the group.
 
@@ -109,7 +109,7 @@ pub handler Background[E, R]: Spawn[E, R] {
 ```
 
 - Spawn is a built-in effect, and only `Task.Background` implements it (E4003). Its type arguments are treated as those of Tasks (11.2): they MAY be omitted in a `use` expression and an effect alias, and a requirement `Spawn[E1, R1]` is satisfied by a provided `Spawn[E2, R2]` with E1 ⊆ E2 and R1 ⊆ R2.
-- `bg.start(f)` starts f as a task and returns `()`. f returns `()`: a task whose value is wanted is started in a group. As in 11.2, start is not a suspension point, the task can run when the starting task next waits, and a task interrupted before it starts running ends without calling f. The rules of 11.2 on the E and R of f and on where R is provided apply to a background as they are.
+- `bg.start(f)` starts f as a task and returns `()`. f returns `()`: a task whose value is wanted is started in a group. As in 11.2, start is not a suspension point, and a task interrupted before it starts running ends without calling f. The rules of 11.2 on the E and R of f and on where R is provided apply to a background as they are.
 - A background does not close. `bg.start(f)` is allowed while the body runs, after a task has failed, and after the body has ended while the release waits. A start on a background is never a defect.
 - The release of a background waits until all its tasks have ended, including the tasks started while it waits. It does not interrupt them, whether the body ended with a value or a failure. The value or failure of the with is that of the body.
 - When the with is interrupted from outside, its tasks are interrupted too. An interruption that arrives while the release waits is held off for the release (11.5), and is passed on to the tasks: they are interrupted, and the release ends after they have unwound.
@@ -154,8 +154,8 @@ users = Task.map(ids, |id| fetch(id))
 
 ## 11.5 Interruption `[task.interrupt]`
 
-- What is no longer continued is closed: it is interrupted. A task of a group is interrupted when the body of its group ends, and when a sibling in its group fails. A generator is interrupted when its with ends (`[api.std.generator]`), and the code inside a with when the with is exhausted (`[dyn.suspend]`). A task of a background is interrupted only when the with of the background is interrupted from outside, including a task started after that interruption (11.3). There is no function that interrupts a task. To stop one task, start it in a group of its own and end the with of that group, or close a Queue (11.9) as a stop signal: the task reads `is_closed` at each step, or its waiting `take` fails with QueueClosed.
-- An interruption takes effect when the target task reaches its next suspension point.
+- What is no longer continued is closed: it is interrupted. A task of a group is interrupted when the body of its group ends, and when a sibling in its group fails. So are a generator whose with ends (`[api.std.generator]`) and the code inside an exhausted with (`[dyn.suspend]`). A task of a background is interrupted only when the with of the background is interrupted from outside, including a task started after that interruption (11.3). There is no function that interrupts a task. To stop one task, start it in a group of its own and end the with of that group, or close a Queue (11.9) as a stop signal.
+- An interruption takes effect when the target task reaches its next suspension point. A wait that has already been answered returns its result first: a value taken from a Queue, an accepted offer and the permits of a Semaphore are not lost.
 - An interrupted task unwinds from that point. For the withs along the way, the releases of the handlers run from the inside out.
 - A task is not interrupted while a release is running, except by exhaustion (`[dyn.with]`). The interruption takes effect after the running release finishes. The release of a background passes the interruption on to its tasks (11.3).
 - An interruption that has arrived continues as unwinding until it reaches the frame that catches it (the release of a group or a background, or the top level of the program). Even if the task returns to normal processing along the way, for example because escape receives the failure of an inner group, it is interrupted again at the next suspension point.
@@ -259,7 +259,7 @@ with db = Semaphore(permits: 10) {
 
 - `with s = Semaphore(permits: p)` makes a semaphore with p permits. p less than 1 is a defect (`semaphore needs at least 1 permit, but got 0`).
 - `x = s.Permits(n: n)` waits until n permits are free and takes them. The release of x gives the n permits back. A release runs however the body ends, so the permits are given back when the body ends with a value, an error, a defect or an interruption, and after the releases of the withs inside the body.
-- A task interrupted while it waits in the init of Permits leaves the line without taking any permit, unless it has already been given them: the init then returns, and the interruption takes effect at the next suspension point. Otherwise the interruption takes effect there (11.5), and since the init returns no value, no release runs (14.2).
+- A task interrupted while it waits in the init of Permits leaves the line without taking any permit. The interruption takes effect there (11.5). The init returns no value, so no release runs (14.2).
 - `x = s.TryPermits(n: n)` takes n permits if they are free and no task is waiting on s. Otherwise its init fails with NoPermits. It does not suspend.
 - n less than 1 is a defect (`` `Permits` needs at least 1 permit, but got 0 ``). n greater than the number of permits s was made with is a defect (`` `Permits` asked for 4 permits of a semaphore with 3 ``). The same holds for TryPermits, with its name in the message.
 - `x.count()` is n.
@@ -302,15 +302,15 @@ with jobs = Queue(capacity: 100), tasks = Tasks {
 - `with q = Queue(capacity: c)` makes an empty queue that holds up to c values. c less than 1 is a defect (`queue needs a capacity of at least 1, but got 0`). Its type argument is inferred (`[effect.with]`), or written (`Queue[Job](capacity: 100)`).
 - `q.offer(value)` adds value at the end of q. While q holds c values, it waits. `q.take()` removes the value at the front of q and returns it. While q is empty, it waits.
 - Tasks that wait to offer and tasks that wait to take are each served in the order they started to wait. A value offered while tasks wait to take goes to the first of them. When a value is taken while tasks wait to offer, the value of the first of them is added at the end and that task resumes. The values therefore come out in the order their offers started.
-- A task interrupted while it waits leaves the line, and an interrupted offer adds nothing. The interruption takes effect there (11.5). When the task has already been given a value, or its offer has been accepted, `take` or `offer` returns instead, and the interruption takes effect at the next suspension point, so no value is lost.
+- A task interrupted while it waits leaves the line. An interrupted offer adds nothing. The interruption takes effect there (11.5).
 - `q.try_offer(value)` adds value and returns True if q is neither full nor closed. Otherwise it returns False and adds nothing. A value it adds while tasks wait to take goes to the first of them. `q.try_take()` removes the value at the front and returns it as `Some`, or returns `None` if q is empty. Neither is a suspension point.
-- `q.size()` is the number of values in q. `q.is_closed()` is whether q has been closed. Neither is a suspension point.
+- `q.size()` is the number of values in q. `q.is_closed()` is whether q has been closed.
 - `q.close()` closes q. Closing a closed queue does nothing. After q is closed:
   - the values already in q stay, and `take` and `try_take` return them in order;
   - `take` on q when it is empty fails with QueueClosed, and so do the tasks waiting to take when q is closed;
   - `offer` fails with QueueClosed and adds nothing, and so do the tasks waiting to offer when q is closed; their values are not added;
   - `try_offer` returns False.
-- Its release does nothing. A task that can use q is in a group or a background whose with is inside the with of q (11.2), so none is left when it ends.
+- Its release does nothing.
 - A Queue is a mutable container (14.6). dbg shows the capability as `<queue>`.
 
 ## Deferred (removed) `[task.deferred]`

@@ -3,7 +3,7 @@ title: Tasks and Queue, without Async and Deferred
 authors: [Alliana]
 status: draft
 issue: emela-lang/spec#46
-touches: [diag.list, glossary.terms, kw.annotation, module.resolution, effect.decl, effect.use, effect.with, effect.handler, effect.async, effect.label, effect.host-access, type.fn, type.rules, trait.builtin, task, task.basic, task.group, task.background, task.combinators, task.interrupt, task.cause, task.semaphore, task.queue, task.deferred, dyn.defect, dyn.memory, lib.layers, api.std.task, api.std.semaphore, api.std.queue, api.std.deferred, lsp.completion, lsp.code-action]
+touches: [diag.list, glossary.terms, kw.annotation, module.resolution, effect.decl, effect.use, effect.with, effect.handler, effect.async, effect.label, effect.host-access, type.fn, type.rules, trait.builtin, task, task.basic, task.group, task.background, task.combinators, task.interrupt, task.cause, task.semaphore, task.queue, task.deferred, dyn.memory, lib.layers, api.std.task, api.std.semaphore, api.std.queue, api.std.deferred, lsp.completion, lsp.code-action]
 requires: [generator, exhaustion]
 related: [handler-field-capability, host-side-effects]
 ---

@@ -53,26 +53,6 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
   - A wait inside a function of std, for a capability that the function made, is shown by the public function that the program called (``note: the body waits in `Task.race` ``).
   - At most 10 are listed. The rest are counted in one note, `note: and <n> more tasks wait`.
 
-```emel
-fn main() -> () fails QueueClosed {
-  with a = Queue[Int](capacity: 1), b = Queue[Int](capacity: 1), group = Tasks {
-    t = group.start(|| {
-      x = a.take()
-      b.offer(x)
-    })
-    _ = group.start(|| {
-      y = b.take()
-      a.offer(y)
-    })
-    t.join()
-  }
-}
-# defect: deadlock
-# note: the body waits in `join`
-# note: a task waits in `take` of `a`
-# note: a task waits in `take` of `b`
-```
-
 ## 14.5 Suspension and exhaustion `[dyn.suspend]`
 
 - A call of a suspend operation, or of an external function that waits (`[ext.call]`), stops the caller until the call has its result. Other tasks may run meanwhile. How the caller is stopped and continued cannot be observed.
