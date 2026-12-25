@@ -3,7 +3,7 @@ title: Tasks and Queue, without Async and Deferred
 authors: [Alliana]
 status: draft
 issue: emela-lang/spec#46
-touches: [diag.list, glossary.terms, kw.annotation, module.resolution, effect.decl, effect.use, effect.with, effect.handler, effect.async, effect.label, effect.host-access, type.fn, type.rules, trait.builtin, task, task.basic, task.group, task.background, task.combinators, task.interrupt, task.cause, task.semaphore, task.queue, task.deferred, dyn.memory, lib.layers, api.std.task, api.std.semaphore, api.std.queue, api.std.deferred, lsp.completion, lsp.code-action]
+touches: [diag.list, glossary.terms, kw.annotation, module.resolution, effect.decl, effect.use, effect.with, effect.handler, effect.async, effect.state, effect.label, effect.host-access, type.fn, type.rules, trait.builtin, task, task.basic, task.group, task.background, task.combinators, task.interrupt, task.cause, task.semaphore, task.queue, task.deferred, dyn.memory, lib.layers, api.std.clock, api.std.task, api.std.semaphore, api.std.queue, api.std.deferred, target.js.event-loop, lsp.completion, lsp.code-action]
 requires: [generator, exhaustion]
 related: [handler-field-capability, host-side-effects]
 ---
@@ -41,6 +41,10 @@ fn load_profile(id: Int) -> Profile uses { Http } {
 - The rule that calling a suspend fn of a capability held in a field in release makes Async a requirement of the handler (`[effect.use]`, `[effect.handler]`) is removed. The capability of the field is already a requirement of the handler (handler-field-capability), and an effect with a suspend operation is not Immediate, so the R of the with already shows that leaving it may wait. Waiting for a task or a queue is not waiting for the host.
 - `[effect.decl]`, in the list of what may suspend (E4303): a with item that opens a handler whose init or release may suspend, as the list already says for a handler member declared `suspend handler`.
 - Nothing in `[task]` requires Async: starting a task, a group, a background, `join`, a Semaphore and the combinators add no Async. The R of the with of a group or a background is the R of its tasks. Async comes only from waiting for the host (`[effect.async]`): an external function declared with it (generator).
+- `sleep` of TestClock does not require Async (`[effect.state]`, `[api.std.clock]`). It waits for the runtime itself, which advances the time. It was an external function only because the runtime was outside Emela. The R of a with that opens TestClock is `State[Instant]`. SystemClock waits for the host, and requires Async as before.
+  - How the time advances does not change: when nothing else can run, the sleep that ends first is woken and the time moves to its end.
+  - A with whose R is Immediate runs to its end before anything outside it runs (exhaustion), so in it the time advances when no code inside the with can run.
+  - A sleep of TestClock is still not counted as exhaustion (`[dyn.suspend]`).
 
 #### Tasks
 
@@ -130,6 +134,7 @@ pub effect Queue[A] {
 - Deferred is removed. The uses in the table have a rewrite; one value received by several tasks has none (std and the examples have no such use).
 - `take` fails with QueueClosed, and `await` of a Deferred did not fail. A program that waits on a queue it never closes (the first result of `race`, a signal that a task is ready) escapes QueueClosed where it takes, as `race` above does with `panic`.
 - Async leaves the R of `join`, groups, backgrounds, Semaphore and the combinators. A uses clause that names Async only for them still compiles (a declared R MAY be larger), and the linter can say it is no longer needed. More programs compile: a closed group in an Immediate context, and the combinators given functions whose R is Immediate.
+- Async and `Io` leave the R of a with that opens TestClock, so it can be opened where Immediate is required. When nothing else is in its R, the with is Immediate, and tasks outside it no longer run while it sleeps. The code inside observes the same times, unless tasks outside use the same `State[Instant]`: two tasks that each open TestClock on one State and sleep 10 and 5 now end at 10 and 15, not at 10 and 5.
 - Background, Semaphore and the rest of Queue do not change for programs.
 - It lands in 0.30 as a breaking change, without an experimental feature, together with handler-field-capability, generator, exhaustion and concurrency-primitives, on top of host-side-effects (emela-lang/spec#56). They depend on each other, and a feature that a module enables cannot choose the runtime and the version of std, which the whole program shares. The old forms are compile errors from 0.30, with code actions where the rewrite is mechanical.
 
@@ -137,6 +142,7 @@ pub effect Queue[A] {
 
 - std: the new declarations of `Std.Task` and `Std.Queue`, `race` and `timeout` on Queue, the removal of `Std.Deferred`.
 - emela-types: Tasks with the suspend operation `join`, `t.join()` and E4409; Async removed from `[task]`; the errors and code actions of the renames.
+- TestClock: the wait moves from an external function into the runtime.
 - Runtime: the intrinsics of Group become those of Tasks; `join` is an operation.
 
 ## Alternatives

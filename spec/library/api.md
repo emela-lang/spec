@@ -726,7 +726,7 @@ fn main() {
 |---|---|---|
 | `Clock` | `effect Clock { suspend fn sleep(ms: Int) -> (); fn now() -> Instant }` | Waits (a negative value is the same as 0). The current point in time |
 | `SystemClock` | `handler SystemClock: Clock` | `sleep` waits on `setTimeout` through an external function that waits (an interruption clears the timer, `[ext.call]`), and `now` is `Date.now()` (`timespec_get` on native). On native, `sleep` waits on a timer of the runtime's event loop (`em_after`); when interrupted, it completes at once and clears the timer (`[ext.c-host]`). Has no state. Requires Async (`[effect.async]`) and `Io` (`[effect.host-access]`) |
-| `TestClock` | `handler TestClock: Clock` | The time is a virtual time in `State[Instant]` (`[effect.state]`). `sleep(ms)` really waits; when no fiber can make progress and the host has no pending work, the clock advances to the earliest scheduled time and wakes that sleeper (at the same time, in call order; a negative value is 0). `now` is that time. Requires Async, and `Io` since it waits through an external function. The waiting external function `when_stalled` is held by the runtime on both JS and native (`em_when_stalled` on native) |
+| `TestClock` | `handler TestClock: Clock` | The time is a virtual time in `State[Instant]` (`[effect.state]`). `sleep(ms)` waits for the virtual time to advance, and `now` is that time |
 
 - The time that sleep waits follows the precision of the timer, and its accuracy is not guaranteed.
 - When a TestClock sleep wakes up, if the time in the state is already later than the wake-up time, the time is not advanced (nor moved back).
