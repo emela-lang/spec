@@ -98,7 +98,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | completion, cancellation | 完了、取り消し |
 | queue | 待ち行列 |
 | bundled core, bundled std | 同梱の core、同梱の std |
-| external function, external function that waits (one with Async in its uses clause, `[ext.call]`) | 外部関数、待つ外部関数 |
+| external function | 外部関数 |
 | pure fn (an external function declared with `pure`, `[ext.decl]`). Not the same as a pure function, whose E and R are empty (`[type.judgment]`): the compiler checks that, and trusts a pure fn. Nor the same as the constraint Pure on effect sets (`[type.effect-bound]`) | pure fn |
 | host | ホスト |
 | boundary type | 境界を越えられる型 |

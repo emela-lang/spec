@@ -50,7 +50,7 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
 
 ## 14.5 Suspension and resumption `[dyn.suspend]`
 
-- A call of a suspend operation, or of an external function that waits (`[ext.call]`), stops the caller until the call has its result. Other tasks may run meanwhile. How the caller is stopped and continued cannot be observed.
+- A call of a suspend operation, or of an `@external suspend fn` (`[ext.call]`), stops the caller until the call has its result. Other tasks may run meanwhile. How the caller is stopped and continued cannot be observed.
 - In a non-suspending context (R is Immediate: inside a with of a handler that answers on the spot), nothing outside can bring the result of a call that would wait. The call unwinds as interrupted at that point, without waiting for the top level of the program to end (main gives `interrupted` and exit code 130, and a test gives an `interrupted` failure).
 - When main unwinds as interrupted, one line `interrupted` is printed to standard error and the program exits with exit code 130. The exit code tells it apart from an error (1, 14.3) and a defect (101, 7.5). When a test function is interrupted, it is reported as a failure of that test.
 - Unwinding as interrupted also runs the releases of the withs on the way, from the inside out.
