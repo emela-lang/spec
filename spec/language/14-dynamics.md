@@ -53,39 +53,15 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
   - A wait inside a function of std, for a capability that the function made, is shown by the public function that the program called (``note: the body waits in `Task.race` ``).
   - At most 10 are listed. The rest are counted in one note, `note: and <n> more tasks wait`.
 
-```emel
-fn main() -> () fails QueueClosed {
-  with a = Queue[Int](capacity: 1), b = Queue[Int](capacity: 1), group = Task.Group {
-    t = group.start(|| {
-      x = a.take()
-      b.offer(x)
-    })
-    _ = group.start(|| {
-      y = b.take()
-      a.offer(y)
-    })
-    t.join()
-  }
-}
-# defect: deadlock
-# note: the body waits in `join`
-# note: a task waits in `take` of `a`
-# note: a task waits in `take` of `b`
-```
-
 ## 14.5 Suspension and exhaustion `[dyn.suspend]`
 
 - A call of a suspend operation, or of an external function that waits (`[ext.call]`), stops the caller until the call has its result. Other tasks may run meanwhile. How the caller is stopped and continued cannot be observed.
-- Unwinding as interrupted runs the releases of the withs on the way, from the inside out.
 - Exhaustion: nothing can run, and nothing can wake what waits. It is a defect (`[dyn.defect]`).
 - Local exhaustion is found by a with. The code inside a with is its body, the tasks started inside it and the bodies of the generators made inside it. When all of it waits, and each waits for something that this with or a with inside it made, nothing can wake it, because a capability cannot leave the with that made it (`[effect.escape]`). The innermost with for which this holds closes the code inside it (`[task.interrupt]`), and ends with the defect `deadlock`.
-  - It is decided on the spot, whatever runs outside the with, from what the code waits for at that moment. The R of the with, the order of its items and whether it has a group do not matter.
+  - It is decided on the spot, whatever runs outside the with.
   - Code stopped at a `yield` waits for a `next` of its generator, which the with that made the generator made.
   - A wait for the time of TestClock is not exhausted: the time advances when nothing else can run (`[effect.state]`).
-  - A with whose R is Immediate runs to its end before anything outside it runs, so all the code inside it waits only for what was made inside. If it stops, it is exhausted.
-- Global exhaustion is found by the runtime, when the host reports that it will deliver no more completions (`[target.js.host]`, `[target.native.event-loop]`) while something still waits.
-  - Each task that waits for an external function gets the defect ``the host will not complete `f` `` at the call of that function f. It propagates as any other defect does (`[task.group]`), and `Exit.attempt` around the call observes it.
-  - When nothing waits for the host, what waits is closed, and the defect `deadlock` is raised where main or the test function waits.
+- Global exhaustion is found by the runtime, when the host reports that it will deliver no more completions (`[target.js.host]`, `[target.native.event-loop]`) while calls of external functions still wait. Each of these calls ends with the defect ``the host will not complete `f` ``, with the name of the external function.
 
 ## 14.6 Values and memory `[dyn.memory]`
 

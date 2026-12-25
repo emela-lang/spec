@@ -185,7 +185,6 @@ void host_sleep(int32_t ms, em_task *task) {
 - Calling `em_on_cancel` again on the same task replaces the previous callback. Calling `em_on_cancel` before completion on a task that has already been canceled calls the callback on the spot.
 - The bundled `sleep` completes right away inside its cancellation callback. This also removes the timer.
 - Registrations left after the launch ends are discarded. Tasks that have not completed are not freed (another thread can complete them later, and that completion discards its value).
-- A task that is not completed and has no registration left is an operation that the host dropped (`[ext.call]`).
 - A host function that hands a task to another thread MUST keep the event loop waiting with its own registration (an `em_after` with a long deadline, for example). Tasks held by other threads alone do not keep the launch from being considered stalled (`[target.native.event-loop]`). The registration is removed on completion.
 - The types and the function signatures of `emela.h` can change between versions, like any other API.
 
