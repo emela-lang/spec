@@ -48,7 +48,7 @@ import Std.Generator.{Done, Generator, Yield, Yielded}
 fn order(name: String) -> String uses { Yield[String, String] } {
   drink = yield "Hello #{name}, tea or coffee?"
   if drink == "tea" {
-    leaf: String = yield "Green or black?"
+    leaf = yield "Green or black?"
     "#{leaf} tea for #{name}"
   } else {
     "coffee for #{name}"
