@@ -57,7 +57,7 @@ Only the functions reachable from the entry point are checked. Unreachable ones 
 
 ## 16.7.5 Event loop `[target.native.event-loop]`
 
-The completions of external functions declared as `suspend fn` (`[ext.c-host]`) are delivered by the runtime's event loop.
+The completions of external functions that wait (`[ext.c-host]`) are delivered by the runtime's event loop.
 
 - The event loop runs when no fiber can run. While fibers keep yielding, the runtime also inserts non-blocking iterations from time to time, and calls the callbacks that are ready. How often is implementation-defined.
 - One iteration waits for one of: a file descriptor registered with `em_on_readable` or `em_on_writable` becoming ready, the earliest timer deadline, or a completion from another thread.

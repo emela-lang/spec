@@ -17,12 +17,12 @@ pure fn sin(x: Float) -> Float
 
 @external(js, "./http_ffi.mjs", "fetchText")
 @external(wasm, "wasi:http/client", "fetch")
-suspend fn fetch_text(url: String) -> String
+fn fetch_text(url: String) -> String uses { Async }
 ```
 
 - The parameter types and the return type are always written. The compiler cannot see inside the function, so it does not infer them.
-- `pure` before `fn` declares that the external function has no host side effects: it reads and changes nothing outside the program, and its result depends only on its arguments (`[ext.call]`). Such a function is called a pure fn. `pure` is written only on an external function that is not a `suspend fn`. Written on an fn with a body, on an fn without `@external`, or together with `suspend`, it is a compile error (E5005). A pure fn has no uses clause (E5002). The R of a callback passed to a pure fn is Pure: it has only host kinds (`[ext.boundary]`).
-- Until the minor version after the one that adds `Io` (`[effect.host-access]`), `uses {}` written on an external function that is not a `suspend fn` declares a pure fn, and is reported with the warning W5001. From that version, it is a compile error (E5002). The formatter rewrites it as `pure fn` (`[fmt.signature]`).
+- `pure` before `fn` declares that the external function has no host side effects: it reads and changes nothing outside the program, and its result depends only on its arguments (`[ext.call]`). Such a function is called a pure fn. `pure` is written only on an external function. Written on an fn with a body, or on an fn without `@external`, it is a compile error (E5005). A pure fn has no uses clause (E5002). The R of a callback passed to a pure fn is Pure: it has only host kinds (`[ext.boundary]`).
+- Until the minor version after the one that adds `Io` (`[effect.host-access]`), `uses {}` written on an external function declares a pure fn, and is reported with the warning W5001. From that version, it is a compile error (E5002). The formatter rewrites it as `pure fn` (`[fmt.signature]`).
 - A type parameter of an `@external` fn follows the rule of `[fn.decl]` for type parameters that do not appear in the type (W3002). Type parameters do not exist at run time, so one that does not appear in the type distinguishes nothing on the host side either.
 - An `@external` fn MAY be pub. Where another module refers to it, it has the External of the module that declares it, not of the referring module (`[effect.external]`), so one that adds External is called only inside the handlers of its module. Other modules reach the host through those handlers, or through an effect and a handler that the module declares for them. A pure fn can be called directly by other modules when it is pub.
 - One `@external` is written per language. A fn MAY have annotations for several languages. Two annotations for the same language on the same fn is a compile error (E1302).
@@ -54,18 +54,17 @@ suspend fn fetch_text(url: String) -> String
 | `pure fn` | Has no host side effects (`[ext.decl]`) | Nothing |
 | `fn` with `uses` omitted | Has host side effects | `Io` (`[effect.host-access]`) and the External of its module (`[effect.external]`) |
 | `fn` with host kinds in `uses` (`uses { ProcessHost }`) | Has host side effects, and works only on that kind of host (`[effect.host-kind]`) | `Io`, the External of its module, and those host kinds |
-| `suspend fn` | Needs to wait for completion | Async, `Io`, the External of its module (even with `uses {}`), and the host kinds in its uses |
+| `fn` with Async in `uses` (`uses { Async }`) | Has host side effects, and waits for the host to complete it. Called an external function that waits | Async, `Io`, the External of its module, and the host kinds in its uses |
 
 - The compiler cannot verify that a pure fn has no host side effects. The person who declares it is responsible for it.
 - Every external function, except a pure fn, has in its type `Io` and the External of the module that declares it (`[effect.external]`). Neither is written in its uses clause.
 - An external function can be called and referred to anywhere. What it requires is in R: External, which only the bodies of the handlers of the module remove, and the host effects Async and `Io` and the host kinds, which only the entry provides. A function value that refers to it can be carried wherever its type allows, and called only where its R is provided, so only inside the handlers of the module when it adds External (`[effect.external]`), and only where `Io` is allowed (`[effect.host-access]`).
 - A pure fn adds nothing, and can be called anywhere.
-- An external function declared as `suspend fn` adds External, `Io` and Async even when `uses {}` is written.
-- An external function declared as `suspend fn` corresponds to a function that returns a Promise in JS, and to an async import in WASI. The calling fiber suspends until completion.
-- In JS, the runtime adds an `AbortSignal` as the last argument of an external function declared as `suspend fn`. It aborts when the waiting fiber is interrupted. When an implementation of a suspend fn operation is waiting on an external function and the caller is interrupted before resume, the runtime also unwinds the implementation and aborts. After resume, the implementation does not wait (E4305). This is for stopping network requests and timers (without it, even if the result is discarded, the requests and timers stay in the host event loop and the process does not exit). A function that does not use the signal MAY ignore it. Interruption stops only waits of this form. A handler that resumes later from a callback is not stopped (discarded continuations in 14.5). The bundled handlers (including `sleep` of SystemClock) are written in this form.
+- An external function that waits corresponds to a function that returns a Promise in JS, and to an async import in WASI. The calling fiber suspends until completion.
+- In JS, the runtime adds an `AbortSignal` as the last argument of an external function that waits. It aborts when the waiting fiber is interrupted. This is for stopping network requests and timers (without it, even if the result is discarded, the requests and timers stay in the host event loop and the process does not exit). A function that does not use the signal MAY ignore it.
 - In JS, a returned value that is not a Promise is treated as a resolved value. A rejected Promise is a defect, the same as an exception thrown by the call (12.5).
-- In C, an external function declared as `suspend fn` is written so that it reports completion later (12.6).
-- The uses clause of an external function contains only host kinds (`[effect.host-kind]`), or nothing. Anything else, including Async, `Io`, another effect and a set type parameter, is a compile error (E5002). Suspension is declared with `suspend fn`, not with Async, and host side effects by leaving out `pure`, not with `Io`. A pure fn has no uses clause, not even an empty one (E5002).
+- In C, an external function that waits is written so that it reports completion later (12.6).
+- The uses clause of an external function contains only host kinds (`[effect.host-kind]`) and Async, or nothing. Anything else, including `Io`, another effect and a set type parameter, is a compile error (E5002). Host side effects are declared by leaving out `pure`, not with `Io`. A pure fn has no uses clause, not even an empty one (E5002).
 
 ## 12.3 Host types `[ext.host-type]`
 
@@ -116,7 +115,7 @@ For the language `c`, the types map to C types by the following table.
 
 - A host function MUST be defined with external linkage. The emitted C declares host functions with the prototypes this table determines. Parameters are in the order of the declaration, and a function with no parameters takes `(void)` (`void host(void)`).
 - The emitted C includes only the runtime header, so a host function whose name is the same as a declaration in a standard C header does not cause conflicting declarations.
-- A String is passed to C as a pointer to its NUL-terminated UTF-8 bytes. The memory is owned by the runtime: the host MUST NOT modify or free it, and the pointer is valid until the host function returns, and for an external function declared as `suspend fn`, until the task completes (12.6). A task that is canceled still completes, so the pointer is valid until that completion. If the C side uses the string after that, it copies the string. Whether the runtime passes its own bytes or a copy is implementation-defined.
+- A String is passed to C as a pointer to its NUL-terminated UTF-8 bytes. The memory is owned by the runtime: the host MUST NOT modify or free it, and the pointer is valid until the host function returns, and for an external function that waits, until the task completes (12.6). A task that is canceled still completes, so the pointer is valid until that completion. If the C side uses the string after that, it copies the string. Whether the runtime passes its own bytes or a copy is implementation-defined.
 - When the string contains U+0000, it is a defect before the call (a C string cannot represent it). In this case the host function is not called, and the message is `a string passed to C contains U+0000`.
 - A String received from C is copied into an Emela string, and freed with `free` right after the copy. Sequences that are not valid UTF-8 are replaced with the replacement character (U+FFFD) (the same idea as the normalization in 12.5). The replacement is one replacement character per maximal subpart of an invalid sequence. A returned NULL is a defect. The message is ``external function `f` returned NULL`` (`X` is the name of the external function).
 - A Bytes parameter takes two C parameters in its position: a pointer to its first byte and the number of bytes. For the empty Bytes, `len` is 0 and `data` MAY be NULL. The bytes are owned by the runtime: the host MUST NOT modify or free them. They are valid for as long as the pointer of a String parameter is (above). Whether the runtime passes its own bytes or a copy is implementation-defined.
@@ -146,7 +145,7 @@ For the language `c`, the types map to C types by the following table.
 
 ## 12.6 Asynchronous host functions in C `[ext.c-host]`
 
-A C function cannot return a value that completes later, so an external function declared as `suspend fn` on the native target is written so that it reports completion to the runtime later. The runtime provides the following types and functions in the header `emela.h`, which it writes to the output directory. The `.c` file of an external function includes it.
+A C function cannot return a value that completes later, so an external function that waits (`[ext.call]`) is written so that it reports completion to the runtime later. The runtime provides the following types and functions in the header `emela.h`, which it writes to the output directory. The `.c` file of an external function includes it.
 
 ```c
 #include "emela.h"
@@ -156,13 +155,13 @@ static void on_timer(em_task *task, void *ctx) {
 }
 
 // @external(c, "./clock.c", "host_sleep")
-// suspend fn host_sleep(ms: Int) -> ()
+// fn host_sleep(ms: Int) -> () uses { Async }
 void host_sleep(int32_t ms, em_task *task) {
   em_after(ms, task, on_timer, NULL);
 }
 ```
 
-- The C function of an external function declared as `suspend fn` takes `em_task *task` after the parameters from the table in 12.4, and returns `void`. `task` represents the fiber waiting for completion.
+- The C function of an external function that waits takes `em_task *task` after the parameters from the table in 12.4, and returns `void`. `task` represents the fiber waiting for completion.
 - `em_task` is an incomplete type, and the host handles only `em_task *`. `em_callback` is the type of a function that the runtime calls back, `void (*)(em_task *task, void *ctx)`.
 - Completion is reported with the function that matches the return type: `em_complete_int`, `em_complete_int64`, `em_complete_float`, `em_complete_bool`, `em_complete_string` (takes NUL-terminated UTF-8 allocated with `malloc`; the runtime copies it and then calls `free`), `em_complete_bytes` (takes `uint8_t *data, size_t len`, with `data` allocated with `malloc` or NULL when `len` is 0; the runtime copies the bytes and then calls `free`), `em_complete_unit` and `em_complete_handle` (`@external type`).
 - Experimental (`unsigned-int`). A function that returns UInt8, UInt or UInt64 completes with `em_complete_uint8` (takes `uint8_t`), `em_complete_uint` (takes `uint32_t`) or `em_complete_uint64` (takes `uint64_t`).
@@ -184,7 +183,7 @@ void host_sleep(int32_t ms, em_task *task) {
 - A file descriptor registration fires only once. When the descriptor is ready, the runtime removes the registration and then calls the callback. To wait again, register again.
 - Completing a task removes the timers and file descriptors registered for that task, and their callbacks are no longer called. Passing a completed task to `em_after`, `em_on_readable`, `em_on_writable` or `em_on_cancel` does nothing.
 - When the waiting fiber is interrupted (11.4), the callback registered with `em_on_cancel(task, callback, ctx)` is called (notification of cancellation, 12.2). Even after the interruption, the C side calls a completion function exactly once (the value is discarded). This frees the storage of `task`.
-- Besides when the waiting fiber is interrupted, the runtime cancels a task and calls its `em_on_cancel` callback when the launch has stalled and discarded continuations are unwound (`[target.native.event-loop]`), when the launch ends, and when an operation that was not resumed on the spot in a non-suspending context is unwound (`[effect.async]`, `[dyn.suspend]`).
+- Besides when the waiting fiber is interrupted, the runtime cancels a task and calls its `em_on_cancel` callback when the launch has stalled and discarded continuations are unwound (`[target.native.event-loop]`), when the launch ends, and when a wait in a non-suspending context is unwound (`[dyn.suspend]`).
 - Calling `em_on_cancel` again on the same task replaces the previous callback. Calling `em_on_cancel` before completion on a task that has already been canceled calls the callback on the spot.
 - The bundled `sleep` completes right away inside its cancellation callback. This also removes the timer.
 - Registrations left after the launch ends are discarded. Tasks that have not completed are not freed (another thread can complete them later, and that completion discards its value).

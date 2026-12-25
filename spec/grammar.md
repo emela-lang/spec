@@ -32,7 +32,7 @@ literal    = int_lit | float_lit | string_lit
 - `char` is any character except `"`, `\`, and newline. `hex_digit` is `0` to `9`, `a` to `f`, and `A` to `F`.
 - `1..2` reads as `dec_lit ".." dec_lit`, and `1.x` reads as `dec_lit "." lower_name`. If no digit follows the decimal point, the literal is not a floating-point number.
 - `<-` is one token. A comparison with a negated operand is written with a space between `<` and `-` (`a < -1`).
-- `<-` after an operand in an expression (`a<-1`, `a <- 1`) is a compile error (E1113). `<-` is written only in a statement `x <- E` (`[grammar.expr]`).
+- `<-` after an operand in an expression (`a<-1`, `a <- 1`) is a compile error (E1113). `<-` is written only in a statement `x <- E` and in a `for` (`[grammar.expr]`).
 - In a statement `x <- R`, R that is not an effect name (`x <- 1`, `x <- LIMIT`, `x <- Int.abs(3)`) is a compile error (E1113). The diagnostic shows the comparison written with a space, `x < -R`, as a help.
 
 ## 17.3 Modules and declarations `[grammar.decl]`
@@ -53,7 +53,7 @@ annotation   = "@" lower_name [ "(" annot_arg { "," annot_arg } ")" ]
 annot_arg    = lower_name | literal | lower_name ":" literal | qualified
 qualified    = type_name { "." type_name } "." lower_name
 
-fn_decl      = [ "pure" ] [ "suspend" ] "fn" lower_name [ type_params ]
+fn_decl      = [ "pure" ] "fn" lower_name [ type_params ]
                "(" [ params ] ")" [ signature ] [ block ]
 signature    = [ "->" type [ "fails" error_set ] ] [ "uses" effect_set ]
 params       = param { "," param }
@@ -87,8 +87,8 @@ handler_decl = "handler" type_name [ type_params ] [ "(" [ fields ] ")" ]
 effect_ref   = type_ref [ "[" type { "," type } "]" ]
 handler_item = "init" [ "(" [ params ] ")" ] [ block ]
              | "release" block
-             | [ "suspend" ] "fn" lower_name "(" [ pat_param { "," pat_param } ] ")" block
-             | [ "suspend" ] "fn" lower_name "by" expr             (* delegation; 8.4 *)
+             | "fn" lower_name "(" [ pat_param { "," pat_param } ] ")" block
+             | "fn" lower_name "by" expr                           (* delegation; 8.4 *)
              | handler_decl                                      (* inner handler; 8.4 *)
 
 layer_decl   = "layer" type_name [ "(" [ params ] ")" ] "{" supply { sep supply } "}"
@@ -108,8 +108,8 @@ pat_param    = pattern [ ":" type ]                              (* 8.4, 10.2 *)
 
 The following restrictions apply outside the grammar.
 
-- An fn_decl without a body, and a top-level suspend fn, are allowed only when they have `@external`. A trait_item fn does not need a default implementation, and this restriction does not apply to it.
-- `pure` is a contextual keyword (3.2). It is allowed only on an fn_decl that has `@external`, no body and no `suspend` (E5005, `[ext.decl]`).
+- An fn_decl without a body is allowed only when it has `@external`. A trait_item fn does not need a default implementation, and this restriction does not apply to it.
+- `pure` is a contextual keyword (3.2). It is allowed only on an fn_decl that has `@external` and no body (E5005, `[ext.decl]`).
 - `fails` and `uses` are contextual keywords (3.2). Writing `use` in the place of `uses` is a compile error (E1404), and the diagnostic shows the rewrite.
 - A `qualified` annot_arg is allowed only as the argument of `@entry`.
 - `opaque` can be applied only to type and enum.
@@ -150,14 +150,17 @@ effect_item = type_ref [ "[" type { "," type } "]" ] | upper_name   (* an effect
 
 ```ebnf
 block      = "{" { stmt NL } "}"
-stmt       = binding | effect_alias | local_fn | ensure_stmt | expr
+stmt       = binding | effect_alias | local_fn | ensure_stmt | for_stmt | break_stmt | expr
 binding    = pattern [ ":" type ] "=" expr
 effect_alias = lower_name "<-" type_ref [ "[" type { "," type } "]" ]
 local_fn   = "fn" lower_name "(" [ params ] ")" [ signature ] block
 ensure_stmt = "ensure" ( pattern "=" expr [ "where" expr ] | expr ) "instead" block   (* experimental ensure; [fn.ensure] *)
+for_stmt   = "for" pattern "<-" expr block
+break_stmt = "break"
 
 expr       = "fail" expr
            | "assert" expr
+           | "yield" expr
            | pipe_expr { ( "escape" | "match" ) "{" { arm NL } "}" }
 
 pipe_expr  = or_expr  { "|>" or_expr }
@@ -204,7 +207,7 @@ lambda_param = pattern [ ":" type ]
 - Inside the parameter list of a lambda, a `|` at bracket depth zero closes the list, and the `error_set` of a function type there has one item. Two or more items are written inside parentheses (`"(" type ")"`).
 - `||` in operand position is a lambda without parameters; after an operand it is the operator of `or_expr`.
 
-- When the last statement of a block is an expression, its value is the value of the block. When the last statement is a binding, the value of the block is `()`. The last statement cannot be a local_fn (E1214).
+- When the last statement of a block is an expression, its value is the value of the block. When the last statement is a binding or a for_stmt, the value of the block is `()`. The last statement cannot be a local_fn (E1214).
 - Whether a statement is a binding or an expression is decided by whether a sequence that reads as a pattern is immediately followed by `=` or `:`.
 - Experimental (`ensure`). A statement that starts with `ensure` is an ensure_stmt (`ensure` and `instead` are reserved words, `[kw.reserved]`). It has the pattern form when a sequence that reads as a pattern follows `ensure` and is immediately followed by `=` or `:`, as a binding is told from an expression; otherwise it has the Bool form. A type annotation on its pattern cannot be written: a `:` there is a syntax error (E1101, expected `=`). A left side that does not read as a pattern (`ensure a + b = 1 instead { .. }`) is E1111, as for a binding. A line that starts with `where` does not continue the previous line (`[lex.continuation]`), so a long pattern form is split inside brackets.
 - An effect_alias is a statement (8.2). Whether a statement is an effect_alias is decided by whether a lower_name is immediately followed by `<-`.

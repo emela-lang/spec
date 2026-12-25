@@ -1,6 +1,6 @@
 # 3. Reserved words and attributes `[kw]`
 
-There are 27 reserved words, and none of them can be used as an identifier in any position. In addition, there are words that have meaning only in specific positions, and words reserved for the future.
+There are 30 reserved words, and none of them can be used as an identifier in any position. In addition, there are words that have meaning only in specific positions, and words reserved for the future.
 
 ## 3.1 Reserved words `[kw.reserved]`
 
@@ -8,7 +8,7 @@ There are 27 reserved words, and none of them can be used as an identifier in an
 |---|---|
 | Declarations | `fn` `type` `enum` `error` `const` `trait` `impl` `effect` `handler` `layer` `import` |
 | Modifiers | `pub` `opaque` `suspend` |
-| Expressions | `if` `else` `match` `where` `fail` `escape` `use` `with` `assert` `loop` |
+| Expressions | `if` `else` `match` `where` `fail` `escape` `use` `with` `assert` `loop` `for` `break` `yield` |
 | Special names | `self` `Self` |
 | Reserved, not used yet | `as` |
 
@@ -28,22 +28,21 @@ The following words act as keywords only in the positions shown. In any other po
 | `init` `release` | The body of a handler |
 | `of` `default` | Label declarations (8.9) |
 | `by` | with items (8.9), and after the name of an fn in an impl or a handler (10.2, 8.4) |
-| `pure` | Before `fn` or `suspend fn` in a top-level fn declaration (`[ext.decl]`) |
+| `pure` | Before `fn` in a top-level fn declaration (`[ext.decl]`) |
 
 ## 3.3 Reserved for the future `[kw.future]`
 
 The following words have no syntax, but they cannot be used as identifiers either. A word is kept here so that a later version can give it syntax, or a diagnostic that shows how the same thing is written, without breaking programs. A word can be kept here although no syntax for it is planned.
 
-`var` `return` `while` `let` `mut` `in` `do` `try` `catch` `throw` `async` `yield` `defer` `macro` `mod` `finally` `break` `continue` `for` `null` `nil` `typeof` `ensure` `instead`
+`var` `return` `while` `let` `mut` `in` `do` `try` `catch` `throw` `async` `defer` `macro` `mod` `finally` `continue` `null` `nil` `typeof` `ensure` `instead`
 
-Until 0.30, `finally`, `break`, `continue`, `for`, `null`, `nil`, `typeof`, `ensure` and `instead` can be used as identifiers, and each such use is reported with the warning W1001 (except in a module that enables the experimental feature `ensure`, where `ensure` and `instead` are reserved words of `[kw.reserved]`). From 0.30 they are reserved as the other words are.
+Until 0.30, `finally`, `continue`, `null`, `nil`, `typeof`, `ensure` and `instead` can be used as identifiers, and each such use is reported with the warning W1001 (except in a module that enables the experimental feature `ensure`, where `ensure` and `instead` are reserved words of `[kw.reserved]`). From 0.30 they are reserved as the other words are.
 
 ## 3.4 Not keywords `[kw.non-keyword]`
 
 - `True`, `False`, `Some`, and `None` are constructors of enums in the Prelude.
 - Experimental (`option-error-operators`). `Ok` and `Err` are constructors of `Result` in the Prelude (`[api.result]`).
 - `panic`, `todo`, and `dbg` are functions in the Prelude.
-- `resume` is the conventional name given to a handler parameter.
 - `Immediate`, `Pure`, `Async`, `Io`, `Eq`, and similar names are the names of built-in Traits and effects.
 
 ## 3.5 Attributes `[kw.annotation]`

@@ -725,7 +725,7 @@ fn main() {
 | Declaration | Contents | Description |
 |---|---|---|
 | `Clock` | `effect Clock { suspend fn sleep(ms: Int) -> (); fn now() -> Instant }` | Waits (a negative value is the same as 0). The current point in time |
-| `SystemClock` | `handler SystemClock: Clock` | `sleep` waits on `setTimeout` through an `@external suspend fn` (an interruption clears the timer, `[ext.call]`), and `now` is `Date.now()` (`timespec_get` on native). On native, `sleep` waits on a timer of the runtime's event loop (`em_after`); when interrupted, it completes at once and clears the timer (`[ext.c-host]`). Has no state. Requires Async (`[effect.async]`) and `Io` (`[effect.host-access]`) |
+| `SystemClock` | `handler SystemClock: Clock` | `sleep` waits on `setTimeout` through an external function that waits (an interruption clears the timer, `[ext.call]`), and `now` is `Date.now()` (`timespec_get` on native). On native, `sleep` waits on a timer of the runtime's event loop (`em_after`); when interrupted, it completes at once and clears the timer (`[ext.c-host]`). Has no state. Requires Async (`[effect.async]`) and `Io` (`[effect.host-access]`) |
 | `TestClock` | `handler TestClock: Clock` | The time is a virtual time in `State[Instant]` (`[effect.state]`). `sleep(ms)` really waits; when no fiber can make progress and the host has no pending work, the clock advances to the earliest scheduled time and wakes that sleeper (at the same time, in call order; a negative value is 0). `now` is that time. Requires Async, and `Io` since it waits through an external function. The waiting external function `when_stalled` is held by the runtime on both JS and native (`em_when_stalled` on native) |
 
 - The time that sleep waits follows the precision of the timer, and its accuracy is not guaranteed.
@@ -825,6 +825,59 @@ Used with `import Std.Queue.{Queue}` (`[task.queue]`).
 | `Queue` (effect) | `@intrinsic effect Queue[A] { suspend fn offer(value: A) -> () fails QueueClosed; suspend fn take() -> A fails QueueClosed; fn try_offer(value: A) -> Bool; fn poll() -> Option[A]; fn size() -> Int; fn close() -> () }` | built-in | Values in order, up to a capacity |
 | `Queue` (handler) | `@intrinsic handler Queue[A](capacity: Int): Queue[A]` | intrinsic | Makes an empty queue. Its release does nothing |
 | `QueueClosed` | `error QueueClosed` | Emela | The queue is closed (and, for `take`, empty) |
+
+### Std.Generator (`std/generator.emel`) `[api.std.generator]`
+
+A generator is a computation that produces values one at a time: it stops at `yield`, and `next` continues it. Used with `import Std.Generator.{Generator, Yield, Yielded, Done}`. A program usually uses `for` (`[fn.loop]`) and `Std.Seq`.
+
+| Declaration | Signature | Implementation | Description |
+|---|---|---|---|
+| `Step` | `enum Step[Y, A] { Yielded(Y), Done(A) }` | Emela | What `next` returns: a value yielded, or the value of the body |
+| `Yield` | `@intrinsic effect Yield[Y, I]` | built-in | Stops at a Y and is given an I. Called only by `yield x` |
+| `Generator` (effect) | `@intrinsic effect Generator[Y, I, A, E] { suspend fn next(input: I) -> Step[Y, A] fails E }` | built-in | A generator. E is an error set |
+| `Generator` (handler) | `@intrinsic handler Generator[Y, I, A, E, R](body: fn(I) -> A fails E uses { Yield[Y, I], R }): Generator[Y, I, A, E]` | intrinsic | Makes a generator from `body`. Its release closes it |
+
+```emel
+fn count(from: Int) -> () uses { Yield[Int, ()] } {
+  yield from
+  count(from + 1)
+}
+
+fn main() {
+  with g = Generator(|_: ()| count(1)) {
+    dbg(g.next(())) # Yielded(1)
+    dbg(g.next(())) # Yielded(2)
+    ()
+  }
+}
+```
+
+- `yield x` is the only operation of Yield: it takes a Y and its value is an I. The operation has no name, so an effect alias or a capability cannot call it.
+- `g.next(input)` runs the body until it yields or ends, and returns `Yielded(y)` or `Done(a)`. The input of the first `next` is the argument of the body. The input of each later one is the value of the `yield` whose value the previous `next` returned, and the code that stopped there continues.
+- The body and the tasks started inside it MAY all yield. Code that yields stops there, and the values wait in the order in which they were yielded. `next` returns the first value that waits, and the code that yielded it stays stopped until the next `next`. While the generator is stopped, the other tasks inside it keep running.
+- A call of `next` made while another has not returned waits, and the calls are served in the order in which they started to wait.
+- A call of `next` that is interrupted before it returns leaves the line. The code it continued keeps running, and what it yields or returns goes to the next call. The input of that call has no `yield` to go to and is discarded, as is the input when the code that gave the last value has ended.
+- Only Yield stops `next`. The other effects of the body (R) are requirements of the handler, so they are in the R of the with.
+- A failure of the body is the failure of `next`. A failure of a task inside the body while the generator is stopped reaches the body when the next `next` continues it (`[task.group]`).
+- After the body has ended, `next` returns the same `Done(a)`, or fails with the same error, each time.
+- Closing a stopped generator interrupts it at the `yield` where it stopped (`[task.interrupt]`). A failure of a task inside it that has not reached the body follows the rule for a group interrupted from outside (`[task.group]`).
+
+### Std.Seq (`std/seq.emel`) `[api.std.seq]`
+
+Functions on sequences. A sequence is a function that yields its elements, passed as a function value (`Seq.take(|| items(url), 30)`). In the signatures below, `Seq[A, E, R]` stands for `fn() -> () fails E uses { Yield[A, ()], R }`. Used with `import Std.Seq`.
+
+| Function | Signature | Implementation | Description |
+|---|---|---|---|
+| `from_list` | `from_list[A](xs: List[A]) -> () uses { Yield[A, ()] }` | Emela | Yields the elements of `xs` in order |
+| `map` | `map[A, B, E, R](seq: Seq[A, E, R], f: fn(A) -> B) -> () fails E uses { Yield[B, ()], R }` | Emela | Yields `f(x)` for each element |
+| `filter` | `filter[A, E, R](seq: Seq[A, E, R], keep: fn(A) -> Bool) -> () fails E uses { Yield[A, ()], R }` | Emela | Yields the elements for which `keep` is True |
+| `take` | `take[A, E, R](seq: Seq[A, E, R], n: Int) -> () fails E uses { Yield[A, ()], R }` | Emela | Yields the first `n` elements, and then closes `seq` |
+| `scan` | `scan[A, S, E, R](seq: Seq[A, E, R], init: S, f: fn(S, A) -> S) -> () fails E uses { Yield[(S, A), ()], R }` | Emela | Yields the accumulated value after each element, with the element (`(f(acc, x), x)`) |
+| `to_list` | `to_list[A, E, R](seq: Seq[A, E, R]) -> List[A] fails E uses { R }` | Emela | The elements in order |
+| `find` | `find[A, E, R](seq: Seq[A, E, R], matches: fn(A) -> Bool) -> Option[A] fails E uses { R }` | Emela | The first element for which `matches` is True. Closes `seq` there |
+| `fold` | `fold[A, S, E, R](seq: Seq[A, E, R], init: S, f: fn(S, A) -> S) -> S fails E uses { R }` | Emela | Folds from the front |
+
+- The functions passed as `f`, `keep` and `matches` are pure. A transformation that uses effects is written as a `for` that yields.
 
 ### Std.Http (`std/http.emel`, `std/http.mjs`) `[api.std.http]`
 

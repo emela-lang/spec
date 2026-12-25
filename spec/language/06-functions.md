@@ -199,7 +199,7 @@ scores
 
 ## 6.8 Repetition `[fn.loop]`
 
-- There is no for or while. Repetition is written with recursion, with a loop expression (below), or with functions such as `List.map` and `List.fold`.
+- There is no while. Repetition is written with recursion, with a loop expression (below), with functions such as `List.map` and `List.fold`, or, over the values that a generator yields, with `for` (below).
 - A tail call to the function itself is guaranteed not to consume stack. For a local fn, a call to its own name inside its body, where the name refers to that local fn, is a call to itself. For a loop expression, a call to its name inside its body is a call to itself. The same holds for functions that contain suspend operations.
 - Tail calls between mutually recursive functions are not guaranteed. The compiler detects them and warns.
 
@@ -238,6 +238,38 @@ pub fn range(from: Int, to: Int) -> List[Int] {
 - The name is visible only inside the body, not in the parentheses and not after the loop expression. The body can refer to the variables visible at the loop expression. A parameter, binding or local fn of the same name inside the body hides the name, as in 6.9, and the rules on the name below do not apply to what the hiding name refers to.
 - The name can be written only as the callee of a call in tail position of the body. A call anywhere else is a compile error (E3111): a call not in tail position (`onto(..) + 1`, an argument of another call, the right-hand side of a binding, a statement that is not the last of its block), and a call inside the target or an arm of an `escape`, the body of a `with`, an anonymous function, a local fn or another loop expression that is itself in the body. An `escape` or `with` around the whole loop expression does not count: `loop go(..) { .. } escape { .. }` is allowed. The name written as a value (`List.map(xs, onto)`, `f = onto`) is a compile error (E3112). A pipe into the name (`acc |> onto(n)`, `n |> onto`) is a call to it (6.7). The name is not found by a method call (9.4).
 - The type of each parameter is the monomorphic type that its initial value and the arguments of the calls to the name determine. It is not generalized (6.3). A type that they leave open, or that is needed before they determine it (a field access, 9.4), is given by the return type or by a binding with a type before the loop expression (`empty: List[Int] = []`, then `acc: empty`).
+
+`for` runs its body for each value that a generator yields (`[api.std.generator]`).
+
+```emel
+fn first_long(lines: List[String]) -> () uses { Yield[String, ()] } {
+  for line <- Seq.from_list(lines) {
+    if String.length(line) > 80 {
+      yield line
+      break
+    }
+  }
+}
+```
+
+- `for x <- e { body }` is a statement whose value is `()`. e is the body of a generator: an expression whose R contains `Yield[Y, ()]`, which is not evaluated before the loop. The statement means the following, with `break` leaving the loop.
+
+  ```emel
+  with g = Generator(|_| e) {
+    loop step() {
+      g.next(()) match {
+        Yielded(x) -> {
+          body
+          step()
+        }
+        Done(_) -> ()
+      }
+    }
+  }
+  ```
+
+- The left side of `<-` is an irrefutable pattern (`for (i, item) <- ...`), as that of a binding is (E3108).
+- `break` ends the innermost `for` that lexically encloses it, and takes no value. Outside a `for`, and inside an anonymous function or a local fn in the body of a `for`, it is a compile error (E3113).
 
 ## 6.9 Local functions `[fn.local]`
 
