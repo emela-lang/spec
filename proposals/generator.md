@@ -3,7 +3,7 @@ title: Generators, for, and handlers without resume
 authors: [Alliana]
 status: draft
 issue: emela-lang/spec#46
-touches: [intro.premises, kw, kw.reserved, kw.contextual, kw.future, kw.non-keyword, module.resolution, fn.loop, error.defect, effect.decl, effect.use, effect.handler, effect.async, effect.host, type.inference, task, task.group, ext.decl, ext.call, ext.boundary, ext.c-host, dyn.suspend, lib.layers, api.std.clock, api.std.generator (new), api.std.seq (new), target.js.value, target.js.abort, target.native.event-loop, target.wasm.external, grammar.lex, grammar.decl, grammar.expr, glossary.context, glossary.terms, fmt.signature, lsp.hover, lsp.code-action, cmd.test.outcome, open.next, diag.list]
+touches: [diag.list, glossary.context, glossary.terms, grammar.lex, grammar.decl, grammar.expr, intro.premises, kw, kw.reserved, kw.contextual, kw.future, kw.non-keyword, module.resolution, fn.loop, error.defect, effect.decl, effect.use, effect.handler, effect.async, effect.host, type.inference, task, task.group, ext.decl, ext.call, ext.boundary, ext.c-host, dyn.suspend, lib.layers, api.std.clock, open.list, open.next, target.js.value, target.js.abort, target.native.event-loop, target.wasm.external, fmt.signature, lsp.hover, lsp.code-action, cmd.test.outcome, api.std.generator (new), api.std.seq (new)]
 requires: [handler-field-capability, host-side-effects]
 related: [handler-member-gaps-2]
 ---
@@ -33,7 +33,7 @@ fn items(base: String) -> ()
 
 with Platform {
   for item <- items("https://api.example.com") {
-    if is_last(item) { break } # the generator is closed: page 2 is not fetched
+    if item.id == target { break } # the generator is closed: page 2 is not fetched
     save(item)
   }
 }
@@ -118,7 +118,7 @@ handler SystemClock: Clock {
 - Closing a stopped generator interrupts it at the `yield` it stopped at: the releases of the withs inside it run, from the inside out, and nothing after the `yield` runs. A failure of a task inside it that has not reached the body follows the rule for a group interrupted from outside (`[task.group]`).
 - The R of a release (`[effect.handler]`) MUST NOT contain Yield (E4016). A release therefore never stops a generator, also while the generator is being closed. A handler has no set type parameters (E4009), so the R of its release is always known and the check is exact.
 - `Yield[Y, I]` is a built-in effect with one operation, a suspend fn that takes a Y and returns an I. The operation has no name: it is called only by the expression `yield x`, and there is no form that calls it through an effect alias or a capability. The value of `yield x` is the I given to the next `next`. `yield` is a reserved word (`[kw.reserved]`). Only the handler `Generator` provides Yield (E4003 for a handler of it).
-- When the I of a `Yield[Y, I]` is still undetermined after the inference of a definition (the value of `yield x` is discarded, and nothing fixes the input), it is `()`. `for` and the functions of `Std.Seq` run generators whose I is `()`; an I other than `()` comes from the input of `next`.
+- The I of a `Yield[Y, I]` is the one written in the uses clause. When it is not written there, the uses of the value of `yield` and the inputs given to `next` determine it. When nothing does, it is `()`. `for` and the functions of `Std.Seq` run generators whose I is `()`; an I other than `()` comes from the input of `next`.
 
 #### Suspend fn operations
 
@@ -139,7 +139,7 @@ handler SystemClock: Clock {
 
 - `for x <- e { body }` evaluates e as the body of a generator, and runs `body` for each value e yields, with x bound to it. e is an expression whose R contains `Yield[Y, ()]`; it is not evaluated before the loop. The other effects of e are in the R of the `for`, as for any other code.
 - `for` is a statement whose value is `()`. When e ends, the `for` ends; when e fails, the `for` fails with it.
-- `break` ends the innermost `for` that lexically encloses it. It takes no value. It is a compile error outside a `for`, and inside an anonymous function or a local fn in the body of a `for` (E3113). Leaving a `for` by `break`, by a failure of `body` or by an interruption closes the generator.
+- `break` is an expression of type Never. It ends the innermost `for` that lexically encloses it. It takes no value. It is a compile error outside a `for`, and inside an anonymous function or a local fn in the body of a `for` (E3113). Leaving a `for` by `break`, by a failure of `body` or by an interruption closes the generator.
 - `for x <- e { body }` means
 
   ```emel
@@ -157,10 +157,10 @@ handler SystemClock: Clock {
   ```
 
   with `break` leaving the loop.
-- The pattern on the left of `<-` is an irrefutable pattern (`for (i, item) <- ...`).
+- The pattern on the left of `<-` is an irrefutable pattern (`for (i, item) <- ...`). Its type is determined by e: `body` is checked after e.
 - A `for` whose body contains `yield` is itself an expression that yields, and can be the right side of another `for`. There is no `for ... yield` form.
 - `[fn.loop]`: "There is no for or while. Repetition is written with recursion, with a loop expression (below), or with functions such as `List.map` and `List.fold`." becomes "There is no while. Repetition is written with recursion, with a loop expression (below), with functions such as `List.map` and `List.fold`, or, over the values that a generator yields, with `for`."
-- `[intro.premises]`: "There is no loop syntax." becomes "There is no loop that repeats by changing a variable: `for` binds a new variable for each value."
+- `[intro.premises]`: "Continuations are one-shot only" is removed, because a program has no continuation. "There is no loop syntax." becomes "There is no loop that repeats by changing a variable: `for` binds a new variable for each value."
 
 #### Std.Seq
 
@@ -188,7 +188,7 @@ handler SystemClock: Clock {
 
 ```ebnf
 for_stmt   = "for" pattern "<-" expr block ;
-break_stmt = "break" ;
+break_expr = "break" ;
 yield_expr = "yield" expr ;
 ```
 

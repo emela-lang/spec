@@ -21,7 +21,6 @@ If writing code at the everyday level requires knowledge of the foundation level
 
 ## 1.3 Fixed premises `[intro.premises]`
 
-- Continuations are one-shot only. A suspended computation can be resumed at most once. This is a permanent premise and does not change in the future.
 - Errors are not effects. They are handled in a separate channel.
 - Expected errors (which appear in types) are distinct from defects (which do not appear in types).
 - Variables are immutable. There is no loop that repeats by changing a variable: `for` binds a new variable for each value (`[fn.loop]`).
