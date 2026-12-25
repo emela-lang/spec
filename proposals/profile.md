@@ -1,7 +1,7 @@
 ---
 title: A sampling profiler for emela build, run and test
 authors: [Alliana]
-status: accepted
+status: implemented
 issue:
 touches: [cmd.profile (new), cmd.build, cmd.test.target, target.native.output, target.native.cc, target.native.run, diag.list]
 requires: []

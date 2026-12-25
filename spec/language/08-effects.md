@@ -61,7 +61,7 @@ fn greet(id: Int) {
 - `(use E).op(arguments)` means `{ h <- E; h.op(arguments) }`, where h is a fresh name. `(use E).op` without a call is expanded in the same way, and gives a function value that resolves E each time it is called.
 - `(use E).M(arguments)` that opens a handler member is not expanded into an effect alias. It opens the handler member M of the innermost handler that provides E by name at that position.
 - `use E` written anywhere else is a capability value. It refers to the handler that provides E by name at that position, and keeps referring to it.
-- `use E` written as an expression, in either form, is deprecated (W4401). It is read for one more minor version. In 0.29, `use E` written as an expression is a capability of the name E in types. From 0.30 it is a compile error.
+- `use E` written as an expression, in either form, is deprecated (W4401). It is read for one more minor version. From 0.30 it is a compile error.
 
 ```emel
 with PrimaryDb {
@@ -74,19 +74,14 @@ with PrimaryDb {
 }
 ```
 
-- `use X` written as an expression (deprecated, above) returns a value representing the capability of effect X, and can appear anywhere in a function.
 - Operations can be called only through an effect alias or a capability value, in the form `log.info(...)`. There is no form that calls them directly by effect name (`Logger.info(...)`).
 - Writing an operation of a capability value without calling it, as `log.info`, gives a function value. The capability value is evaluated at that position (`c.op` where c is a capability value resolves at the position where it is written), and the type of the function value contains the capability's effect (as for a closure that captures a capability).
-- Calling an operation of a capability adds that capability to R. The with that made the capability removes it from R. Whether a call may suspend (E4303) is decided by the effect of the capability.
-- A capability is not widened to its effect. An effect set that contains a capability is not included in an effect set that contains only the effect of the capability.
-- If the type of a value that a closure or a local fn captures contains capabilities, including through capability-bound types (9.4), those capabilities are in the R of the function.
+- How a capability is recorded in types and in R is in `[type.rules]`. Whether a call of its operation may suspend (E4303) is decided by its effect.
 - A handler captures the capabilities that the arguments of its init bring into it, as a closure captures those of the values it uses. They are captures(H), defined in 9.4 (`q` in `IntQueueSink(queue: q)`), and count whether or not their operations are called. They are in the R of the with that opens the handler, and the with that made such a capability removes it from R. They come from outside the with, so they are not part of requires(H): no item of the same with or layer provides them, and they do not decide the initialization order (`[effect.with]`, `[effect.layer]`).
 - Opening a handler member (8.4) captures the capabilities in the types of its arguments (`c` in `Sources.Open(c, 1)`), whether or not the handler that implements the member puts them in a field. They are in the R of the item that opens it. When the init of H opens it, 9.4 defines which of them are in captures(H).
 - In an operation body and in release, a capability held in a field is in R as any other capability is (`self.inner.read(max)`, `get(self.inner)`, `with H(inner: self.inner)`), and is left out when requires(H) is made from the R of these bodies (9.4). For whether a call may suspend and whether an R is Immediate (E4302, E4303, E4305), each capability set in the type of the field counts as the effects of the capability type or capability-bound type it belongs to, wherever that is in the declared type: a field of type `(use Queue[Int], use E1 + E2)` has a set that counts as `Queue[Int]` and a set that counts as E1 and E2. In release, calling a suspend fn of a capability held in a field also makes Async a requirement of the handler (9.4), so that the R of the with shows that leaving it may suspend.
 - Calling an operation adds the operation's `fails` to E.
-- The type of a capability of E is written `use E` (or `use E1 + ... + En`). E is an effect, with its type arguments, or a label. `use E` is a type, and can be written wherever a type can. Type checking records in it a set of capabilities. Unification takes the union of sets. Calling an operation of a value whose type has a set adds every capability of the set to R.
-- A parameter of type `use E` gives the function a type parameter that ranges over sets of capabilities of E, decided at each call by the argument. An effect alias cannot be an argument (E4404). The result of a function can be a capability type; its set comes from the parameters.
-- `use E` written as a parameter of a function type is quantified at that function type. A closure checked against such a type receives an unknown set, which cannot be in its result. A closure without an expected type is not quantified. A quantified type is never inferred.
+- The type of a capability of E is written `use E` (or `use E1 + ... + En`). E is an effect, with its type arguments, or a label. `use E` is a type, and can be written wherever a type can.
 - A capability value can be passed as an argument, put into a data structure, and returned from a function, as any other value. It cannot leave the with that made it (8.6).
 - Only the operations of E can be called on a value of type `use E`, or taken as function values. There is no operation that inspects a capability value: no trait other than Capability is satisfied by `use E`, and `==` is not defined for it.
 - `use E` satisfies the built-in trait Capability (10.6). A type parameter with `[C: Capability]` accepts a capability of any effect.
