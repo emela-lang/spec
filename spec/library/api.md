@@ -822,23 +822,23 @@ Removed with `[task.deferred]`.
 
 ### Std.Generator (`std/generator.emel`) `[api.std.generator]`
 
-A generator is a computation that produces values one at a time: it stops at `yield`, and `next` continues it. Used with `import Std.Generator.{Generator, Yield, Yielded, Done}`. A program usually uses `for` (`[fn.loop]`) and `Std.Seq`.
+A generator is a computation that produces values one at a time: it stops where it yields one, and `next` continues it. Used with `import Std.Generator.{Generator, Yield, Yielded, Done}`. A program usually uses `for` (`[fn.loop]`) and `Std.Seq`.
 
 | Declaration | Signature | Implementation | Description |
 |---|---|---|---|
 | `Step` | `enum Step[Y, A] { Yielded(Y), Done(A) }` | Emela | What `next` returns: a value yielded, or the value of the body |
-| `Yield` | `@intrinsic effect Yield[Y, I]` | built-in | Stops at a Y and is given an I. Called only by `yield x` |
+| `Yield` | `@intrinsic effect Yield[Y, I] { suspend fn yield(value: Y) -> I }` | built-in | Stops with a Y and is given an I |
 | `Generator` (effect) | `@intrinsic effect Generator[Y, I, A, E] { suspend fn next(input: I) -> Step[Y, A] fails E }` | built-in | A generator. E is an error set |
-| `Generator` (handler) | `@intrinsic handler Generator[Y, I, A, E, R](body: fn(I) -> A fails E uses { Yield[Y, I], R }): Generator[Y, I, A, E]` | intrinsic | Makes a generator from `body`. Its release closes it |
+| `Generator` (handler) | `@intrinsic handler Generator[Y, I, A, E, R](body: fn(use Yield[Y, I], I) -> A fails E uses { R }): Generator[Y, I, A, E]` | intrinsic | Makes a generator from `body`. Its release closes it |
 
 ```emel
-fn count(from: Int) -> () uses { Yield[Int, ()] } {
-  yield from
-  count(from + 1)
+fn count(out: use Yield[Int, ()], from: Int) -> () {
+  out.yield(from)
+  count(out, from + 1)
 }
 
 fn main() {
-  with g = Generator(|_: ()| count(1)) {
+  with g = Generator(|out, _: ()| count(out, 1)) {
     dbg(g.next(())) # Yielded(1)
     dbg(g.next(())) # Yielded(2)
     ()
@@ -846,8 +846,8 @@ fn main() {
 }
 ```
 
-- `yield x` is the only operation of Yield: it takes a Y and its value is an I. The operation has no name, so an effect alias or a capability cannot call it.
-- `g.next(input)` runs the body until it yields or ends, and returns `Yielded(y)` or `Done(a)`, or fails with the failure of the body. The input of the first `next` is the argument of the body. The input of each later one is the value of the `yield` whose value the previous `next` returned, and the code that stopped there continues.
+- The generator passes a capability of Yield to its body as the first argument. `out.yield(x)` stops the code that calls it with the value x, and its result is an I. Nothing provides Yield by name, and the capability cannot leave the body (`[effect.escape]`, E4405). The body can pass it to a function, to a task inside it and to a handler inside it. Where generators are nested, the capability decides which of them receives the value.
+- `g.next(input)` runs the body until it yields or ends, and returns `Yielded(y)` or `Done(a)`, or fails with the failure of the body. The input of the first `next` is the second argument of the body. The input of each later one is the result of the `yield` whose value the previous `next` returned, and the code that stopped there continues.
 - The body and the tasks started inside it MAY all yield. Code that yields stops there, and the values wait in the order in which they were yielded. `next` returns the first value that waits, and the code that yielded it stays stopped until the next `next`. While the generator is stopped, the other tasks inside it keep running.
 - A call of `next` made while another has not returned waits, and the calls are served in the order in which they started to wait.
 - A call of `next` that is interrupted before it returns leaves the line. The code it continued keeps running, and what it yields or returns goes to the next call. The input of that call has no `yield` to go to and is discarded, as is the input when the code that gave the last value has ended.
@@ -855,18 +855,19 @@ fn main() {
 - A failure of a task inside the body while the generator is stopped reaches the body when the next `next` continues it (`[task.group]`).
 - After the body has ended, `next` returns the same `Done(a)`, or fails with the same error, each time.
 - Closing a stopped generator interrupts it at the `yield` where it stopped (`[task.interrupt]`).
+- A release cannot use a capability of Yield (E4016, `[effect.handler]`). A release can still reach a `yield` through an operation of another effect whose handler has the capability. While the body runs to its end, that `yield` gives its value to `next` as any other. While the generator is being closed, no `next` comes, and the `yield` waits as code that nothing continues.
 
 ### Std.Seq (`std/seq.emel`) `[api.std.seq]`
 
-Functions on sequences. A sequence is a function that yields its elements, passed as a function value (`Seq.take(|| items(url), 30)`). In the signatures below, `Seq[A, E, R]` stands for `fn() -> () fails E uses { Yield[A, ()], R }`. Used with `import Std.Seq`.
+Functions on sequences. A sequence is a function that takes a capability of Yield and yields its elements through it, as the right side of `for` is (`[fn.loop]`). A function that transforms a sequence returns one, so the calls nest (`Seq.to_list(Seq.take(ticks, 30))`). In the signatures below, `Seq[A, E, R]` stands for `fn(use Yield[A, ()]) -> () fails E uses { R }`. Used with `import Std.Seq`.
 
 | Function | Signature | Implementation | Description |
 |---|---|---|---|
-| `from_list` | `from_list[A](xs: List[A]) -> () uses { Yield[A, ()] }` | Emela | Yields the elements of `xs` in order |
-| `map` | `map[A, B, E, R](seq: Seq[A, E, R], f: fn(A) -> B) -> () fails E uses { Yield[B, ()], R }` | Emela | Yields `f(x)` for each element |
-| `filter` | `filter[A, E, R](seq: Seq[A, E, R], keep: fn(A) -> Bool) -> () fails E uses { Yield[A, ()], R }` | Emela | Yields the elements for which `keep` is True |
-| `take` | `take[A, E, R](seq: Seq[A, E, R], n: Int) -> () fails E uses { Yield[A, ()], R }` | Emela | Yields the first `n` elements, and then closes `seq` |
-| `scan` | `scan[A, S, E, R](seq: Seq[A, E, R], init: S, f: fn(S, A) -> S) -> () fails E uses { Yield[(S, A), ()], R }` | Emela | Yields the accumulated value after each element, with the element (`(f(acc, x), x)`) |
+| `from_list` | `from_list[A](xs: List[A]) -> Seq[A, {}, {}]` | Emela | Yields the elements of `xs` in order |
+| `map` | `map[A, B, E, R](seq: Seq[A, E, R], f: fn(A) -> B fails {} uses {}) -> Seq[B, E, R]` | Emela | Yields `f(x)` for each element |
+| `filter` | `filter[A, E, R](seq: Seq[A, E, R], keep: fn(A) -> Bool fails {} uses {}) -> Seq[A, E, R]` | Emela | Yields the elements for which `keep` is True |
+| `take` | `take[A, E, R](seq: Seq[A, E, R], n: Int) -> Seq[A, E, R]` | Emela | Yields the first `n` elements, and then closes `seq` |
+| `scan` | `scan[A, S, E, R](seq: Seq[A, E, R], init: S, f: fn(S, A) -> S fails {} uses {}) -> Seq[(S, A), E, R]` | Emela | Yields the accumulated value after each element, with the element (`(f(acc, x), x)`) |
 | `to_list` | `to_list[A, E, R](seq: Seq[A, E, R]) -> List[A] fails E uses { R }` | Emela | The elements in order |
 | `find` | `find[A, E, R](seq: Seq[A, E, R], matches: fn(A) -> Bool) -> Option[A] fails E uses { R }` | Emela | The first element for which `matches` is True. Closes `seq` there |
 | `fold` | `fold[A, S, E, R](seq: Seq[A, E, R], init: S, f: fn(S, A) -> S) -> S fails E uses { R }` | Emela | Folds from the front |

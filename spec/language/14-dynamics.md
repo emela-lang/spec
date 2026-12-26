@@ -59,7 +59,7 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
 - Exhaustion: nothing can run, and nothing can wake what waits. It is a defect (`[dyn.defect]`).
 - Local exhaustion is found by a with. The code inside a with is its body, the tasks started inside it and the bodies of the generators made inside it. When all of it waits, and each waits for something that this with or a with inside it made, nothing can wake it, because a capability cannot leave the with that made it (`[effect.escape]`). The innermost with for which this holds closes the code inside it (`[task.interrupt]`), and ends with the defect `deadlock`.
   - It is decided on the spot, whatever runs outside the with.
-  - Code stopped at a `yield` waits for a `next` of its generator, which the with that made the generator made.
+  - Code stopped at a `yield` waits for a `next` of the generator whose capability it used, which can be a generator around the one that runs the code. It waits for something that the with that made that generator made. While that generator is being closed, no `next` comes, so when a release reaches a `yield` (`[api.std.generator]`), that with is exhausted once nothing else inside it can run.
   - A wait for the time of TestClock is not exhausted: the time advances when nothing else can run (`[effect.state]`).
 - Global exhaustion is found by the runtime, when the host reports that it will deliver no more completions (`[target.js.host]`, `[target.native.event-loop]`) while calls of external functions still wait. Each of these calls ends with the defect ``the host will not complete `f` ``, with the name of the external function.
 

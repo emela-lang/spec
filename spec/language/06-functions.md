@@ -242,20 +242,20 @@ pub fn range(from: Int, to: Int) -> List[Int] {
 `for` runs its body for each value that a generator yields (`[api.std.generator]`).
 
 ```emel
-fn first_long(lines: List[String]) -> () uses { Yield[String, ()] } {
+fn first_long(out: use Yield[String, ()], lines: List[String]) -> () {
   for line <- Seq.from_list(lines) {
     if String.length(line) > 80 {
-      yield line
+      out.yield(line)
       break
     }
   }
 }
 ```
 
-- In the statement `for x <- e { body }`, e is the body of a generator: an expression whose R contains `Yield[Y, ()]`, which is not evaluated before the loop. The statement means the following, with `break` leaving the loop.
+- In the statement `for x <- e { body }`, e is a function that takes a capability of `Yield[Y, ()]` and yields through it: `fn(use Yield[Y, ()]) -> A`. Its result is discarded, and its E and R are in those of the statement, as those of body are. The statement means the following, with `break` leaving the loop. e is therefore evaluated once, inside the generator, when the loop starts.
 
   ```emel
-  with g = Generator(|_| e) {
+  with g = Generator(|out, _| e(out)) {
     loop step() {
       g.next(()) match {
         Yielded(x) -> {
@@ -269,6 +269,9 @@ fn first_long(lines: List[String]) -> () uses { Yield[String, ()] } {
   ```
 
 - The left side of `<-` is an irrefutable pattern (`for (i, item) <- ...`), as that of a binding is (E3108). Its type is Y, determined by e: body is checked after e.
+- The names `out` and `g` above stand for names that neither e nor body can refer to.
+- A function that takes only the capability is written by its name (`for x <- ticks { ... }`). One that takes more is called in an anonymous function (`for line <- |out| first_long(out, lines) { ... }`), and code written in place is the body of one (`for x <- |out| { ... } { ... }`).
+- The capability is made anew for each `for`. A local fn, and an anonymous function bound to a variable, are not generalized over the capability that they take (6.3), so passing one that was defined outside the `for` as e makes the capability leave the `for` (E4405). A top-level fn, or an anonymous function written as e, takes it.
 - `break` is an expression of type Never. It ends the innermost `for` that lexically encloses it, and takes no value. Outside a `for`, and inside an anonymous function or a local fn in the body of a `for`, it is a compile error (E3113).
 
 ## 6.9 Local functions `[fn.local]`
