@@ -12,7 +12,7 @@ related: [handler-field-capability, host-side-effects]
 
 ## Summary
 
-`Task.Group` is renamed `Tasks`, `join` waits as a suspend operation of Tasks, Deferred is removed in favour of Queue, and nothing in this chapter requires Async any more. Background and Semaphore stay as they are.
+`Task.Group` is renamed `Tasks`, `join` waits as a suspend operation of Tasks, Deferred is removed in favour of Queue, nothing in this chapter requires Async any more, and a task no longer uses its own group. Background and Semaphore stay as they are.
 
 ```emel
 import Std.Task.{Tasks}
@@ -31,6 +31,7 @@ fn load_profile(id: Int) -> Profile uses { Http } {
 - Deferred, Semaphore and Queue are three built-in tools for waiting, with overlapping uses and different conventions: `poll` takes the value out of a Queue but only looks into a Deferred; `try_offer` of Queue returns a Bool while `TryPermits` of Semaphore fails with NoPermits; Queue has `try_offer` but no `try_take`. Deferred came first, as the smallest piece to write `race` in Emela; Queue came later (`semaphore-queue`, #515) and can now do what Deferred does.
 - `join` waits, but says so only by `uses { Async }` (`[api.std.task]`). Once tasks no longer require Async, Async is left for waiting for the host, so without a change, code that joins a task would be Immediate.
 - Starting tasks, groups, backgrounds, `join` and the combinators require Async (`[task.group]`, `[task.combinators]`). A pipeline of tasks that never waits for the host cannot run in an Immediate context, and a function built on `Task.map` is not Pure even when the function it maps is.
+- `[task.group]` lets the R of a task contain the capability of its own group, so that the task can start siblings. The R of a group is fixed outside its with, and the capability is made by the with, so this is an exception to `[effect.escape]`. The exception holds only where the R of the group is inferred, and a value that may hold two groups (`if c { outer } else { inner }`) lets a task of the outer one use the inner one, which ends first (emela-lang/spec#57). The same section also says that a task cannot capture a Task of its own group, which contradicts the exception, and the compiler accepts such a task.
 
 ## Proposal
 
@@ -68,7 +69,36 @@ pub handler Tasks[E, R]: Tasks[E, R]
 - `TaskGroup` (the effect) and `Group` (the handler) are renamed `Tasks`. A program writes `import Std.Task.{Tasks}` and `with tasks = Tasks { ... }`.
 - `join` stays a function of `Std.Task`: `@intrinsic pub fn join[A](task: Task[A]) -> A`. It calls the operation `join` of the capability that the type of task records (`[effect.handler]`: the result of `start` records the capability it is called on), with task, and its R is that capability. `t.join()` is the method call of this function (`[type.rules]`), so `t.join()`, `Task.join(t)` and `import Std.Task.{join}` keep working. The function cannot be written in Emela, because a program cannot name the capability that a task records. The operation `join` is called only through this function: calling it through a capability (`tasks.join(t)`) is a compile error (E4409).
 - Tasks has a suspend operation, so it is not Immediate (`[type.effect-bound]`): code that joins a task is not Immediate while the capability is in its R, and a with that closes the Tasks removes the capability and the wait with it.
-- A task MAY join its siblings: its R MAY contain the capability of its own Tasks, as it MAY today to start them (`[task.group]`). The sentence of `[task.group]` that a task that captures a Task of its own group has the group in its R, "which the R of the group cannot contain", contradicts that exception and is removed: a task MAY capture the Tasks of its siblings.
+- A task cannot use its own group: the exception of `[task.group]` that lets the R of a task contain the capability of its own group is removed. A task that starts a sibling, or that captures and joins a Task of its own group, is E4405, by the rule that already exists (`[effect.escape]`). The same holds for the name Tasks that a group without a name provides, and for a background (`[task.background]`). The sentence that a task cannot capture a Task of its own group stays, and now holds. emela-lang/spec#57 has the same rule.
+- What a task did with its own group is written in one of these ways:
+  - The body joins a task, and starts the next one with its value.
+  - A task opens a group of its own, and joins the tasks that it started in it.
+  - A task asks the body for more tasks through a Queue. The body holds the group, starts a task for each request, and counts the tasks that have not ended:
+
+    ```emel
+    enum Job {
+      Found(Page)
+      Done
+    }
+
+    # visit offers Found(page) for each page that it finds, and Done at its end
+    with jobs = Queue(capacity: 100), tasks = Tasks {
+      tasks.start(|| visit(jobs, home))
+      loop serve(pending: 1) {
+        if pending > 0 {
+          jobs.take() match {
+            Found(page) -> {
+              tasks.start(|| visit(jobs, page))
+              serve(pending + 1)
+            }
+            Done -> serve(pending - 1)
+          }
+        }
+      }
+    }
+    ```
+
+- A task can use a group outside its own: the capability of an outer group is made outside the with of the inner one.
 - The other rules of `[task.group]` stay, with the new names: the type arguments MAY be omitted in an effect alias, `Tasks[E1, R1]` is satisfied by `Tasks[E2, R2]` with E1 ⊆ E2 and R1 ⊆ R2, a failure of a task closes its siblings, and a start after the group has closed is a defect (`tasks were used after they closed`).
 
 #### Queue
@@ -125,6 +155,7 @@ pub effect Queue[A] {
 ## Diagnostics
 
 - [ ] E4409: the operation `join` of Tasks called through a capability (``call it as `task.join()` ``).
+- [ ] E4405: also a task whose R contains the capability of its own group or background, or the name of the effect that it provides.
 - [ ] E2115: `Task.Group`, `TaskGroup` and `Group` (``renamed `Tasks` ``), `Deferred` (with the rewrite of the table above in the help), `poll` of Queue (``renamed `try_take` ``). The renames come with code actions.
 - [ ] The defect `task group was used after it closed` becomes `tasks were used after they closed`.
 
@@ -133,6 +164,7 @@ pub effect Queue[A] {
 - Renames: `Task.Group` and `TaskGroup` become `Tasks`, `poll` of Queue becomes `try_take`. Mechanical, with code actions.
 - Deferred is removed. The uses in the table have a rewrite; one value received by several tasks has none (std and the examples have no such use).
 - `take` fails with QueueClosed, and `await` of a Deferred did not fail. A program that waits on a queue it never closes (the first result of `race`, a signal that a task is ready) escapes QueueClosed where it takes, as `race` above does with `panic`.
+- A task that starts a sibling, or joins a Task of its own group or passes it on, is E4405. The replacements are above, and none is mechanical. std has no such task.
 - Async leaves the R of `join`, groups, backgrounds, Semaphore and the combinators. A uses clause that names Async only for them still compiles (a declared R MAY be larger), and the linter can say it is no longer needed. More programs compile: a closed group in an Immediate context, and the combinators given functions whose R is Immediate.
 - Async and `Io` leave the R of a with that opens TestClock, so it can be opened where Immediate is required. When nothing else is in its R, the with is Immediate, and tasks outside it no longer run while it sleeps. The code inside observes the same times, unless tasks outside use the same `State[Instant]`: two tasks that each open TestClock on one State and sleep 10 and 5 now end at 10 and 15, not at 10 and 5.
 - Background, Semaphore and the rest of Queue do not change for programs.
@@ -141,7 +173,7 @@ pub effect Queue[A] {
 ## Implementation
 
 - std: the new declarations of `Std.Task` and `Std.Queue`, `race` and `timeout` on Queue, the removal of `Std.Deferred`.
-- emela-types: Tasks with the suspend operation `join`, `t.join()` and E4409; Async removed from `[task]`; the errors and code actions of the renames.
+- emela-types: Tasks with the suspend operation `join`, `t.join()` and E4409; the removal of the exception for the capability of its own group; Async removed from `[task]`; the errors and code actions of the renames.
 - TestClock: the wait moves from an external function into the runtime.
 - Runtime: the intrinsics of Group become those of Tasks; `join` is an operation.
 
@@ -151,6 +183,7 @@ pub effect Queue[A] {
 - Specify Background by a definition on Tasks, and Semaphore by one on Queue. The definitions would come on top of the rules of `[task.background]` and `[task.semaphore]`, and a Semaphore made of a Queue of permits gives different values of `available` while a task waits for several permits.
 - `TaskScope`, `Nursery` or `Supervisor`. Scope is used for the range of withs and of names, Nursery says nothing to a reader who does not know it, and Supervisor suggests restarting failed tasks, which Tasks does not do.
 - Call `join` through the capability (`tasks.join(t)`) and require the task to record that capability. A function that receives a Tasks and a task has two independent sets, and no syntax says they are the same, so a helper that joins a task it is given could not be written. `t.join()` needs only the task.
+- Keep the exception, and let a task start and join its siblings. A task that starts more tasks reads well (a crawler), but the rule has to say which group the receiver of `start` is when a value may hold two, and a group whose task uses it cannot be passed to a function that writes its R. Two siblings that join each other would also wait until the group is exhausted.
 - Keep `join` as a function that requires Async. Async would again mean waiting for a task as well as for the host.
 - Keep Deferred beside Queue. Two tools would do the same thing with different conventions.
 - Let Background choose to close its tasks when the body ends (`on_exit`). Emela has no default arguments, and a group already does it.
