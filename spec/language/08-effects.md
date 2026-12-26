@@ -81,8 +81,7 @@ with PrimaryDb() {
 - Calling an operation adds the operation's `fails` to E.
 - The type of a capability of E is written `use E` (or `use E1 + ... + En`). E is an effect, with its type arguments, or a label. `use E` is a type, and can be written wherever a type can.
 - A capability value can be passed as an argument, put into a data structure, and returned from a function, as any other value. It cannot leave the with that made it (8.6).
-- Only the operations of E can be called on a value of type `use E`, or taken as function values. There is no operation that inspects a capability value: no trait other than Capability is satisfied by `use E`, and `==` is not defined for it.
-- `use E` satisfies the built-in trait Capability (10.6). A type parameter with `[C: Capability]` accepts a capability of any effect.
+- Only the operations of E can be called on a value of type `use E`, or taken as function values. There is no operation that inspects a capability value: no trait is satisfied by `use E`, and `==` is not defined for it.
 - The type of a capability of several effects is written `use E1 + ... + En`. A capability can be passed to a parameter of type `use F1 + ... + Fm` when every Fi is one of the Ej. Only the operations of the Fi can be called through the parameter. There is no way to recover the other effects from it. Passing a capability that does not have some Fi is a compile error (E4403).
 - A property that a type has to guarantee, such as contents that do not change or exclusive access, is expressed by a separate effect that no handler implements together with an effect that breaks the property.
 - On a capability c of an effect E that has handler members, `c.M(arguments)` opens the handler member M of the handler that provides c. It can be written only as an item of a with (`c.M(arguments)` or `x = c.M(arguments)`, 8.3), as an item of a layer (8.5), on the right of `by` (`L by c.M(arguments)`, 8.9) and inside an init (8.4).
