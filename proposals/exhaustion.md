@@ -3,7 +3,7 @@ title: Exhaustion and the order of tasks, without the event loop of the host
 authors: [Alliana]
 status: draft
 issue: emela-lang/spec#46
-touches: [glossary.context, glossary.terms, error.defect, task.basic, task.group, task.background, task.interrupt, task.semaphore, ext.call, ext.c-host, test.command, dyn.with, dyn.error, dyn.defect, dyn.suspend, lib.layers, lib.http-service, api.std.process, target.unspecified, target.js.host, target.js.module, target.js.outcome, target.js.start, target.js.abort, target.js.event-loop, target.native.run, target.native.event-loop, target.native.export, cmd.build, cmd.profile, cmd.test.outcome]
+touches: [glossary.context, glossary.terms, error.defect, task.basic, task.group, task.background, task.interrupt, task.semaphore, ext.call, ext.c-host, test.command, dyn.with, dyn.error, dyn.defect, dyn.suspend, lib.layers, lib.http-service, api.std.process, target.unspecified, target.js.host, target.js.module, target.js.outcome, target.js.start, target.js.abort, target.js.event-loop, target.native.run, target.native.event-loop, target.native.export, target.wasm.run, cmd.build, cmd.profile, cmd.test.outcome]
 requires: [generator, handler-field-capability]
 related: [host-side-effects]
 ---
@@ -19,7 +19,7 @@ How a program ends when nothing can run, and in which order tasks run, are defin
 
 ```emel
 fn main() -> () fails QueueClosed {
-  with a = Queue[Int](capacity: 1), b = Queue[Int](capacity: 1), group = Task.Group {
+  with a = Queue[Int](capacity: 1), b = Queue[Int](capacity: 1), group = Task.Group() {
     t = group.start(|| {
       x = a.take()
       b.offer(x)
@@ -57,16 +57,17 @@ Without `t.join()` the body ends at once, the group closes the two tasks, and th
 
 - Closing: what is no longer continued is closed (the loser of `Task.race`, the tasks of a group whose body ended or whose sibling failed, a generator left at the end of its with). It is interrupted at the point it stopped, and unwinds as interrupted (`[task.interrupt]`). Nothing changes here.
 - Exhaustion: nothing can run, and nothing can wake what is waiting. It is a defect (exit code 101 in main, a failure of a test), and `Exit.attempt` observes it as one.
-- Local exhaustion: the code inside a with is the inits and the releases of its items, its body, the tasks started inside it and the bodies of the generators made inside it. When all of it waits, and each waits for something that this with or a with inside it made, nothing can wake it: a capability cannot leave the with that made it (`[effect.escape]`, E4405), so code outside cannot reach what it waits for. The innermost with for which this holds closes the code inside it, so the releases inside run, and ends with the defect `deadlock`.
+- Local exhaustion: the code inside a with is the inits and the releases of its items, its body, the tasks of the groups and backgrounds that it or a with inside it made, and the bodies of the generators that they made. When all of it waits, and each waits for something that this with or a with inside it made, nothing can wake it: a capability cannot leave the with that made it (`[effect.escape]`, E4405), so code outside cannot reach what it waits for. The innermost with for which this holds closes the code inside it, so the releases inside run, and ends with the defect `deadlock`.
   - It is decided on the spot, whatever runs outside the with.
   - The releases that run when the with closes can wait as any other release. When all the code inside the with waits again for what this with or a with inside it made, the releases that wait are cut off there, and `Exit.attempt` does not observe it. The release of a group, a background or a generator is not cut off: it closes the code it waits for, and waits for it to unwind.
-  - The with is the unit, not its items: in `with d = Queue[Int](capacity: 1), tasks = Task.Group { ... }`, a task that waits for `d` waits for something the with made. The order of the items does not matter, and neither does whether the with has a group.
+  - The with is the unit, not its items: in `with d = Queue[Int](capacity: 1), tasks = Task.Group() { ... }`, a task that waits for `d` waits for something the with made. The order of the items does not matter, and neither does whether the with has a group.
   - The R of the with does not decide it. A with whose R has Http is exhausted when, at that moment, nothing in it waits for the host.
   - Code stopped at a `yield` waits for a `next` of the generator whose capability it used, which only the with that made that generator can bring. It can be a generator around the one that runs the code. While that generator is being closed, no `next` comes, so when a release reaches a `yield` through another effect (generator), that with is exhausted once nothing else inside it can run. It is listed in the notes as any other wait (``waits in `yield` ``).
   - A wait for the time of TestClock is not exhausted: TestClock advances its time when nothing else can run (`[effect.state]`).
 - A with whose R is Immediate (`[type.effect-bound]`) runs to its end before it returns: its tasks switch among themselves, and nothing outside runs in between. Everything in it waits for something made inside, so if it stops, it is local exhaustion. This replaces the rule of `[dyn.suspend]` that, in a non-suspending context, a suspending operation that is not resumed on the spot unwinds as interrupted.
 - Global exhaustion: the host reports that it will deliver no more completions (`[target.js.host]`: `beforeExit`; `[target.native.event-loop]`: the launch stalls), while calls of external functions still wait.
   - Each task that waits for an external function gets the defect `the host will not complete <function>`, with the name of the function it waits for, at the call of that function. From there it spreads by the rules that exist: a failed task closes its siblings, and the first failure is the result of the group, the others notes (`[task.group]`). `Exit.attempt` around the call observes it.
+  - A host that cannot report this, such as WASI 0.3, has no global exhaustion: the program keeps waiting. It does not arise on WASM until programs can write external functions for it (`[target.wasm.external]`).
   - A call in a release ends in the same way, so the release can go on after an `Exit.attempt`. The calls end in the order in which they started to wait. Nothing else is closed: code that waits for something else goes on waiting, and may then reach local exhaustion.
 - A host that drops its registration without delivering a completion makes global exhaustion. `[ext.call]` and `[ext.c-host]` say so.
 - A continuation that no one will resume no longer exists as a case: a program cannot hold a continuation (generator).
@@ -76,11 +77,11 @@ Without `t.join()` the body ends at once, the group closes the two tasks, and th
 - After its first line, the defect lists the waiting tasks, one note each, in the order in which they started to wait (the order of `[task.queue]` and `[task.semaphore]`):
   - `note: the body waits in <operation>` for the body of the with, and `note: a task waits in <operation>` for a task. The body is the code of the body of the with, whichever task runs it (a generator whose body opened the with can be continued by another task);
   - `<operation>` is the name of the operation, followed by `of <name>` with the name of the item of the with that made the capability (`take` of `a`), or the name of the effect when the item has no name (`take` of `Queue[Int]`);
-  - a task that waits for the host is `note: a task waits for <function>`, with the name of the external function.
+  - a task that waits for the host is `note: a task waits for <function>`, with the name of the external function, also when it is the body.
 - The first line names no with: the notes say what waits where. Local exhaustion is `deadlock`: the program stopped by itself. Global exhaustion is `the host will not complete <function>`, because the cause is outside the program.
 - A wait inside a function of std (a capability made inside it, such as the queue inside `Task.race`) is shown by the public function of std that the program called, not by the operation and the item inside it: ``note: the body waits in `Task.race` ``. The notes do not depend on how std is written.
 - At most 10 notes are listed. When more tasks wait, the rest are counted in one note, `note: and <n> more tasks wait`.
-- When a release fails while the with closes the code inside it, `deadlock` stays the result and the failure of the release is a note (`[dyn.defect]`).
+- When a release fails while the with closes the code inside it, `deadlock` stays the result and the failure of the release is a note (`[dyn.defect]`). When the body has already ended with a defect and a release is then exhausted, that defect stays the result, and the notes of the waits follow the note of the release.
 - No source position is shown, as for every other defect (`[error]`).
 
 #### Background
@@ -95,7 +96,7 @@ Without `t.join()` the body ends at once, the group closes the two tasks, and th
   - A started task becomes able to run when the task that started it next waits or ends; several, in the order in which they were started.
   - A waiting task becomes able to run when its wait is answered. Waits answered at once (`close` of a Queue, the end of a task that several tasks join) are answered in the order in which they started.
   - A waiting task that is interrupted becomes able to run at that point. The tasks of a group or a background are interrupted in the order in which they were started, and when a task of a group fails, the body after them. The order can be observed in the output of the releases, so it is specified too.
-- When it switches tasks, the runtime MAY take the completions that the host has delivered. How often it does is not specified, but a completion that the host has delivered is taken after a bounded number of switches, so tasks that keep waking each other cannot keep the host out.
+- When it switches tasks, the runtime MAY take the completions that the host has delivered. How often it does is not specified, but a completion that the host has delivered is taken after a bounded number of switches, so tasks that keep waking each other cannot keep the host out, except inside a with whose R is Immediate, which runs to its end first.
 - The runtime no longer yields for fairness after a number of calls (`[task.basic]`). A task that never waits (an endless loop, a loop that only polls with `try_take`) keeps its thread until it ends.
 - A program whose tasks do not wait for the host runs in the same order and gives the same results on every target. When tasks wait for the host, the results also depend on when the host delivers its completions, which is not specified.
 - `[target.unspecified]`: "The order of execution when several fibers can run" is removed.
@@ -107,7 +108,7 @@ Without `t.join()` the body ends at once, the group closes the two tasks, and th
 
 ## Diagnostics
 
-- [ ] None are added at compile time. The defects `deadlock` and `the host will not complete <function>`, and their notes, are added to `[dyn.defect]`.
+- None are added at compile time. The defects `deadlock` and `the host will not complete <function>`, and their notes, are added to `[dyn.defect]`.
 
 ## Compatibility
 
@@ -119,7 +120,7 @@ Without `t.join()` the body ends at once, the group closes the two tasks, and th
 ## Implementation
 
 - Runtime: record, for each waiting task, what it waits for and which with made it, to find the innermost with whose code all waits inside, and to print the notes. Remove the counter of calls for fairness. Take the completions of the host at switches, at a bounded interval.
-- JS: run a with whose R is Immediate with a synchronous loop, without Promises (`[target.js.start]` already compiles functions that may suspend to generators). Native: the same, without returning to the event loop.
+- JS: run a with whose R is Immediate with a synchronous loop, without Promises (`[target.js.start]` already compiles functions that may suspend to generators). Native: the same, without returning to the event loop. WASM: the same, without `waitable-set.wait`; the switches outside such a with take completions with `waitable-set.poll`.
 
 ## Alternatives
 

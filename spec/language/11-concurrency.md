@@ -12,8 +12,8 @@ The handlers `Group`, `Background`, `Deferred`, `Semaphore` and `Queue`, and `jo
   - A started task becomes able to run when the task that started it next waits or ends. Several tasks started before that do so in the order in which they were started.
   - A waiting task becomes able to run when its wait is answered. When several waits are answered at once (`close` of a Queue, the end of a task that several tasks join), they are answered in the order in which they started to wait.
   - A waiting task that is interrupted becomes able to run at that point. The tasks of a group or a background are interrupted in the order in which they were started. When a task of a group fails, the body is interrupted after them.
-- When it switches tasks, the runtime MAY take the completions that the host has delivered (`[ext.call]`). How often it does is unspecified, but a delivered completion is taken after a bounded number of switches, so tasks that keep waking each other cannot keep the host out.
-- A suspension point is a call to a suspend operation that requires Async. Interruptions take effect there (11.5).
+- When it switches tasks, the runtime MAY take the completions that the host has delivered (`[ext.call]`). How often it does is unspecified, but a delivered completion is taken after a bounded number of switches, so tasks that keep waking each other cannot keep the host out, except inside a with whose R is Immediate, which runs to its end first.
+- A suspension point is a call of a suspend operation, of an `@external suspend fn` (`[ext.call]`) or of `Task.join`, or the opening of a handler member declared `suspend handler`. Interruptions take effect there (11.5).
 - So programs are written on the assumption that a switch to another task can happen at any call that can suspend. A stretch with no call that can suspend runs atomically. `st.set(st.get() + 1)` is atomic, but in `x = st.get(); helper(); st.set(x + 1)` other tasks can run in between unless the R of `helper` is Immediate.
 - An Immediate function runs atomically as seen from other tasks. The tasks started inside it switch only among themselves.
 
