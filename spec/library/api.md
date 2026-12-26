@@ -1011,7 +1011,6 @@ The platform layer and the test layer (`[lib.layers]`). Runs another program and
 | Declaration | Contents | Description |
 |---|---|---|
 | `Request` | `opaque type Request` | The program to run and how. Its contents are the program, its arguments, the directory, the environment, the standard input and `max_output` |
-| `EnvChange` | `enum EnvChange { Set(name: String, value: String), Unset(name: String) }` | A change to the environment variables given to the program |
 | `ExitStatus` | `enum ExitStatus { Exited(code: Int), Signaled(signal: Int) }` | How the program ended. `signal` is the number of the signal on the system that ran the program, which differs between systems (SIGUSR1 is 10 on Linux and 30 on macOS) |
 | `Output` | `type Output(status: ExitStatus, stdout: Bytes, stderr: Bytes)` | How the program ended and what it wrote |
 | `ProgramNotFound` | `error ProgramNotFound(program: String)` | No program of that name |
@@ -1081,7 +1080,7 @@ pub fn run_success(request: Request) -> Output
 - `SystemCommand` has no state. Its init and release call no external function, so a `with` that names it, or `Process`, reaches no external function of it until `run` is called (`[ext.decl]`).
 - The `run` of `TestCommand` appends the request to the end of `received` and then calls `respond` with the request and the length of `received` before the append. It resumes at once: with `output` for `Ran`, and with ProgramNotFound, OutputTooLarge (with the `max_output` of the request as `limit`) or CommandFailure (with `message`) for `NotFound`, `TooLarge` and `CannotStart`. The `program` of each error is that of the request. When `respond` returns None, it is a defect (``TestCommand has no answer for `<command>` ``), where `<command>` is the program followed by the arguments, each word written as in the line ``running `<command>` `` of `[cmd.build]`. It behaves the same on every platform, Windows included.
 
-impl (`[trait.derive]`): `Request`, `EnvChange`, `ExitStatus`, `Output` and `Answer` have `derive Eq, Show`. Every error has `derive Show`. What Show writes for a `Request` is not specified, and MAY change when a field is added to it.
+impl (`[trait.derive]`): `Request`, `ExitStatus`, `Output` and `Answer` have `derive Eq, Show`. Every error has `derive Show`. What Show writes for a `Request` is not specified, and MAY change when a field is added to it.
 
 ### Std.FileSystem (`std/file_system.emel`, `std/file_system.mjs`, `std/file_system.c`) `[api.std.file-system]`
 
