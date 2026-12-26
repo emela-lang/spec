@@ -30,7 +30,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | start, cancel, done (an operation of the host) | 始める、取り消す、終わった | The exchanges of an external `suspend fn` ([ext.call]) |
 | type parameter | 型引数（宣言） | The `A` in `fn f[A]` |
 | type argument | 型引数（使う所） | The `Int` in `List[Int]` |
-| generator, step (a generator), close (a generator) | ジェネレータ、進める、閉じる | A computation that stops at `yield`, continuing it with `next`, and interrupting it where it stopped ([api.std.generator]) |
+| generator, step (a generator), close (a generator) | ジェネレータ、進める、閉じる | A computation that stops at a call of `yield`, continuing it with `next`, and interrupting it where it stopped ([api.std.generator]) |
 | line continuation | 行の継続 | [lex.continuation] |
 | requirement, requires(H) | 依存、依存(H) | Effects a handler needs |
 | captured capabilities, captures(H) | 取り込んだ capability、取り込み(H) | Capabilities that an item of a with gives a handler ([type.rules]) |

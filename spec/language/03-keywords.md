@@ -1,6 +1,6 @@
 # 3. Reserved words and attributes `[kw]`
 
-There are 30 reserved words, and none of them can be used as an identifier in any position. In addition, there are words that have meaning only in specific positions, and words reserved for the future.
+There are 29 reserved words, and none of them can be used as an identifier in any position. In addition, there are words that have meaning only in specific positions, and words reserved for the future.
 
 ## 3.1 Reserved words `[kw.reserved]`
 
@@ -8,7 +8,7 @@ There are 30 reserved words, and none of them can be used as an identifier in an
 |---|---|
 | Declarations | `fn` `type` `enum` `error` `const` `trait` `impl` `effect` `handler` `layer` `import` |
 | Modifiers | `pub` `opaque` `suspend` |
-| Expressions | `if` `else` `match` `where` `fail` `escape` `use` `with` `assert` `loop` `for` `break` `yield` |
+| Expressions | `if` `else` `match` `where` `fail` `escape` `use` `with` `assert` `loop` `for` `break` |
 | Special names | `self` `Self` |
 | Reserved, not used yet | `as` |
 
