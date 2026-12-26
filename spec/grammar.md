@@ -115,7 +115,8 @@ The following restrictions apply outside the grammar.
 - `opaque` can be applied only to type and enum.
 - Each parameter of init or of a layer is a lower_name with a type (8.4, 8.5).
 - The type_params of a handler_decl are not allowed on an inner handler (E1213).
-- The type arguments of a supply can be written only when it names a handler with type parameters.
+- The type arguments of a supply can be written only when it names a handler with type parameters, or an effect on the right of `by`.
+- Whether a supply has parentheses is decided by what it names (`[effect.with]`). A layer, a handler member, a built-in handler and a handler that has an init, fields or a release have them. Any other handler, a label, and an effect on the right of `by` do not (E4104). Until 0.30, required parentheses MAY be left out where no argument is needed (W4101); from 0.30 it is a compile error (E4108).
 - A type_decl without fields is allowed only when it has `@external` (or `@intrinsic` in the bundled sources, 3.5).
 - A handler_decl without a body, and an init without a block, are allowed only in a top-level handler_decl with `@intrinsic` in the bundled sources (a built-in handler, 3.5). Elsewhere the missing `{` is a syntax error (E1101).
 - An enum_decl has at least one variant. Never is the only type with no values.
@@ -150,15 +151,15 @@ effect_item = type_ref [ "[" type { "," type } "]" ] | upper_name   (* an effect
 
 ```ebnf
 block      = "{" { stmt NL } "}"
-stmt       = binding | effect_alias | local_fn | ensure_stmt | for_stmt | expr
+stmt       = binding | effect_alias | local_fn | ensure_stmt | expr
 binding    = pattern [ ":" type ] "=" expr
 effect_alias = lower_name "<-" type_ref [ "[" type { "," type } "]" ]
 local_fn   = "fn" lower_name "(" [ params ] ")" [ signature ] block
 ensure_stmt = "ensure" ( pattern "=" expr [ "where" expr ] | expr ) "instead" block   (* experimental ensure; [fn.ensure] *)
-for_stmt   = "for" pattern "<-" expr block
 
 expr       = "fail" expr
            | "assert" expr
+           | "for" pattern "<-" expr block
            | "break"
            | pipe_expr { ( "escape" | "match" ) "{" { arm NL } "}" }
 
@@ -206,14 +207,14 @@ lambda_param = pattern [ ":" type ]
 - Inside the parameter list of a lambda, a `|` at bracket depth zero closes the list, and the `error_set` of a function type there has one item. Two or more items are written inside parentheses (`"(" type ")"`).
 - `||` in operand position is a lambda without parameters; after an operand it is the operator of `or_expr`.
 
-- When the last statement of a block is an expression, its value is the value of the block. When the last statement is a binding or a for_stmt, the value of the block is `()`. The last statement cannot be a local_fn (E1214).
+- When the last statement of a block is an expression, its value is the value of the block. When the last statement is a binding, the value of the block is `()`. The last statement cannot be a local_fn (E1214).
 - Whether a statement is a binding or an expression is decided by whether a sequence that reads as a pattern is immediately followed by `=` or `:`.
 - Experimental (`ensure`). A statement that starts with `ensure` is an ensure_stmt (`ensure` and `instead` are reserved words, `[kw.reserved]`). It has the pattern form when a sequence that reads as a pattern follows `ensure` and is immediately followed by `=` or `:`, as a binding is told from an expression; otherwise it has the Bool form. A type annotation on its pattern cannot be written: a `:` there is a syntax error (E1101, expected `=`). A left side that does not read as a pattern (`ensure a + b = 1 instead { .. }`) is E1111, as for a binding. A line that starts with `where` does not continue the previous line (`[lex.continuation]`), so a long pattern form is split inside brackets.
 - An effect_alias is a statement (8.2). Whether a statement is an effect_alias is decided by whether a lower_name is immediately followed by `<-`.
 - To call an operation of `use X` in place, wrap it in parentheses: `(use X).op(...)`. Writing `.` or `(` directly after `use X` is a compile error (E1108).
 - In an argument list, a positional argument cannot follow a named argument.
 - Until 0.30, the guard of an arm MAY be written after `if` instead of `where`, with the same meaning (W1401). From 0.30 it is a compile error (E1406).
-- The type arguments on the right of `by` can be written when it names an effect (`Hits by State[Int]`) or a handler with type parameters (`Hits by Memory[Int](initial: 0)`). Arguments can be written only when it names a handler or opens a handler member (`Source by Files.Open(p)`, `[effect.label]`).
+- The type arguments on the right of `by` can be written when it names an effect (`Hits by State[Int]`) or a handler with type parameters (`Hits by Memory[Int](initial: 0)`). Parentheses can be written only when it names a handler or opens a handler member (`Source by Files.Open(p)`, `[effect.label]`).
 - `Self` as an expression is the value of a handler, and can be written only inside the init of a handler, called with its fields or alone (8.4).
 - A trailing `..expr` in an argument list is a record update of a constructor (5.3). Writing it in a function call is a compile error (E2111). Writing an argument after `..` is a compile error (E1104).
 - A `..expr` in a list literal can appear only once, at the end. `[x, y, ..rest]` is the list `rest` with `x` and `y` added in front. What follows `..` is not limited to a name and can be any expression (`[x, ..List.tail(xs)]`). `[..rest]` with no elements, and `..` in the middle or more than once (`[..a, ..b]`), cannot be written.

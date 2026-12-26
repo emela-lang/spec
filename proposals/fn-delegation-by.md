@@ -168,13 +168,13 @@ impl User: Show {
 
 ## Diagnostics
 
-- [ ] No diagnostic code is added. The existing diagnostics are used as follows.
+- No diagnostic code is added. The existing diagnostics are used as follows.
   - A type mismatch is E3001. A wrong number of arguments of a method reference or an operation is E3101, and more than one candidate for a method reference is E3110.
   - Errors and effects beyond the range are the existing diagnostics (`[trait.effects]`, `[effect.handler]`, E4303).
   - A method or an operation that does not exist is E2102. A missing required method or operation, and a duplicate, are E3301, E2103, E4001 and E4002.
-- [ ] E2108: `self` written on the right of `by` in an `impl`, where it cannot be used, has the message `` `self` cannot be used on the right of `by` here `` instead of `` `self` is only available in handlers, traits, and impls ``, and the help ``= help: write the parameters: `fn compare(self, other) { ... }` `` (with the name and the parameters of the function as the trait declares them).
-- [ ] E4004: the help for a `by` form that lacks `suspend` is ``= help: write `suspend fn sleep by ...` `` (when it is extra, the help stays ``= help: remove `suspend` ``).
-- [ ] E3106: its row says that a method reference on the right of `by` is not E3106.
+- E2108: `self` written on the right of `by` in an `impl`, where it cannot be used, has the message `` `self` cannot be used on the right of `by` here `` instead of `` `self` is only available in handlers, traits, and impls ``, and the help ``= help: write the parameters: `fn compare(self, other) { ... }` `` (with the name and the parameters of the function as the trait declares them).
+- E4004: the help for a `by` form that lacks `suspend` is ``= help: write `suspend fn sleep by ...` `` (when it is extra, the help stays ``= help: remove `suspend` ``).
+- E3106: its row says that a method reference on the right of `by` is not E3106.
 
 ## Compatibility
 

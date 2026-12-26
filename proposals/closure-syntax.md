@@ -261,10 +261,10 @@ Every example in `spec/` that writes an anonymous function is rewritten with `em
 
 ## Diagnostics
 
-- [x] E0148: `fn(...)` written as an expression, with a help and a quick fix
-- [x] Syntax error for a newline right after the parameter list outside brackets (the existing message for an expression that is missing, E0118)
-- [x] E0149: an anonymous function as a statement that is not the last of its block, with the help for a line that starts with `||`
-- [x] The same help on E0301 when the last statement of a block is an anonymous function that starts a line with `||`
+- E0148: `fn(...)` written as an expression, with a help and a quick fix
+- Syntax error for a newline right after the parameter list outside brackets (the existing message for an expression that is missing, E0118)
+- E0149: an anonymous function as a statement that is not the last of its block, with the help for a line that starts with `||`
+- The same help on E0301 when the last statement of a block is an anonymous function that starts a line with `||`
 
 ## Compatibility
 

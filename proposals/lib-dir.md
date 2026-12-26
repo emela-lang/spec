@@ -46,7 +46,7 @@ New section `[cmd.lib-dir]` in Appendix B, and a sentence in `[lib.layers]` that
 
 ## Diagnostics
 
-- [ ] No new code: E9001 and E9002 cover a missing or unreadable file in the directory
+- No new code: E9001 and E9002 cover a missing or unreadable file in the directory
 
 ## Compatibility
 

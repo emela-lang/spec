@@ -252,7 +252,7 @@ fn first_long(out: use Yield[String, ()], lines: List[String]) -> () {
 }
 ```
 
-- In the statement `for x <- e { body }`, e is a function that takes a capability of `Yield[Y, ()]` and yields through it: `fn(use Yield[Y, ()]) -> A`. Its result is discarded, and its E and R are in those of the statement, as those of body are. The statement means the following, with `break` leaving the loop. e is therefore evaluated once, inside the generator, when the loop starts.
+- `for x <- e { body }` is an expression of type `()`. e is a function that takes a capability of `Yield[Y, ()]` and yields through it: `fn(use Yield[Y, ()]) -> A`. Its result is discarded, and its E and R are in those of the `for`, as those of body are. The `for` means the following, with `break` leaving the loop. e is therefore evaluated once, inside the generator, when the loop starts.
 
   ```emel
   with g = Generator(|out, _| e(out)) {
@@ -272,7 +272,8 @@ fn first_long(out: use Yield[String, ()], lines: List[String]) -> () {
 - The names `out` and `g` above stand for names that neither e nor body can refer to.
 - A function that takes only the capability is written by its name (`for x <- ticks { ... }`). One that takes more is called in an anonymous function (`for line <- |out| first_long(out, lines) { ... }`), and code written in place is the body of one (`for x <- |out| { ... } { ... }`).
 - The capability is made anew for each `for`. A local fn, and an anonymous function bound to a variable, are not generalized over the capability that they take (6.3), so passing one that was defined outside the `for` as e makes the capability leave the `for` (E4405). A top-level fn, or an anonymous function written as e, takes it.
-- `break` is an expression of type Never. It ends the innermost `for` that lexically encloses it, and takes no value. Outside a `for`, and inside an anonymous function or a local fn in the body of a `for`, it is a compile error (E3113).
+- `break` is an expression of type Never. It ends the innermost `for` that lexically encloses it, and takes no value. It is not an error, so no `escape` catches it. Outside a `for`, and inside an anonymous function, a local fn or the right side of another `for` in the body of a `for`, it is a compile error (E3113).
+- In the implementation of an fn operation whose R is not Immediate, a `for` is E4303 also when it only walks a List, because `next` is a suspend fn (`[effect.decl]`). Written in a function of its own, whose R is Immediate, it is allowed.
 
 ## 6.9 Local functions `[fn.local]`
 

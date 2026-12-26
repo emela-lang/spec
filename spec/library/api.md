@@ -643,7 +643,7 @@ The platform layer and the test layer (`[lib.layers]`). What the process has exa
 | `exit_code_to_int` | `exit_code_to_int(code: ExitCode) -> Int` | The number of the exit code. Implemented in Emela |
 | `EXIT_SUCCESS` | `const EXIT_SUCCESS: ExitCode` | `exit_code(0)` |
 | `EXIT_FAILURE` | `const EXIT_FAILURE: ExitCode` | `exit_code(1)` |
-| `Process` | `layer Process { Platform, SystemArgs, SystemStdin, SystemStdout, SystemStderr, SystemEnv, SystemFileSystem, SystemTcp }` | Platform and the System handlers that need a process. Requires the host effects Async and `Io` and the host kind ProcessHost (`[effect.host]`) |
+| `Process` | `layer Process { Platform(), SystemArgs, SystemStdin, SystemStdout, SystemStderr, SystemEnv, SystemFileSystem, SystemTcp() }` | Platform and the System handlers that need a process. Requires the host effects Async and `Io` and the host kind ProcessHost (`[effect.host]`) |
 
 - The System handlers of this section require the host kind `ProcessHost` (`[effect.host-kind]`).
 
@@ -711,7 +711,7 @@ fn quote(prefix: String) -> () fails InvalidInput | StdinFailure uses { Console,
 import Std.Process.{Process, Stdout}
 
 fn main() {
-  with Process {
+  with Process() {
     stdout <- Stdout
     stdout.print("Hello, ")
     stdout.print_line("alice!")
@@ -831,7 +831,7 @@ A generator is a computation that produces values one at a time: it stops where 
 
 | Declaration | Signature | Implementation | Description |
 |---|---|---|---|
-| `Step` | `enum Step[Y, A] { Yielded(Y), Done(A) }` | Emela | What `next` returns: a value yielded, or the value of the body |
+| `Step` | `enum Step[Y, A] { Yielded(Y), Done(A) } derive Eq, Show` | Emela | What `next` returns: a value yielded, or the value of the body |
 | `Yield` | `@intrinsic effect Yield[Y, I] { suspend fn yield(value: Y) -> I }` | built-in | Stops with a Y and is given an I |
 | `Generator` (effect) | `@intrinsic effect Generator[Y, I, A, E] { suspend fn next(input: I) -> Step[Y, A] fails E }` | built-in | A generator. E is an error set |
 | `Generator` (handler) | `@intrinsic handler Generator[Y, I, A, E, R](body: fn(use Yield[Y, I], I) -> A fails E uses { R }): Generator[Y, I, A, E]` | intrinsic | Makes a generator from `body`. Its release closes it |
@@ -858,8 +858,8 @@ fn main() {
 - A call of `next` that is interrupted before it returns leaves the line. The code it continued keeps running, and what it yields or returns goes to the next call. The input of that call has no `yield` to go to and is discarded, as is the input when the code that gave the last value has ended.
 - Only Yield stops `next`. The other effects of the body (R) are requirements of the handler.
 - A failure of a task inside the body while the generator is stopped reaches the body when the next `next` continues it (`[task.group]`).
-- After the body has ended, `next` returns the same `Done(a)`, or fails with the same error, each time.
-- Closing a stopped generator interrupts it at the `yield` where it stopped (`[task.interrupt]`).
+- After the body has ended, `next` returns the same `Done(a)`, or ends with the same error or defect, each time.
+- Closing a generator interrupts the body and the tasks inside it (`[task.interrupt]`), and waits until they have unwound: a stopped one at its `yield`, and one that still runs after an interrupted `next` where it waits. A body that no `next` started never runs. A failure of a task that has not reached the body follows the rules of a group interrupted from outside (`[task.group]`).
 - A release cannot use a capability of Yield (E4016, `[effect.handler]`). A release can still reach a `yield` through an operation of another effect whose handler has the capability. While the body runs to its end, that `yield` gives its value to `next` as any other. While the generator is being closed, no `next` comes, and the `yield` waits as code that nothing continues.
 
 ### Std.Seq (`std/seq.emel`) `[api.std.seq]`
@@ -871,7 +871,7 @@ Functions on sequences. A sequence is a function that takes a capability of Yiel
 | `from_list` | `from_list[A](xs: List[A]) -> Seq[A, {}, {}]` | Emela | Yields the elements of `xs` in order |
 | `map` | `map[A, B, E, R](seq: Seq[A, E, R], f: fn(A) -> B fails {} uses {}) -> Seq[B, E, R]` | Emela | Yields `f(x)` for each element |
 | `filter` | `filter[A, E, R](seq: Seq[A, E, R], keep: fn(A) -> Bool fails {} uses {}) -> Seq[A, E, R]` | Emela | Yields the elements for which `keep` is True |
-| `take` | `take[A, E, R](seq: Seq[A, E, R], n: Int) -> Seq[A, E, R]` | Emela | Yields the first `n` elements, and then closes `seq` |
+| `take` | `take[A, E, R](seq: Seq[A, E, R], n: Int) -> Seq[A, E, R]` | Emela | Yields the first `n` elements, and then closes `seq`. When `n` is 0 or less, yields nothing and does not start `seq` |
 | `scan` | `scan[A, S, E, R](seq: Seq[A, E, R], init: S, f: fn(S, A) -> S fails {} uses {}) -> Seq[(S, A), E, R]` | Emela | Yields the accumulated value after each element, with the element (`(f(acc, x), x)`) |
 | `to_list` | `to_list[A, E, R](seq: Seq[A, E, R]) -> List[A] fails E uses { R }` | Emela | The elements in order |
 | `find` | `find[A, E, R](seq: Seq[A, E, R], matches: fn(A) -> Bool) -> Option[A] fails E uses { R }` | Emela | The first element for which `matches` is True. Closes `seq` there |
@@ -1063,16 +1063,16 @@ The value layer (`[lib.layers]`). Pure functions that build path strings. Only `
 
 | Declaration | Contents | Description |
 |---|---|---|
-| `Platform` | `layer Platform { SystemConsole, SystemClock, SystemRandom, SystemHttp }` | The System handlers that every host has. Requires no host kind. To replace some of them, list the replacements after it, as in `with Platform, TestClock { ... }` |
+| `Platform` | `layer Platform { SystemConsole, SystemClock, SystemRandom, SystemHttp }` | The System handlers that every host has. Requires no host kind. To replace some of them, list the replacements after it, as in `with Platform(), TestClock { ... }` |
 
-- The order of the list has no meaning (`[effect.layer]`). SystemClock and SystemHttp require Async, so Async remains in the R of `with Platform { ... }`. Every handler of the layer requires `Io` (`[effect.host-access]`), so `Io` remains too. In main and test functions, the runtime provides both.
+- The order of the list has no meaning (`[effect.layer]`). SystemClock and SystemHttp require Async, so Async remains in the R of `with Platform() { ... }`. Every handler of the layer requires `Io` (`[effect.host-access]`), so `Io` remains too. In main and test functions, the runtime provides both.
 
 ```emel
 import Std.Platform.{Platform}
 import Std.Console.{Console}
 
 fn main() {
-  with Platform {
+  with Platform() {
     console <- Console
     console.print_line("hi")
   }

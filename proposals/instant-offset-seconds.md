@@ -100,7 +100,7 @@ No new typing rules.
 
 ## Diagnostics
 
-- [x] None.
+- None.
 
 ## Compatibility
 
