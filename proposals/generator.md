@@ -142,7 +142,7 @@ handler SystemClock: Clock {
 
 #### for and break
 
-- `for x <- e { body }` runs `body` for each value that e yields, with x bound to it. e is a function `fn(use Yield[Y, ()]) -> A`, whose result is discarded. Its E and R are in those of the `for`. An expression that is not such a function, such as a List, is a type error (E3001), whose help names `Seq.from_list` for a List, and an anonymous function `|out| ...` otherwise.
+- `for x <- e { body }` runs `body` for each value that e yields, with x bound to it. e is a function `fn(use Yield[Y, ()]) -> A`, whose result is discarded, so an A that is not determined, as when e ends with `fail` or `panic`, is not an error; in `with g = Generator(...)` it is E4107. Its E and R are in those of the `for`. An expression that is not such a function, such as a List, is a type error (E3001), whose help names `Seq.from_list` for a List, and an anonymous function `|out| ...` otherwise.
 - A function that takes only the capability is written by its name (`for x <- ticks { ... }`). One that takes more is called in an anonymous function (`for item <- |out| items(out, url) { ... }`), and code written in place is the body of one (`for x <- |out| { ... } { ... }`).
 - `for` is an expression of type `()`. It can be the body of an anonymous function or of an arm. When e ends, the `for` ends; when e fails, the `for` fails with it.
 - `break` is an expression of type Never. It ends the innermost `for` that lexically encloses it. It takes no value. It is a compile error outside a `for`, and inside an anonymous function, a local fn or the right side of another `for` in the body of a `for` (E3113). It is not an error, so no `escape` catches it. Leaving a `for` by `break`, by a failure of `body` or by an interruption closes the generator.
@@ -236,7 +236,24 @@ In `[grammar.decl]`, the implementations of operations in a handler lose `[ "sus
 ## Implementation
 
 - emela-syntax: `for` and `break`; `yield` is no longer a reserved word.
-- emela-types: `Generator` and `Yield` as built-in effects and handlers with set parameters (as TaskGroup), the typing of `for` by its expansion, the new form of suspend fn implementations and the errors for the old forms, and the removal of the rules for `resume`.
+- emela-types: `Generator` and `Yield` as built-in effects and handlers with set parameters (as TaskGroup), the typing of `for` by its expansion, without E4107 for an undetermined A, the new form of suspend fn implementations and the errors for the old forms, and the removal of the rules for `resume`.
+  - Tests of a `for` whose A is not determined, one that ends with `fail` and one that ends with `panic`:
+
+    ```emel
+    for x <- |out| {
+      out.yield(1)
+      fail Boom
+    } {
+      dbg(x)
+    }
+
+    for x <- |out| {
+      out.yield(1)
+      panic("boom")
+    } {
+      dbg(x)
+    }
+    ```
 - The backends already compile functions that may suspend to resumable code (`[target.js.start]`). A generator is the same resumable code, stepped by `next`. A `for` over a generator whose R is Immediate is compiled to a plain loop when the generator does not stop for anything but `yield`.
 - std: rewrite the 30 implementations of suspend fns, add `Std.Seq` with `Seq.from_list`.
 
