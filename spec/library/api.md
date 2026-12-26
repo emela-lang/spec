@@ -791,6 +791,14 @@ How a computation ended, and `attempt`, which turns errors and defects into that
 
 impl (`[trait.derive]`): CauseKind has `derive Eq, Show`. Cause holds functions, so it does not satisfy Eq, Ord, or Show (display it with `to_string` or dbg). For the same reason, Exit of Std.Exit does not satisfy them either.
 
+### Std.Scope (`std/scope.emel`) `[api.std.scope]`
+
+Experimental (`scoped-fn`). How the body of a with ended, as a `finally` block receives it (`[effect.provide]`).
+
+| Declaration | Signature | Implementation | Description |
+|---|---|---|---|
+| `Outcome` | `enum Outcome { Done, Failed(CauseKind), Interrupted }` | Emela | The body ended with a value, with an error or a defect (`CauseKind` of `Std.Cause`), or by an interruption |
+
 ### Std.Deferred (`std/deferred.emel`) `[api.std.deferred]`
 
 Used with `import Std.Deferred.{Deferred}` (`[task.deferred]`).

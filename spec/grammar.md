@@ -157,6 +157,7 @@ local_fn   = "fn" lower_name "(" [ params ] ")" [ signature ] block
 ensure_stmt = "ensure" ( pattern "=" expr [ "where" expr ] | expr ) "instead" block   (* experimental ensure; [fn.ensure] *)
 
 expr       = "fail" expr
+           | "provide" expr [ "finally" [ "(" lower_name ")" ] block ]   (* experimental scoped-fn; [effect.provide] *)
            | "assert" expr
            | pipe_expr { ( "escape" | "match" ) "{" { arm NL } "}" }
 

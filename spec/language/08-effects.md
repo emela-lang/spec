@@ -216,6 +216,7 @@ handler SystemClock: Clock {
 - The set of a field of a capability type or a capability-bound type (9.4) is decided when an item of a with runs the init.
 - A parameter of type `use E` of an operation is decided at each call and is an unknown set in the implementation; it cannot be stored in a field or in State.
 - In an init, the fields given to `Self(...)` MUST NOT record a capability made by a with inside the init, or the name of an effect that a with inside the init provides by name (E4405). The capabilities received as arguments of init, and the handlers opened by the init outside such a with, can be stored.
+- Experimental (`scoped-fn`). An init can end with `provide`, which runs the body of the with inside the init (`[effect.provide]`).
 - The result type of an operation MUST NOT contain a capability type, or a capability-bound type of another effect (E4406). The result type of an operation of E can contain a capability-bound type of E itself (`start` of TaskGroup returns `Task[A]`); the value records the capability the operation is called on, or the name E when it is called through the name of E (9.4).
 - `self` in an operation body and in release is the capability of the handler, with the added power of reading the fields. It can be passed to a parameter of type `use E`. A closure that captures `self` has the capability in its R.
 - A handler of an effect with handler members implements each of them with an inner handler of the same name (`handler Open(handle: Handle, path: String): ReadFile { ... }`). The parentheses after the name declare its fields, and its init MUST take the parameters of the handler member, with the same names and types. A missing handler member is E4001, as for an operation. If the handler member is not a `suspend handler`, the init and the release of the inner handler are checked as the body of an fn operation (E4303, 8.1).
@@ -453,8 +454,74 @@ pub handler FileLog: Log {
 - Every module has one effect `External`, which stands for the host side effects of external functions. Written in a module, `External` names the External of that module; the Externals of two modules are different effects. In another module, the External of M is written `M.External`. It can be written wherever an effect can, except in the declaration of an external function.
 - The name `External` is treated as a name of the Prelude (`[module.resolution]`). A definition or an import named `External` in a module shadows it (W2102). In that module, `External` names the definition or the import, and the built-in External of that module has no name: it is not written, and is only inferred. In another module, `M.External` names that definition of M, and the built-in External of M has no name there either.
 - Every external function, except one declared with `uses {}` that is not a `suspend fn`, has in its type the External of the module that declares it (`[ext.call]`). External is not written in the declaration. A call, or a reference as a value, adds that External, in the module that declares the function and in any other module that refers to it (an `@external` fn MAY be pub, `[ext.decl]`). A function value that refers to such an external function, or calls one, has that External in the uses of its type. The functions that such an external function returns have that External, and the host kinds in its uses clause, in their uses: the return type when it is a function type, and the return types of those function types in turn. The parameters of those function types are callbacks, and follow `[ext.boundary]`.
-- The External of a module M is removed from the R of the init, the release and the operation bodies of the handlers declared in M, inner handlers included (`[effect.handler]`). It is not removed from the types of the anonymous functions and local fns written inside those bodies. No other place removes it: a with does not, and an entry does not.
+- The External of a module M is removed from the R of the init, including its `finally` blocks (`[effect.provide]`), the release and the operation bodies of the handlers declared in M, inner handlers included (`[effect.handler]`). It is not removed from the types of the anonymous functions and local fns written inside those bodies. No other place removes it: a with does not, and an entry does not.
 - As a result, a value that calls an external function can be carried wherever its type allows, other modules included, and Emela code calls it only inside the handlers of its module. Outside them, only the host calls it, as a callback passed to one of the external functions of the module: by a handler of the module or, for one declared with `uses {}` that is not a `suspend fn`, wherever that function is called (`[ext.call]`). Which handler of the module, and which instance, calls it is not restricted; the state of an instance is reached through `self` (`[effect.handler]`).
 - A handler for External is a compile error (E4003), `use External` is a compile error (E4402), and External cannot be listed in a with or a layer.
 - External has no operations, and is Immediate (`[type.effect-bound]`).
 - A function value MAY be passed to an external function as a callback with the External of the module of the external function in its R. The host may call it after the operation that passed it has ended (`[ext.boundary]`). The External of another module in its R is a compile error (E5003).
+
+## 8.12 provide `[effect.provide]`
+
+Every rule of this section is experimental (`scoped-fn`, `[intro.experimental]`).
+
+An init can end with `provide v` instead of returning the value of the handler. The body of the with runs at the `provide`, and the rest of the init runs after it.
+
+```emel
+handler Pg(conn: Connection): Users {
+  init(url: String) {
+    conn = pg_connect(url)
+    provide Self(conn:) finally { pg_close(conn) }
+  }
+
+  fn find(id) { ... self.conn ... }
+}
+
+handler PgTx(conn: Connection): Tx {
+  init(conn: Connection) {
+    pg_begin(conn)
+    provide Self(conn:) finally(outcome) {
+      outcome match {
+        Outcome.Done -> pg_commit(conn)
+        _            -> pg_rollback(conn)
+      }
+    }
+  }
+
+  ...
+}
+```
+
+- `provide v` can be written only in a provide position of the init of a handler (E4016). The provide positions are:
+  - the last expression of the body of the init;
+  - the last expression of each branch of an if or a match in a provide position;
+  - the last expression of the body of a with in a provide position;
+  - the last expression of the rest and of the instead block of an ensure statement (`[fn.ensure]`) whose block is in a provide position;
+  - the last expression of a block expression in a provide position.
+- The target and the arms of an `escape`, the right-hand side of `&&` and `||`, and the bodies of anonymous functions, local fns and loop expressions are not provide positions. The tail positions of `[fn.loop]` are a different notion.
+- In an init that contains a `provide`, every provide position MUST be a `provide` or an expression of type Never (E4017). So on every path through the init that ends normally, exactly one `provide` runs. On a path that ends with an error, a defect or an interruption before it reaches a `provide`, no `provide` and no `finally` block runs.
+- The value v MUST be a value of the handler, made with `Self(...)` (`[effect.handler]`).
+- An init without `provide` returns the value of the handler and keeps its meaning (`[effect.handler]`). A handler whose init contains a `provide` cannot have a `release` (E4018).
+- `finally { ... }` after v gives a block that runs after the body of the with. `finally(o) { ... }` also binds o, a lower_name, to the outcome of the body, an `Outcome` (`[api.std.scope]`): `Done` when it ended with a value, `Failed(Fail)` with an error, `Failed(Die)` with a defect, and `Interrupted` when it unwound as interrupted. The outcome carries neither the value nor the cause.
+- A `finally` block MAY suspend. It is not interrupted (`[task.interrupt]`), and it runs in the cases in which a release runs (`[dyn.with]`). Its value is discarded. It MAY fail; the order in which it runs and the effect of its failure are in `[dyn.with]` and `[dyn.defect]`.
+- The effects that the operations of the handler and the `finally` block use by name are resolved at the `provide`: by the withs of the init that enclose the `provide`, and, outside them, where the item is written. An effect that those withs provide by name is not a requirement of the handler for the operations and the `finally` block (`[type.rules]`).
+- The fields given to `Self(...)` MAY record a capability made by a with of the init that encloses the `provide`, because that with ends after the body of the with that opened the handler. E4405 of `[effect.handler]` still applies to the other withs of the init.
+- The init of an inner handler follows the same rules. The `fails` of the declaration of its handler member covers its `finally` blocks. When the handler member is not a `suspend handler`, its `finally` blocks are checked as its init is (E4303, `[effect.decl]`).
+- When the `provide` is in the body of a with of `Task.Group`, the body of the group includes the body of the with that opened the handler. A failure of a task of the group interrupts it (`[task.group]`), the `finally` block receives `Interrupted`, and the with that opened the handler ends with that failure.
+- In an init that contains a `provide`, a handler member cannot be opened as an expression (E4019). It is opened as an item of a with that encloses the `provide`.
+
+```emel
+handler Pg(conn: Connection): Users {
+  init(url: String) {
+    with Retry3 { # RetryPolicy, for the operations only
+      conn = pg_connect(url)
+      provide Self(conn:) finally { pg_close(conn) }
+    }
+  }
+
+  fn find(id) {
+    retry <- RetryPolicy # Retry3
+    log <- Logger # from where Pg is opened
+    ...
+  }
+}
+```

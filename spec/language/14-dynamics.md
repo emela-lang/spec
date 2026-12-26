@@ -24,6 +24,7 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
   - When the program cannot obtain the memory it needs, whether the releases run is implementation-defined (`[dyn.memory]`). Running a release can itself need memory, and the targets behave differently when memory runs out.
   - When the event loop becomes empty, releases that are running are cut off, except the release of a group or a background, which waits for its tasks to unwind (`[dyn.suspend]`). Nothing is left that could resume a suspended release, and a release is not interrupted (`[task.interrupt]`), so it cannot be unwound as a body is. The tasks of a group or a background are interrupted when the event loop becomes empty, so the wait for them ends.
   - When the process ends before the program leaves the with, no more releases run, because no code of the program runs after the process ends. This happens when an external function ends the process (for example, a C function calls `abort` or is stopped by a signal, `[ext.exception]`), when an exported fn is called while a launch is running on the same thread (`[target.native.export]`), and when the process is ended from outside the program (by a signal, such as the one Ctrl-C sends, or when the host stops). An exported fn called during a launch ends the process because the runtime may be in the middle of an allocation or a switch between tasks, where no code of the program can run safely.
+- Experimental (`scoped-fn`). The init of an item that contains a `provide` (`[effect.provide]`) runs in step 1 until it reaches the `provide`. The withs of the init that enclose the `provide` stay entered. In step 3, the `finally` block of that `provide` runs first, with the outcome of the result so far, and then those withs are left, from the inside out. For an item, the body is the rest of the with: the items initialized after it, and the body. The `finally` blocks and the releases that remain run in every case.
 - If evaluating an argument fails, no init has run yet, so nothing is released, and the with ends with that error.
 - If an init fails, only the handlers already initialized are released, in reverse order, and the body is not evaluated. The release of the handler that failed is not run (because its init returned no value). The with ends with the error of that init.
 - The effects used in the operation bodies of a handler are provided by handlers outside the with, or by the handlers of items without a name initialized earlier in the same with.
@@ -47,6 +48,14 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
   - In both cases, the releases of all the remaining handlers run.
   - The notes have the form `note: the release of handler <name> also failed: <message>`, in the order they happened.
   - When a release becomes a defect while unwinding as interrupted, the result is that defect, not `interrupted`. When a suspending operation inside a release is discarded without being resumed, the result is the body's defect if the body ended with a defect, and `interrupted` otherwise.
+- Experimental (`scoped-fn`). A `finally` block (`[effect.provide]`) can also end with an error. Its error or defect is merged with the result so far, which is the result of the body after the `finally` blocks and the releases that ran before it. The notes have the form `note: the finally of handler <name> also failed: <message>`.
+
+| Result so far | The `finally` block ends with an error | The `finally` block ends with a defect |
+|---|---|---|
+| A value | The error is the result | The defect is the result |
+| An error | The result stays, and the error is added as a note | The defect is the result |
+| A defect | The result stays, and the error is added as a note | The result stays, and the defect is added as a note |
+| An interruption | The result stays, and the error is added as a note | The defect is the result |
 
 ## 14.5 Suspension and resumption `[dyn.suspend]`
 
