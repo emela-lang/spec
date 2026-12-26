@@ -55,6 +55,8 @@ The declarations and the rules are in `[api.std.command]`. This section gives th
 - `program` is looked up in the PATH that the program is given, not in the one of this process, so that `with_env("PATH", ...)` chooses the program as well as what the program finds. Every target looks it up by the same rules.
 - What no host can start (an empty program, U+0000 in a string, `=` in the name of a variable) is CommandFailure with the same message on every target, given in `[api.std.command]`. Otherwise the message is the text of the host, which differs between hosts.
 - In PATH, a directory or a file that may not be executed is passed over, and the search goes on. A directory named `git` in an early entry of PATH does not hide the `git` of a later one.
+- Without a PATH (after `clear_env`, or `without_env("PATH")`), a program without `/` is ProgramNotFound. Some hosts search default directories then, which differ between systems, so an implementation does not leave the search to the host. A program that clears the environment sets PATH or gives a path with `/`.
+- An empty entry of PATH is passed over and does not mean the current directory, so that a file that happens to be there is not run.
 
 #### Windows
 
