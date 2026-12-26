@@ -3,7 +3,7 @@ title: The capabilities given to a handler are in the R of the with that opens i
 authors: [Alliana]
 status: draft
 issue:
-touches: [glossary.context, effect.use, effect.with, effect.handler, effect.layer, type.rules, target, target.native.cc, lsp.hover]
+touches: [glossary.context, effect.use, effect.with, effect.handler, effect.layer, type.rules, lsp.hover]
 requires: []
 related: [handler-member-gaps, handler-member-gaps-2, capability-identity]
 ---
