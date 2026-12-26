@@ -311,7 +311,7 @@ with jobs = Queue(capacity: 100), tasks = Tasks() {
 - `q.offer(value)` adds value at the end of q. While q holds c values, it waits. `q.take()` removes the value at the front of q and returns it. While q is empty, it waits.
 - Tasks that wait to offer and tasks that wait to take are each served in the order they started to wait. A value offered while tasks wait to take goes to the first of them. When a value is taken while tasks wait to offer, the value of the first of them is added at the end and that task resumes. The values therefore come out in the order their offers started.
 - A task interrupted while it waits leaves the line. An interrupted offer adds nothing. The interruption takes effect there (11.5).
-- `q.try_offer(value)` adds value and returns True if q is neither full nor closed. Otherwise it returns False and adds nothing. A value it adds while tasks wait to take goes to the first of them. `q.try_take()` removes the value at the front and returns it as `Some`, or returns `None` if q is empty. Neither is a suspension point.
+- `q.try_offer(value)` adds value and returns True if q is neither full nor closed. Otherwise it returns False and adds nothing. A value it adds while tasks wait to take goes to the first of them. `q.try_take()` removes the value at the front and returns it as `Some`, or returns `None` if q is empty. As for take, the first task that waits to offer then adds its value and resumes. Neither is a suspension point.
 - `q.size()` is the number of values in q. `q.is_closed()` is whether q has been closed.
 - `q.close()` closes q. Closing a closed queue does nothing. After q is closed:
   - the values already in q stay, and `take` and `try_take` return them in order;

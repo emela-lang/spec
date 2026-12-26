@@ -12,7 +12,7 @@ related: [handler-field-capability, host-side-effects]
 
 ## Summary
 
-`Task.Group` is renamed `Tasks`, `join` waits as a suspend operation of Tasks, Deferred is removed in favour of Queue, nothing in this chapter requires Async any more, and a task no longer uses its own group. A task no longer uses its own background either. The rest of Background, and Semaphore, stay as they are.
+`Task.Group` is renamed `Tasks`, `join` waits as a suspend operation of Tasks, Deferred is removed in favour of Queue, nothing in this chapter requires Async any more, and a task no longer uses its own group or background. The rest of Background, and Semaphore, stay as they are.
 
 ```emel
 import Std.Task.{Tasks}
@@ -104,7 +104,7 @@ pub handler Tasks[E, R]: Tasks[E, R]
 
 #### Queue
 
-- `poll` is renamed `try_take`. Its meaning does not change: it takes the value at the front as `Some`, or returns `None` when the queue is empty, without waiting.
+- `poll` is renamed `try_take`. Its meaning does not change: it takes the value at the front as `Some`, or returns `None` when the queue is empty, without waiting. As with `take`, a task that waits to offer then goes on.
 - A value given to a task that waits to take is not lost. When the task is interrupted after it was given the value and before it runs again, `take` returns the value, and the interruption takes effect at the next suspension point of the task (`[task.interrupt]`). The same holds for an offer that was accepted and for the permits given to a task that waits for a Semaphore. The runtime behaves this way today, but `[task.queue]` and `[task.semaphore]` do not say it. A value given to a call of `next` (generator) is kept in the same way.
 - `is_closed() -> Bool` is added. It tells whether the queue has been closed, without waiting.
 - The capacity is at least 1, as today. A queue without capacity, where a value passes only when an offer meets a take, is not added: a generator already passes values that way.
@@ -164,6 +164,7 @@ pub effect Queue[A] {
 - E4303: the reasons ``the init of handler `Waits` may suspend`` and ``the release of handler `Waits` may suspend``, the second also for `Tasks` and `Background`.
 - E4405: also a task whose R contains the capability of its own group or background, or the name of the effect that it provides.
 - E2115: `Task.Group`, `TaskGroup` and `Group` (``renamed `Tasks` ``), `Deferred` (with the rewrite of the table above in the help), `poll` of Queue (``renamed `try_take` ``). The renames come with code actions.
+- E4003: the example names `Tasks`, not `TaskGroup`.
 - The defect `task group was used after it closed` becomes `tasks were used after they closed`.
 
 ## Compatibility
