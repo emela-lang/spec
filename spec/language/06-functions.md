@@ -252,7 +252,7 @@ fn first_long(out: use Yield[String, ()], lines: List[String]) -> () {
 }
 ```
 
-- `for x <- e { body }` is an expression of type `()`. e is a function that takes a capability of `Yield[Y, ()]` and yields through it: `fn(use Yield[Y, ()]) -> A`. Its result is discarded, and its E and R are in those of the `for`, as those of body are. The `for` means the following, with `break` leaving the loop. e is therefore evaluated once, inside the generator, when the loop starts.
+- `for x <- e { body }` is an expression of type `()`. e is a function that takes a capability of `Yield[Y, ()]` and yields through it: `fn(use Yield[Y, ()]) -> A`. Its result is discarded, so an A that is not determined, as when e ends with `fail` or `panic`, is not an error here (E4107). Its E and R are in those of the `for`, as those of body are. The `for` means the following, with `break` leaving the loop. e is therefore evaluated once, inside the generator, when the loop starts.
 
   ```emel
   with g = Generator(|out, _| e(out)) {
