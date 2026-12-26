@@ -100,6 +100,7 @@ Only the functions of the module make a Request, so they check what they are giv
 
 - `respond` returns `Option[Answer]`, and None is a defect and not ProgramNotFound: otherwise a test could not tell a forgotten answer from the case of a missing program.
 - The request is appended to the end of `received` before `respond` is called, and the count is the length before the append. A test compares `received` with `==` and gets the order of the calls.
+- `==` of Request compares the last change to each environment variable, not the order in which the changes were made, since the order between different names has no effect on the program. It compares the changes and not the environment that results, so it does not depend on the environment of this process.
 - `TestCommand` does not check the request for what no host can start. The result of `run` in a test is what `respond` says and nothing else, and a test of such a failure answers with `CannotStart`.
 - `CommandScript` holds a function, so it has neither Eq nor Show.
 
