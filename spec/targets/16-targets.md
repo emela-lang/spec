@@ -19,6 +19,7 @@ The JS target assumes a host that runs on a server: Node 22 or later, or Bun 1.4
 | Integer division | Truncates toward zero. The sign of the remainder follows the dividend. Division of the unsigned types is unsigned |
 | Integer division by zero | defect |
 | Float | IEEE 754 binary64. Division by zero gives infinity or NaN as IEEE specifies. `%` is fmod (sign of the dividend) |
+| Float bits | Experimental (`float-bits`). `Float.to_bits` and `Float.from_bits` reinterpret the 64 bits of a binary64 value as a `UInt64`. `Float.to_f32_bits` converts binary64 to binary32 with roundTiesToEven, and `Float.from_f32_bits` converts a binary32 bit pattern to binary64 exactly. On every target, `Float.to_bits` returns `0x7ff8000000000000` and `Float.to_f32_bits` returns `0x7fc00000` for every NaN |
 | Type conversion | Never implicit. Written explicitly with functions such as `Int64.from_int` |
 | Conversion from Float to Int | Written explicitly with `Float.floor`, `ceil`, `round` and `truncate`. If the result is out of the range of Int, or is `NaN` or ±`Infinity`, it is a defect (no wrapping, no saturation). `Float.round` rounds 0.5 away from 0 (`2.5` gives 3, `-2.5` gives -3) |
 | Conversion from Int64 to Int | `Int64.to_int` wraps around to the low 32 bits |

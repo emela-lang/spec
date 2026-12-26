@@ -254,8 +254,16 @@ A conversion to Int is a defect if the result is outside the range of Int or the
 | `compare` | `compare(a: Float, b: Float) -> Ordering` | Emela | NaN is greater than any other value; two NaNs are Equal, and ±0.0 are Equal to each other |
 | `min` / `max` | `(a: Float, b: Float) -> Float` | Emela | Chooses according to compare. The first argument if Equal. If one is NaN, min returns the other and max returns NaN |
 | `abs` | `abs(x: Float) -> Float` | Emela | Absolute value. -0.0 becomes +0.0, and NaN stays as is |
+| `to_bits` | Experimental (`float-bits`). `to_bits(x: Float) -> UInt64` | intrinsic | The 64 bits of `x`. `0x7ff8000000000000` for every NaN |
+| `from_bits` | Experimental (`float-bits`). `from_bits(bits: UInt64) -> Float` | intrinsic | The binary64 value whose bits are `bits` |
+| `from_f32_bits` | Experimental (`float-bits`). `from_f32_bits(bits: UInt) -> Float` | intrinsic | The binary32 value whose bits are `bits`, converted exactly to binary64 |
+| `to_f32_bits` | Experimental (`float-bits`). `to_f32_bits(x: Float) -> UInt` | intrinsic | The 32 bits of `x` converted to binary32 with roundTiesToEven. `0x7fc00000` for every NaN |
 
 - `floor`, `ceil`, `round`, and `truncate` are a defect if the rounded result is outside the range of Int, or if the value is NaN or ±Infinity. They neither wrap around nor saturate.
+- Experimental (`float-bits`). `from_bits` and `to_bits` are inverses for every value that is not a NaN, including the sign of a zero. `Float.to_bits(-0.0)` is `0x8000000000000000`. `from_bits` and `from_f32_bits` give a NaN for every pattern of a NaN, and which pattern it was cannot be observed.
+- Experimental (`float-bits`). `Float.to_f32_bits(Float.from_f32_bits(bits))` is `bits` for every `bits` that is not a pattern of a NaN, including subnormals, signed zeros and infinities.
+- Experimental (`float-bits`). `to_bits` tells `-0.0` from `0.0`, but `==` and `compare` treat them as equal. A hash that agrees with `compare` takes the bits of `if x == 0.0 { 0.0 } else { x }`.
+- Experimental (`float-bits`). In `to_f32_bits`, a finite value that rounds to a magnitude above the largest finite binary32 becomes an infinity of the same sign.
 - `round` rounds 0.5 away from 0 (`Float.round(2.5)` is 3, `Float.round(-2.5)` is -3).
 - `parse` reads digits, `.` and a fractional part, `e` and an exponent, a leading sign, `Infinity`, `-Infinity`, and `NaN`. `1.`, `.5`, and `inf` are ParseError.
 
@@ -392,8 +400,16 @@ The value layer (`[lib.layers]`). An immutable sequence of bytes. Each byte is a
 | `hex` | `hex(s: String) -> Bytes` | Emela | The bytes that `from_hex` reads from `s`. A defect if `from_hex` returns `None`. For constants written in the program (`const PNG_SIGNATURE = Bytes.hex("89504e47")`) |
 | `to_base64` | `to_base64(b: Bytes) -> String` | Emela | Base64 in the standard alphabet (`A`–`Z`, `a`–`z`, `0`–`9`, `+`, `/`) of RFC 4648 section 4, padded with `=` to a multiple of 4 characters |
 | `from_base64` | `from_base64(s: String) -> Option[Bytes]` | Emela | The inverse of `to_base64`. The padding is required. `None` for a length that is not a multiple of 4, misplaced padding, or any other character, including whitespace |
+| `get_f32_le` / `get_f32_be` | Experimental (`float-bits`). `(b: Bytes, offset: Int) -> Option[Float]` | Emela | The binary32 value of the 4 bytes at `offset`, in the named order, converted to `Float`. `None` if `offset` is negative or fewer than 4 bytes remain |
+| `get_float_le` / `get_float_be` | Experimental (`float-bits`). `(b: Bytes, offset: Int) -> Option[Float]` | Emela | The binary64 value of the 8 bytes at `offset`, in the named order. `None` if `offset` is negative or fewer than 8 bytes remain |
+| `from_f32_le` / `from_f32_be` | Experimental (`float-bits`). `(x: Float) -> Bytes` | Emela | The 4 bytes of `Float.to_f32_bits(x)`, in the named order |
+| `from_float_le` / `from_float_be` | Experimental (`float-bits`). `(x: Float) -> Bytes` | Emela | The 8 bytes of `Float.to_bits(x)`, in the named order |
+| `set_f32_le` / `set_f32_be` | Experimental (`float-bits`). `(b: Bytes, offset: Int, x: Float) -> Option[Bytes]` | Emela | `b` with the 4 bytes at `offset` replaced by those of `from_f32_le(x)` or `from_f32_be(x)`. `None` if `offset` is negative or fewer than 4 bytes remain |
+| `set_float_le` / `set_float_be` | Experimental (`float-bits`). `(b: Bytes, offset: Int, x: Float) -> Option[Bytes]` | Emela | `b` with the 8 bytes at `offset` replaced by those of `from_float_le(x)` or `from_float_be(x)`. `None` if `offset` is negative or fewer than 8 bytes remain |
 
 - The defect message of `hex` is ``Bytes.hex was given a string that is not hexadecimal: "<s>"``, where `<s>` is shown as by inspect. In a const, the name of the const is prepended (`[data.const]`).
+- Experimental (`float-bits`). Little-endian puts the least significant byte first, and big-endian the most significant byte. A binary32 read is `Float.from_f32_bits` of the bits, and a binary64 read is `Float.from_bits`.
+- Experimental (`float-bits`). `get_f32_*`, `get_float_*`, `from_f32_*` and `from_float_*` are O(1). `set_f32_*` and `set_float_*` are O(n) in the size of `b`: they are for changing a few values, and a sequence of many values is written with `concat` over the results of `from_f32_*` or `from_float_*`.
 - `size(encode_utf8(s)) == String.byte_size(s)`, and `decode_utf8(encode_utf8(s)) == Some(s)`, for every String `s`.
 - Invalid UTF-8 is not replaced with the replacement character: `decode_utf8` returns `None`, so text that is read and written back is not changed silently. A sequence that encodes a surrogate (U+D800 to U+DFFF) or a value above U+10FFFF, and an overlong encoding, are not valid UTF-8.
 - `size`, `get` and `is_empty` are O(1). `slice` is O(`to - from`) or less. `append` and `concat` are O(n) in the number of bytes of the result. `to_list`, `from_list`, `encode_utf8`, `decode_utf8`, `to_hex`, `from_hex`, `to_base64` and `from_base64` are O(n).
