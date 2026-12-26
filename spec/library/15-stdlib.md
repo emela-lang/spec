@@ -53,14 +53,14 @@ Within std, modules are divided into four layers by their nature.
 - A platform module usually declares one effect and has the name of that effect (`Std.Clock`). `Std.Process` declares several effects, one for each thing the process has exactly one of (its arguments, its standard input, its standard output and its standard error), and their handlers (`import Std.Process.{Args, Stdin, SystemStdin}`).
 - The external functions of `SystemArgs`, `SystemStdin`, `SystemStdout`, `SystemStderr`, `SystemEnv`, `SystemFileSystem` and `SystemTcp` are declared with `uses { ProcessHost }`, so these handlers require the host kind ProcessHost (`[effect.host-kind]`). `SystemConsole`, `SystemClock`, `SystemRandom` and `SystemHttp` require no host kind.
 - Every System handler calls external functions that are not pure fns, so it requires the host effect `Io` (`[effect.host-access]`), and `Io` remains in the R of a with that lists it. The test handlers call none, and do not require `Io`, except TestClock, which waits through an external function (`[api.std.clock]`).
-- The layer `Platform`, placed in `Std.Platform`, bundles the System handlers that every host has: SystemConsole, SystemClock, SystemRandom and SystemHttp. It requires no host kind, so it can be written in main, a test, an exported fn and a page. The layer `Process`, placed in `Std.Process`, bundles Platform and the System handlers that need a process: SystemArgs, SystemStdin, SystemStdout, SystemStderr, SystemEnv, SystemFileSystem and SystemTcp. It requires ProcessHost. main is usually written `with Platform { ... }`, or `with Process { ... }` when it uses arguments, the standard streams, environment variables, files or TCP. To replace some of them, the replacements are listed after it, as in `with Platform, TestClock { ... }` (8.3). No bundle of test handlers is provided (TestClock and TestConsole require separate States, so bundling them only nests `State.run` and makes nothing easier).
+- The layer `Platform`, placed in `Std.Platform`, bundles the System handlers that every host has: SystemConsole, SystemClock, SystemRandom and SystemHttp. It requires no host kind, so it can be written in main, a test, an exported fn and a page. The layer `Process`, placed in `Std.Process`, bundles Platform and the System handlers that need a process: SystemArgs, SystemStdin, SystemStdout, SystemStderr, SystemEnv, SystemFileSystem and SystemTcp. It requires ProcessHost. main is usually written `with Platform() { ... }`, or `with Process() { ... }` when it uses arguments, the standard streams, environment variables, files or TCP. To replace some of them, the replacements are listed after it, as in `with Platform(), TestClock { ... }` (8.3). No bundle of test handlers is provided (TestClock and TestConsole require separate States, so bundling them only nests `State.run` and makes nothing easier).
 
 ```emel
 import Std.Platform.{Platform}
 import Std.Console.{Console}
 
 fn main() {
-  with Platform {
+  with Platform() {
     console <- Console
     console.print_line("hi")
   }
@@ -206,7 +206,7 @@ pub fn post(url: String, body: String) -> Response fails InvalidUrl | Connection
 ```emel
 @entry(Http.serve)
 pub fn app(request: Request) -> Response {
-  with Platform { route(request) }
+  with Platform() { route(request) }
 }
 ```
 
@@ -239,7 +239,7 @@ pub fn app(request: Request) -> Response uses { Spawn[{}, { Async }] } {
 - When the launch ends with an interruption (it stalled, `[dyn.suspend]`), no response is made, and the host gets an error: on JS the Promise that `fetch` returned rejects (`[target.js.module]`). `serve.mjs` then writes `interrupted` to standard error and answers with status 500.
 - The responses with status 405, 400 and 500 above have the body `Method Not Allowed`, `Bad Request` and `Internal Server Error`, with `content-type: text/plain;charset=UTF-8`.
 - On JS, `serve` is the property `fetch` of the default export of `main.mjs` (`[target.js.module]`). On WASM, `main.wasm` is a component of the world `wasi:http/service@0.3.0` that exports `handle` of `wasi:http/handler@0.3.0` (`[target.wasm.output]`). The native target does not support HTTP services yet (`[target.native.unsupported]`).
-- `Http.serve` provides the host kind ProcessHost (`[effect.host-kind]`). An HTTP service runs in a process, so `with Process { ... }` can be written in the fn.
+- `Http.serve` provides the host kind ProcessHost (`[effect.host-kind]`). An HTTP service runs in a process, so `with Process() { ... }` can be written in the fn.
 
 ## 15.4 API conventions `[lib.api-rules]`
 

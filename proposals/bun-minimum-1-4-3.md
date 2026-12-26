@@ -53,7 +53,7 @@ In the item on the version check, replace the note `install Node.js 22 or later 
 
 ## Diagnostics
 
-- [x] E0904: the note and the minimum of Bun in the message (`needs Bun 1.4.3 or later`)
+- E0904: the note and the minimum of Bun in the message (`needs Bun 1.4.3 or later`)
 
 ## Compatibility
 

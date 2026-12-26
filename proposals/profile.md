@@ -84,9 +84,9 @@ None.
 
 ## Diagnostics
 
-- [ ] E9101 also covers a profiler that is not found or cannot be started (`` cannot start `perf`: <reason> ``).
-- [ ] E9104 (new): the profiler started but failed, or the operating system did not allow it to sample the program. The standard error of the profiler is attached as a note, cut off as in E9103. On Linux, when sampling is not permitted, the help names `kernel.perf_event_paranoid`.
-- [ ] `--profile` with a target other than `native`: an error in the command-line arguments, as for an unknown value of `--target`.
+- E9101 also covers a profiler that is not found or cannot be started (`` cannot start `perf`: <reason> ``).
+- E9104 (new): the profiler started but failed, or the operating system did not allow it to sample the program. The standard error of the profiler is attached as a note, cut off as in E9103. On Linux, when sampling is not permitted, the help names `kernel.perf_event_paranoid`.
+- `--profile` with a target other than `native`: an error in the command-line arguments, as for an unknown value of `--target`.
 
 ## Compatibility
 
