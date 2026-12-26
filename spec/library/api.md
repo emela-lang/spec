@@ -254,8 +254,19 @@ A conversion to Int is a defect if the result is outside the range of Int or the
 | `compare` | `compare(a: Float, b: Float) -> Ordering` | Emela | NaN is greater than any other value; two NaNs are Equal, and ±0.0 are Equal to each other |
 | `min` / `max` | `(a: Float, b: Float) -> Float` | Emela | Chooses according to compare. The first argument if Equal. If one is NaN, min returns the other and max returns NaN |
 | `abs` | `abs(x: Float) -> Float` | Emela | Absolute value. -0.0 becomes +0.0, and NaN stays as is |
+| `PI` | Experimental (`float-math`). `const PI: Float` | Emela | The binary64 value nearest to π |
+| `sqrt` | Experimental (`float-math`). `sqrt(x: Float) -> Float` | intrinsic | The correctly rounded square root. A negative argument other than `-0.0` is NaN. `sqrt(-0.0)` is `-0.0` |
+| `pow_int` | Experimental (`float-math`). `pow_int(x: Float, n: Int) -> Float` | Emela | `x` raised to the integer power `n`. `1.0` when `n` is 0, for every `x`. For a negative `n`, `1.0` divided by `x` raised to the magnitude of `n` |
+| `sin` / `cos` / `tan` | Experimental (`float-math`). `(x: Float) -> Float` | Emela | The sine, cosine and tangent of `x` radians. An infinite argument is NaN |
+| `asin` / `acos` | Experimental (`float-math`). `(x: Float) -> Float` | Emela | The inverse sine and cosine, in radians. An argument whose magnitude is greater than 1 is NaN |
+| `atan` | Experimental (`float-math`). `atan(x: Float) -> Float` | Emela | The inverse tangent, in radians. `atan(+Infinity)` is `PI/2` |
+| `atan2` | Experimental (`float-math`). `atan2(y: Float, x: Float) -> Float` | Emela | The angle of the point `(x, y)`, in radians, in the range greater than `-PI` and at most `PI` |
 
 - `floor`, `ceil`, `round`, and `truncate` are a defect if the rounded result is outside the range of Int, or if the value is NaN or ±Infinity. They neither wrap around nor saturate.
+- Experimental (`float-math`). None of `sqrt`, `pow_int` and the trigonometric functions is a defect for any argument. A NaN argument gives a NaN, except that `pow_int(x, 0)` is `1.0`. An odd `n` of `pow_int` keeps the sign of a zero or an infinity `x`. `sin` and `tan` keep the sign of a zero argument, and `cos` of either zero is `1.0`. `asin` of a signed zero keeps the sign, and `acos(1.0)` is `+0.0`. `atan` of a signed zero keeps the sign. `atan2` follows the IEEE 754 cases for signed zeros and infinities.
+- Experimental (`float-math`). `sqrt`, `pow_int` and the trigonometric functions MUST give the same bits on every target for the same arguments, including the sign of a zero. The payload of a NaN is not fixed.
+- Experimental (`float-math`). The error of a result is its distance from the exact mathematical value, in units in the last place (ulp). One ulp of a nonzero real number is the distance between adjacent binary64 values in the range `[2^e, 2^(e+1))` that contains its magnitude, and `2^-1074` when its magnitude is less than `2^-1022`. `sqrt` is correctly rounded (roundTiesToEven). For every finite argument in the domain, the error of `sin`, `cos`, `tan`, `asin`, `acos` and `atan` is at most 1 ulp, and that of `atan2` is at most 2 ulp. The error of `pow_int` is at most the magnitude of `n` in ulp, when `x` raised to that magnitude neither overflows nor is less than `2^-1022` in magnitude.
+- Experimental (`float-math`). `PI` is a const, so it is used through `import Float.{PI}`, not as a qualified name (`[grammar.expr]`).
 - `round` rounds 0.5 away from 0 (`Float.round(2.5)` is 3, `Float.round(-2.5)` is -3).
 - `parse` reads digits, `.` and a fractional part, `e` and an exponent, a leading sign, `Infinity`, `-Infinity`, and `NaN`. `1.`, `.5`, and `inf` are ParseError.
 
@@ -558,6 +569,22 @@ impl: Bool, Int, Int64, UInt8, UInt, UInt64, Float, String, Bytes, Instant, Dura
 - Experimental (`unsigned-int`). A module that does not enable the feature does not see the variants `UInt8`, `UInt` and `UInt64` (`[data.basic]`). Its matches on Shape do not count them: a match that covers every other variant is exhaustive (`[fn.match]`), and a value of these variants that reaches it matches no arm, which is a defect (`[dyn.order]`).
 
 The notes defined by `Std.Shape` are `"description"`, `"pattern"`, `"format"`, `"minimum"`, `"maximum"`, `"min_length"`, `"max_length"`, `"min_items"` and `"max_items"`, each with the value its function above writes. Notes are only described: the notes do not change which values a shape describes, and nothing in `Std.Shape` checks them. Other notes may be added with `annotate`.
+
+### Std.Numeric (`std/numeric.emel`) `[api.std.numeric]`
+
+Experimental (`numeric-traits`). The traits that the numeric types share, for functions that work for every type of number. In a module whose Pome does not enable the feature, this module is not found (E2004).
+
+| Declaration | Contents | Description |
+|---|---|---|
+| `Num` | `trait Num { fn zero() -> Self; fn one() -> Self; fn add(self, other: Self) -> Self; fn sub(self, other: Self) -> Self; fn mul(self, other: Self) -> Self }` | A number that can be added, subtracted and multiplied |
+| `Real` | `trait Real: Num { fn from_int(n: Int) -> Self; fn from_float(x: Float) -> Self; fn neg(self) -> Self; fn div(self, other: Self) -> Self; fn less_than(self, other: Self) -> Bool; fn sqrt(x: Self) -> Self; fn sin(x: Self) -> Self; fn cos(x: Self) -> Self; fn tan(x: Self) -> Self; fn asin(x: Self) -> Self; fn acos(x: Self) -> Self; fn atan(x: Self) -> Self; fn atan2(y: Self, x: Self) -> Self; fn pi() -> Self }` | A number that also has negation, division, an order, the square root and the trigonometric functions |
+
+impl: Int, Int64, UInt8, UInt, UInt64 and Float have Num. Float has Real. No integer type has Real.
+
+- For these types, `zero` and `one` are 0 and 1, and `add`, `sub` and `mul` give the results of the operators `+`, `-` and `*` (`[fn.operator]`). For Float, `neg`, `div` and `less_than` give the results of unary `-`, `/` and `<`.
+- For Float, `from_int`, `sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `atan2` give the results of the functions of the same names in `[api.float]`, `pi` gives `PI`, and `from_float` returns its argument. They can be used in a module that does not enable `float-math`.
+- The functions of `Real` that do not take `self` are called as `Real.sin(x)`. A method call `x.sin()` on a Float is `Float.sin` (`[type.rules]`).
+- The traits promise no algebraic law and no bound on the error of a result. An impl for another type states its own.
 
 ### Std.Json (`std/json.emel`) `[api.std.json]`
 
