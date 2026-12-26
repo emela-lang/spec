@@ -1072,14 +1072,14 @@ pub fn run_success(request: Request) -> Output
 - `with_max_output` with `bytes` less than 1 is a defect (``Command.with_max_output was given <bytes>, which is less than 1``).
 - A `program` without `/` is looked up in the PATH of the environment given to the program, in the order of its entries. A file that is a directory, or that this process may not execute, is passed over. When that environment has no PATH, no directory is searched. An empty entry of PATH is passed over. With `/` it is the path of the file. Relative paths, in `program` and in PATH, are resolved from the directory the program runs in. When there is no such file, `run` fails with ProgramNotFound. A path with `/` that names a directory, or a file that cannot be executed, is CommandFailure.
 - `run` fails with CommandFailure when the program cannot be started for another reason (a directory that does not exist, no permission). Its `message` is then the text of the host.
-- `run` fails with CommandFailure without starting anything in the cases below, with the `message` given, on every target:
+- The `run` of `SystemCommand` fails with CommandFailure without starting anything in the cases below, with the `message` given, on every target. When more than one case holds, the message is that of the first in the table:
 
   | Case | `message` |
   |---|---|
   | `program` is empty | `the program is empty` |
   | A string of the request contains U+0000 | `a string of the request contains U+0000` |
   | The name of an environment variable is empty or contains `=` | ``the name of an environment variable is empty or contains `=` `` |
-  | `SystemCommand` on Windows, or on a JS host without `node:child_process` | `running a program is not supported on this platform` |
+  | This process runs on Windows, or on a JS host without `node:child_process` | `running a program is not supported on this platform` |
 - When the program has written more than `max_output` bytes to its standard output, or to its standard error, it is stopped and `run` fails with OutputTooLarge. What it wrote is dropped.
 - The program runs in a session and a process group of its own, which the programs it starts belong to unless they leave them. It has no controlling terminal, so opening the terminal fails in it. To stop the program is to send SIGTERM to the group, and SIGKILL if something of the group is left after an implementation-defined time, and to wait until all of it has ended.
 - When the fiber waiting in `run` is interrupted, the program is stopped, and the interruption goes on after that (`[task.interrupt]`). There is no timeout: write it with `Task.timeout` (`[task.combinators]`). Several `run`s MAY wait at the same time.
@@ -1087,7 +1087,7 @@ pub fn run_success(request: Request) -> Output
 - Command is not Immediate (`[type.effect-bound]`), so it cannot be used inside the callback of an external function.
 - `SystemCommand` requires the host kind ProcessHost (`[effect.host-kind]`). It is not available on WASM (`[target.wasm.external]`). On Windows, and on a JS host without `node:child_process`, its `run` fails with CommandFailure without starting anything (above).
 - `SystemCommand` has no state. Its init and release call no external function, so a `with` that names it, or `Process`, reaches no external function of it until `run` is called (`[ext.decl]`).
-- The `run` of `TestCommand` appends the request to the end of `received` and then calls `respond` with the request and the length of `received` before the append. It resumes at once: with `output` for `Ran`, and with ProgramNotFound, OutputTooLarge (with the `max_output` of the request as `limit`) or CommandFailure (with `message`) for `NotFound`, `TooLarge` and `CannotStart`. The `program` of each error is that of the request. When `respond` returns None, it is a defect (``TestCommand has no answer for `<command>` ``), where `<command>` is the program followed by the arguments, each word written as in the line ``running `<command>` `` of `[cmd.build]`. It behaves the same on every platform, Windows included.
+- The `run` of `TestCommand` appends the request to the end of `received` and then calls `respond` with the request and the length of `received` before the append. It resumes at once: with `output` for `Ran`, and with ProgramNotFound, OutputTooLarge (with the `max_output` of the request as `limit`) or CommandFailure (with `message`) for `NotFound`, `TooLarge` and `CannotStart`. The `program` of each error is that of the request. When `respond` returns None, it is a defect (``TestCommand has no answer for `<command>` ``), where `<command>` is the program followed by the arguments, each word written as in the line ``running `<command>` `` of `[cmd.build]`. It does not check the request for the cases of the table above: only `respond` decides the result. It behaves the same on every platform, Windows included.
 
 impl (`[trait.derive]`): `Request`, `ExitStatus`, `Output` and `Answer` have `derive Eq, Show`. Every error has `derive Show`. What Show writes for a `Request` is not specified, and MAY change when a field is added to it.
 

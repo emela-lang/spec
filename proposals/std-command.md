@@ -53,7 +53,7 @@ The declarations and the rules are in `[api.std.command]`. This section gives th
 
 - An argument is never split or expanded, so a value with a space, a quote or `*` is safe to pass. A program that wants a shell says so: `Command.new("sh", ["-c", script])`.
 - `program` is looked up in the PATH that the program is given, not in the one of this process, so that `with_env("PATH", ...)` chooses the program as well as what the program finds. Every target looks it up by the same rules.
-- What no host can start (an empty program, U+0000 in a string, `=` in the name of a variable) is CommandFailure with the same message on every target, given in `[api.std.command]`. Otherwise the message is the text of the host, which differs between hosts.
+- What no host can start (an empty program, U+0000 in a string, `=` in the name of a variable) is CommandFailure with the same message on every target, given in `[api.std.command]`. Otherwise the message is the text of the host, which differs between hosts. A mistake in the request comes before the platform in the order of the cases, so it has the same message on Windows too.
 - In PATH, a directory or a file that may not be executed is passed over, and the search goes on. A directory named `git` in an early entry of PATH does not hide the `git` of a later one.
 - Without a PATH (after `clear_env`, or `without_env("PATH")`), a program without `/` is ProgramNotFound. Some hosts search default directories then, which differ between systems, so an implementation does not leave the search to the host. A program that clears the environment sets PATH or gives a path with `/`.
 - An empty entry of PATH is passed over and does not mean the current directory, so that a file that happens to be there is not run.
@@ -100,6 +100,7 @@ Only the functions of the module make a Request, so they check what they are giv
 
 - `respond` returns `Option[Answer]`, and None is a defect and not ProgramNotFound: otherwise a test could not tell a forgotten answer from the case of a missing program.
 - The request is appended to the end of `received` before `respond` is called, and the count is the length before the append. A test compares `received` with `==` and gets the order of the calls.
+- `TestCommand` does not check the request for what no host can start. The result of `run` in a test is what `respond` says and nothing else, and a test of such a failure answers with `CannotStart`.
 - `CommandScript` holds a function, so it has neither Eq nor Show.
 
 ## Diagnostics
