@@ -1,11 +1,14 @@
 ---
 title: Exhaustion and the order of tasks, without the event loop of the host
 authors: [Alliana]
-status: draft
+status: accepted
 issue: emela-lang/spec#46
 touches: [glossary.context, glossary.terms, error.defect, task.basic, task.group, task.background, task.interrupt, task.semaphore, ext.call, ext.c-host, test.command, dyn.with, dyn.error, dyn.defect, dyn.suspend, lib.layers, lib.http-service, api.std.process, target.unspecified, target.js.host, target.js.module, target.js.outcome, target.js.start, target.js.abort, target.js.event-loop, target.native.run, target.native.event-loop, target.native.export, target.wasm.run, cmd.build, cmd.profile, cmd.test.outcome]
 requires: [generator, handler-field-capability]
 related: [host-side-effects]
+pr: 61
+decided: 2026-12-26
+implementation: emela-lang/emela#1265
 ---
 
 # Exhaustion and the order of tasks, without the event loop of the host
@@ -140,3 +143,5 @@ Without `t.join()` the body ends at once, the group closes the two tasks, and th
 ## Open questions
 
 ## Decision
+
+Adopted by Allianaab2m without the approvals of two members of the Core team.
