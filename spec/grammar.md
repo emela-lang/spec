@@ -183,7 +183,7 @@ args       = arg { "," arg } [ "," ".." expr ]
 arg        = expr | lower_name ":" [ expr ]
 
 if_expr    = "if" expr block [ "else" ( block | if_expr ) ]
-arm        = pattern [ "where" expr ] "->" expr
+arm        = pattern [ "as" lower_name ] [ "where" expr ] "->" expr
 with_expr  = "with" ( with_items | "(" with_items ")" ) block
 with_items = with_item { "," with_item }
 loop_expr  = "loop" lower_name "(" [ loop_param { "," loop_param } ] ")" [ signature ] block   (* 6.8 *)
@@ -210,6 +210,7 @@ lambda_param = pattern [ ":" type ]
 - To call an operation of `use X` in place, wrap it in parentheses: `(use X).op(...)`. Writing `.` or `(` directly after `use X` is a compile error (E1108).
 - In an argument list, a positional argument cannot follow a named argument.
 - Until 0.30, the guard of an arm MAY be written after `if` instead of `where`, with the same meaning (W1401). From 0.30 it is a compile error (E1406).
+- `as` and a name after the pattern of an arm are written only in an arm of escape whose pattern is an error constructor (`[error.escape]`). After the pattern of an arm of match they are a syntax error (E1117). `as` is not part of `pattern`, so it cannot be written inside a pattern (`Some(x as y)`) or twice (E1101).
 - The type arguments on the right of `by` can be written when it names an effect (`Hits by State[Int]`) or a handler with type parameters (`Hits by Memory[Int](initial: 0)`). Arguments can be written only when it names a handler or opens a handler member (`Source by Files.Open(p)`, `[effect.label]`).
 - `Self` as an expression is the value of a handler, and can be written only inside the init of a handler, called with its fields or alone (8.4).
 - A trailing `..expr` in an argument list is a record update of a constructor (5.3). Writing it in a function call is a compile error (E2111). Writing an argument after `..` is a compile error (E1104).

@@ -18,6 +18,7 @@ This section defines the shape of the source the formatter outputs. The formatte
 - One space is placed before and after operators, after `,`, and after `:`. No space is placed before `:`, inside parentheses, or before and after `.` and `..`. Only the braces of an effect set get spaces inside (`uses { Io, Clock }`).
 - Experimental (`option-error-operators`). No space is placed before postfix `?` or `!`, or inside `?T?` (`x?ParseError?`).
 - The space between `-` and a number in a pattern is removed (`[fn.match]`).
+- One space is placed before and after the `as` of an escape arm (`[error.escape]`).
 - The shorthand of named arguments and field patterns (`id:`) is kept as is. `id: id` is not rewritten to the shorthand either.
 - The `=` of bindings is not aligned, because adding one line would make the surrounding lines part of the diff.
 - A trailing comment is preceded by one space and is not aligned, for the same reason as the `=` of bindings.
@@ -29,7 +30,7 @@ This section defines the shape of the source the formatter outputs. The formatte
 - A `}` followed by `else {` on the next line is normalized to `} else {` (rule 3 of `[lex.continuation]`). However, if the `}` is followed by a trailing comment, `else` is placed on the next line.
 - The formatter rewrites `if` before the guard of a match or escape arm (W1401, E1406) as `where`.
 - Experimental (`ensure`). The formatter writes the `instead` of an ensure statement on the line where the condition, or the value and the guard, end, after one space. However, if that line ends with a trailing comment, `instead` is placed on the next line. The instead block follows the first item of this section. A long ensure statement is broken only by the rules of `[fmt.wrap]` inside the condition, the value or the guard, and inside the instead block: the formatter does not break before `where` or `instead`, or after `=`.
-- The `->` of match and escape arms is aligned only among the arms of the same sequence that fit on one line. If alignment makes some arm exceed the width, the arm with the longest head (pattern and guard) is excluded from alignment and alignment is redone. Arms that contain comments are not aligned.
+- The `->` of match and escape arms is aligned only among the arms of the same sequence that fit on one line. If alignment makes some arm exceed the width, the arm with the longest head (pattern, the `as` and name of an escape arm, and guard) is excluded from alignment and alignment is redone. Arms that contain comments are not aligned.
 
 ## Wrapping `[fmt.wrap]`
 
