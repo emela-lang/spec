@@ -75,7 +75,6 @@ sep          = "," | NL
 const_decl   = "const" upper_name [ ":" type ] "=" expr
 
 effect_decl  = "effect" type_name [ type_params ] "{" { effect_member NL } "}"
-             | "effect" type_name "of" type_ref [ "[" type { "," type } "]" ] [ "default" ]   (* label, until 0.30; 8.9 *)
 effect_member = op_sig | member_sig
 op_sig       = [ "suspend" ] "fn" lower_name [ type_params ] "(" [ params ] ")"
                "->" type [ "fails" error_set ]     (* type_params only for built-in effects; 8.1 *)
@@ -189,8 +188,7 @@ with_expr  = "with" ( with_items | "(" with_items ")" ) block
 with_items = with_item { "," with_item }
 loop_expr  = "loop" lower_name "(" [ loop_param { "," loop_param } ] ")" [ signature ] block   (* 6.8 *)
 loop_param = lower_name ":" [ expr ]
-with_item  = [ lower_name "=" ] supply [ "by" by_right ]                 (* by, until 0.30; 8.9 *)
-by_right   = supply
+with_item  = [ lower_name "=" ] supply
 lambda     = ( "||" | "|" [ lambda_param { "," lambda_param } ] "|" ) expr
 lambda_param = pattern [ ":" type ]
 ```
@@ -211,7 +209,6 @@ lambda_param = pattern [ ":" type ]
 - To call an operation of `use X` in place, wrap it in parentheses: `(use X).op(...)`. Writing `.` or `(` directly after `use X` is a compile error (E1108).
 - In an argument list, a positional argument cannot follow a named argument.
 - Until 0.30, the guard of an arm MAY be written after `if` instead of `where`, with the same meaning (W1401). From 0.30 it is a compile error (E1406).
-- Until 0.30, the type arguments on the right of `by` can be written when it names an effect (`Hits by State[Int]`) or a handler with type parameters (`Hits by Memory[Int](initial: 0)`). Parentheses can be written only when it names a handler or opens a handler member (`Source by Files.Open(p)`, `[effect.label]`).
 - `Self` as an expression is the value of a handler, and can be written only inside the init of a handler, called with its fields or alone (8.4).
 - A trailing `..expr` in an argument list is a record update of a constructor (5.3). Writing it in a function call is a compile error (E2111). Writing an argument after `..` is a compile error (E1104).
 - A `..expr` in a list literal can appear only once, at the end. `[x, y, ..rest]` is the list `rest` with `x` and `y` added in front. What follows `..` is not limited to a name and can be any expression (`[x, ..List.tail(xs)]`). `[..rest]` with no elements, and `..` in the middle or more than once (`[..a, ..b]`), cannot be written.

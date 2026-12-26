@@ -373,75 +373,7 @@ fn greets() {
 }
 ```
 
-## 8.9 Labels `[effect.label]`
-
-Until 0.30. Labels are deprecated: the declaration of a label is reported with the warning W4202, and labels keep the meaning defined in this section. From 0.30 they are not part of the language. `effect L of E` and `by` in an item of a with are then syntax errors (E1101), and an effect written as an item of a with is E2106.
-
-A label is a separate effect that has the same operations as some effect. An effect that declares the operations itself, and a handler that forwards to it, take its place:
-
-```emel
-effect AuditLog {
-  fn print_line(text: String) -> ()
-}
-
-handler ConsoleByAudit: Console {
-  fn print_line(text) {
-    log <- AuditLog
-    log.print_line(text)
-  }
-
-  fn print_error_line(text) {
-    log <- AuditLog
-    log.print_line(text)
-  }
-}
-
-fn report() -> () uses { AuditLog } {
-  with ConsoleByAudit { audit() } # AuditLog serves the Console inside audit
-}
-```
-
-With labels:
-
-```emel
-effect AuditLog of Console # must be provided
-effect DebugLog of Console default # provided together by a with that provides Console
-
-fn report() -> () uses { AuditLog, DebugLog } {
-  with AuditLog { audit() } # AuditLog serves the Console inside audit
-  with DebugLog { debug() }
-}
-
-fn main() {
-  with SystemConsole, AuditLog by FileLog { report() } # SystemConsole serves DebugLog
-}
-```
-
-- `effect L of E` declares an effect L that has the same operations as E. L is called a label of E, and E is called the underlying effect of L. In R, L and E count as different effects. The operations of a capability value obtained with `use L` are the operations of E, and calling them adds L to R. Whether L is Immediate (9.5) is determined by E.
-- A label can be written wherever an effect can, except as an effect that a handler or a handler member implements: in a uses clause, in `x <- L` and in `use L`. `use L` satisfies Capability (10.6). Label items cannot be written in a layer.
-- What the other sections say about an item of a with that opens a handler or a handler member also holds for what is written on the right of `by`: its parentheses (E4104, E4108, W4101), its arguments, its type arguments (E4107), when it may suspend, and what the language server shows. `L`, and an effect or a label on the right of `by`, have no parentheses (E4104).
-- A label L of E has the handler members of E. An item `L.M(arguments)` or `x = L.M(arguments)` of a with opens M of the innermost handler that provides L by name, and requires L. On `c: use L`, `c.M(arguments)` opens M of the handler that provides c.
-- The underlying effect MUST be a user effect that has operations or handler members. Writing a label, or a built-in effect such as Async or TaskGroup, is a compile error (E4201). This keeps the underlying effect always determined in one step, and gives `default` only one meaning. To separate the contents, declare `effect X of Console` flatly and plug it in with `X by AuditLog`.
-- A label of an effect with type parameters writes the type arguments of the underlying effect (`effect Hits of State[Int]`). The label itself has no type parameters, so only concrete types can be written. The types of the operations are determined by those type arguments. The effect to the right of `by` can also have type arguments (`Hits by State[Int]`). Omitting the type arguments is a compile error (E4008). Labels can also be used to have two states of the same type (8.8).
-- Writing a handler or a handler member for a label is a compile error (E4003). Plug in a handler of the underlying effect with `by` instead.
-- In addition to handlers and layers, a with can contain the following items.
-  - `L`: within the body, the provider of L serves E. Provides {E}; requires {L}.
-  - `L by P`: plugs P into L. P is a handler of E, E itself, another label of E, or an item that opens a handler member (`F.M(arguments)` or `c.M(arguments)`, where F is an effect or a label and c a capability, `[effect.with]`). Provides {L}; requires the requirements of P if P is a handler, {P} if P is an effect, and {F} or {c} if P opens a handler member. If P serves some other effect, it is a compile error (E4203). Writing E as P removes the distinction of L and goes back to the outer E (merging).
-  - In `L by H`, where H implements several effects, H serves L through the effect that is the underlying effect of L. If none of them is, it is E4203.
-  - In `L by F.M(arguments)` and `L by c.M(arguments)`, the handler opened serves L through the effect of effects(M) (the effects after the colon of the declaration of M, `[effect.decl]`) that is the underlying effect of L. If none of them is, it is E4203. As for `L by H`, the item provides only L: it does not provide effects(M) by name, nor the labels of effects(M) declared `default`.
-- A handler on the right side of `by` is written as an item of a with is, `H(arguments)` or `H` (`[effect.with]`), and MAY have type arguments when it has type parameters (`Hits by Memory[Int](initial: 0)`). The arguments and the type arguments are treated as for an item of a with, except that the type arguments are inferred from the arguments of init and from the underlying effect of L (`Hits by Blank`, with `effect Hits of State[Int]` and `handler Blank[S]: State[S]`, gives S = Int). The underlying effect of a label has concrete type arguments, so it fits in one way only. The arguments of `F.M(arguments)` and `c.M(arguments)` on the right of `by` are treated as for an item of a with.
-- Requirements are satisfied and the initialization order is determined in the same way as for handlers (8.3, 14.2). In `with SystemConsole, AuditLog by Console`, the Console on the right is satisfied by SystemConsole in the same with.
-- Writing an effect that is not a label in a with or on the left of `by` is a compile error (E4202). Writing `by` twice for the same label in the items without a name of the same with is also a compile error (E4204). Named items provide nothing by name (`[effect.with]`), so `with a = AuditLog by FileLog, b = AuditLog by SystemConsole` is not E4204.
-- A label with `default` is provided together by an item without a name that provides E. This is the same as implicitly adding `L by E` to the item that serves E (a handler, or a label item such as `M`), and L falls to the provider of the innermost with that provides E. If the same with has `L by P`, that item takes precedence regardless of order (8.3). L is removed only from the R of the body, and it does not satisfy the requirements of other handlers in the same with. L inside a hidden set is not removed (8.3). A named item provides nothing by name (`[effect.with]`), so it does not provide L either.
-- If a label without `default` is not provided, R is not empty in main and tests, which is a compile error (E4301). This prevents an audit log from silently mixing into standard output. To mix them, the caller writes `L by E` explicitly.
-- Function signatures write the label as is (`uses { AuditLog, DebugLog }`). Whether it falls to E is decided by the caller, so E is not written. The LSP also shows types with the label as is, and on the name of a label it shows the declaration (`effect DebugLog of Console default`).
-- A label item that makes no handler cannot be bound (E4105): `x = L`, and `x = L by P` where P is the underlying effect of L or another label of it. Such an item only refers to a handler that the item does not make, and a named item provides nothing by name, so the item would do nothing but fix x to that handler. To use the label in the body, the item is written without a name, and the body declares an effect alias (`with AuditLog by Console { audit <- AuditLog; ... }`, `[effect.use]`). A label plugged into a handler or a handler member can be bound (`x = L by H`, `x = L by E.M(...)`).
-- A label item (`L`, `L by P`) that appears neither in the R of the body nor in the requirements of other items in the same with produces a warning (W4201). No warning is produced when the R of the body includes a hidden set. No warning is produced for a named label item (`x = L by H`): it provides nothing by name (`[effect.with]`), and it is used through x.
-- A label has no body. Writing `{ ... }` after the declaration is a compile error (E1109).
-- Labels are distinguished by name (nominal). Two separately declared labels are different effects even if their underlying effect is the same, and labels with the same name in different modules are also different.
-- An `L` item, and an `L by P` item where P is an effect or a label, do not create a new handler. They provide the handler that an outer with provides by name (or that of an item without a name initialized earlier in the same with) again under the name L. An `L by P` item where P is a handler initializes P and provides it. An `L by P` item where P opens a handler member opens it, as the item P of a with does, and provides the handler opened.
-
-## 8.10 Host effects `[effect.host]`
+## 8.9 Host effects `[effect.host]`
 
 - A host effect is an effect whose only handler is the host. `Async` (`[effect.async]`) is the host effect: the host can resume a computation later.
 - Host kinds (`[effect.host-kind]`) are provided in the same way, and the following rules hold for both.
@@ -456,7 +388,7 @@ fn main() {
 | An `@export` fn that is not an entry adapter (`[ext.export]`) | Async | None |
 | An entry adapter (`[ext.entry]`) | Async | The host kind the adapter declares, if any |
 
-### 8.10.1 Host kinds `[effect.host-kind]`
+### 8.9.1 Host kinds `[effect.host-kind]`
 
 - A host kind is a requirement that the host of a launch is of a kind. `ProcessHost` and `PageHost` are the host kinds.
   - `ProcessHost`: the host is a process of the operating system, with arguments, standard input and output, environment variables and a file system.
@@ -465,7 +397,7 @@ fn main() {
 - A host kind is Immediate (`[type.effect-bound]`).
 - Host kinds do not name targets. A program whose entry type checks runs on every target that supports that entry (`[target]`). A target and a kind of host are independent: the js target runs in a process and in a page, and code that requires `ProcessHost` runs on every target.
 
-## 8.11 External `[effect.external]`
+## 8.10 External `[effect.external]`
 
 ```emel
 @external(js, "./write.mjs", "hostWrite")
@@ -486,3 +418,7 @@ pub handler FileLog: Log {
 - A handler for External is a compile error (E4003), `use External` is a compile error (E4402), and External cannot be listed in a with or a layer.
 - External has no operations, and is Immediate (`[type.effect-bound]`).
 - A function value MAY be passed to an external function as a callback with the External of the module of the external function in its R. The host may call it after the operation that passed it has ended (`[ext.boundary]`). The External of another module in its R is a compile error (E5003).
+
+## Labels (removed) `[effect.label]`
+
+Removed. An effect that declares the operations, and a handler that forwards to it, do what a label did (`remove-labels`).

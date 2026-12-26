@@ -3,7 +3,7 @@ title: Remove effect labels
 authors: [Allianaab2m]
 status: draft
 issue:
-touches: [module.resolution, effect.decl, effect.use, effect.with, effect.handler, effect.layer, effect.label, effect.host-kind, type.rules, trait.builtin, dyn.with, kw.contextual, grammar.decl, grammar.expr, lsp.hover, lsp.inlay-hint, diag.bands, diag.list, open.next]
+touches: [module.resolution, effect.decl, effect.use, effect.with, effect.handler, effect.layer, effect.label, effect.host, effect.host-kind, effect.external, type.rules, trait.builtin, dyn.with, kw.contextual, grammar.decl, grammar.expr, glossary.terms, lsp.hover, lsp.inlay-hint, diag.bands, diag.list, open.next]
 requires: []
 related: [named-item-not-by-name, handler-member-gaps, item-parentheses]
 ---
@@ -55,7 +55,7 @@ The effect goes through the functions between main and `report` in their R, as a
 
 ## Proposal
 
-Until 0.30, labels are deprecated and keep their meaning (W4202). From 0.30:
+The change is made in 0.30, without a deprecation.
 
 ### Syntax
 
@@ -64,9 +64,7 @@ Until 0.30, labels are deprecated and keep their meaning (W4202). From 0.30:
 
 ### Meaning
 
-- `[effect.label]` is removed. The elements of R are effects, capabilities and host kinds.
-
-In this change to the specification, the rules of labels are collected in `[effect.label]`, and the other sections of the chapters on the language no longer mention them. What 0.30 removes is then that section, the two forms in the grammar, and the rows of the diagnostics marked "Until 0.30". This is recorded in `[open.next]`.
+- `[effect.label]` is removed, with what the other sections say about labels. The elements of R are effects, capabilities and host kinds. The sections after it in chapter 8 move up by one number and keep their names; the name `[effect.label]` stays as a heading without rules, for the references from the history and earlier proposals.
 
 ### Typing rules
 
@@ -74,14 +72,13 @@ In this change to the specification, the rules of labels are collected in `[effe
 
 ## Diagnostics
 
-- W4202 (new, until 0.30): a label is declared. At the name, once for each declaration; the uses are not reported. The help says to declare an effect and a handler that forwards.
-- E4201, E4202, E4203, E4204 and W4201 are removed in 0.30. An effect written as an item of a with, which is E4202 today, is then E2106.
-- E4003 is no longer reported for a label, nor E4105 for a label item, from 0.30.
-- `effect L of E`, and `by` in an item of a with, are E1101 from 0.30.
+- E4201, E4202, E4203, E4204 and W4201 are retired. An effect written as an item of a with, which is E4202 today, is E2106.
+- E4003 is no longer reported for a label, nor E4105 for a label item.
+- `effect L of E`, and `by` in an item of a with, are syntax errors (E1101).
 
 ## Compatibility
 
-A breaking change, in 0.30. The warning comes in the patch release that implements it before 0.30. In the repositories of emela-lang, only tests of the compiler change.
+A breaking change, in 0.30. There is no deprecation before it: a label is not used in the repositories of emela-lang outside the tests of the compiler, so a warning would have no one to reach, and the compiler would keep two sets of rules for one more release.
 
 What is lost:
 
@@ -92,13 +89,13 @@ emela-lang/spec#57 (effects with type parameters only through capabilities) adds
 
 ## Implementation
 
-- Before 0.30: W4202 where a label is declared.
-- In 0.30: the declaration, the two kinds of items, `default` and the diagnostics are removed from the parser, the resolver, the type checker, the lowering, the formatter and the language server.
+- The declaration, the two kinds of items, `default` and the diagnostics are removed from the parser, the resolver, the type checker, the lowering, the formatter and the language server.
+- The tests that use labels are removed, or rewritten where they test something else.
 
 ## Alternatives
 
 - **Keep labels without `default`.** The precedence and the unwritten provision go, but the second kind of effect and its items stay.
-- **Remove them in 0.30 without a warning.** No known program would notice, but programs outside emela-lang are not known, and the warning is small.
+- **Deprecate them with a warning first.** See Compatibility.
 - **An item that provides an effect by name from a capability** (`E by c`, emela-lang/spec#19). It replaces the forwarding handler when the capability is at hand. It can be added later, and does not need labels.
 
 ## Prior art

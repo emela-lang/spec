@@ -73,4 +73,4 @@ This is the list of points that are not yet agreed on. To decide one, write a pr
 - [ ] Remaining for 0.20: the Http server. In 0.24, Trait, collections (18.1 #36), and JSON
 - [x] 0.29: capabilities are told apart in types and in R (`capability-identity`). Capture checking and the checks at run time of 8.6 and `[fiber.escape]` are removed, and leaks of capabilities and handles are compile errors from the types
 - [ ] 0.30: `use E` written as an expression becomes a compile error (8.2)
-- [ ] 0.30: labels are removed (`[effect.label]`)
+- [ ] 0.30: labels are removed (`remove-labels`)
