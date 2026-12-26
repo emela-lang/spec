@@ -1,11 +1,14 @@
 ---
 title: The capabilities given to a handler are in the R of the with that opens it
 authors: [Alliana]
-status: draft
+status: accepted
 issue:
 touches: [glossary.context, effect.use, effect.with, effect.handler, effect.layer, type.rules, lsp.hover]
 requires: []
 related: [handler-member-gaps, handler-member-gaps-2, capability-identity]
+pr: 58
+decided: 2026-12-26
+implementation: emela-lang/emela#1257
 ---
 
 # The capabilities given to a handler are in the R of the with that opens it
@@ -259,3 +262,7 @@ Changes to the specification:
 ## Prior art
 
 ## Open questions
+
+## Decision
+
+Adopted by Allianaab2m without the approvals of two members of the Core team.
