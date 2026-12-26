@@ -1023,7 +1023,7 @@ The platform layer and the test layer (`[lib.layers]`). Runs another program and
 | `program`, `args`, `dir` | | Read a Request |
 | `success` | | Whether `status` is `Exited(code: 0)` |
 | `run_success` | | `run`, and UnexpectedExit when the program did not succeed |
-| `SystemCommand` | `handler SystemCommand: Command` | `node:child_process` on JS, `posix_spawn` on native. Requires Async and ProcessHost. Bundled in `Process` (`[api.std.process]`) |
+| `SystemCommand` | `handler SystemCommand: Command` | `node:child_process` on JS, `posix_spawn` on native. Requires Async, `Io` and ProcessHost. Bundled in `Process` (`[api.std.process]`) |
 | `Answer` | `enum Answer { Ran(output: Output), NotFound, TooLarge, CannotStart(message: String) }` | What TestCommand does for a request: return `output`, or fail with ProgramNotFound, OutputTooLarge or CommandFailure |
 | `CommandScript` | `type CommandScript(respond: fn(Request, Int) -> Option[Answer], received: List[Request])` | The state of TestCommand. `respond` takes a request and its count (from 0) |
 | `TestCommand` | `handler TestCommand: Command` | Requires `State[CommandScript]` |

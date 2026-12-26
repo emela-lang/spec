@@ -102,7 +102,7 @@ Only the functions of the module make a Request, so they check what they are giv
 
 ## Diagnostics
 
-None are added. Reaching `run` of `SystemCommand` on WASM is E5001 (`[ext.decl]`). `with Process { ... }` alone is not, since operations that are not called are not checked.
+None are added. Reaching `run` of `SystemCommand` on WASM is E5001 (`[ext.decl]`). `with Process() { ... }` alone is not, since operations that are not called are not checked.
 
 ## Compatibility
 
