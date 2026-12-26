@@ -159,7 +159,6 @@ for_stmt   = "for" pattern "<-" expr block
 
 expr       = "fail" expr
            | "assert" expr
-           | "yield" expr
            | "break"
            | pipe_expr { ( "escape" | "match" ) "{" { arm NL } "}" }
 
