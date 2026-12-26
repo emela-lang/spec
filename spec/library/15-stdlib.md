@@ -116,7 +116,7 @@ pub fn union[A: Ord](a: Set[A], b: Set[A]) -> Set[A]
 - Stdout and Stderr (`Std.Process`) each have two operations, `print(text: String) -> ()` and `print_line(text: String) -> ()`. `print_line` writes a trailing newline and `print` does not. They do not fail. The system handlers are `SystemStdout` and `SystemStderr`.
 - Random has two operations, `int() -> Int` (uniform over the whole range of Int) and `float() -> Float` (uniform over 0 inclusive to 1 exclusive), and they do not fail. The system handler SystemRandom draws from a cryptographically secure random source on JS (`crypto.getRandomValues`). Values in a range are provided separately as ordinary functions written on top of `int()`, and seedable pseudo-random numbers as pure values and functions.
 - Env has only the operation `get(name: String) -> Option[String]`, and it does not fail. An empty value (`NAME=`) is `Some("")`, and an unset variable is `None`.
-- FileSystem (`Std.FileSystem`) handles only text (UTF-8). Reading and writing binary data as Bytes (`Std.Bytes`) is left to a later version. All operations are suspend fn (a synchronous API would stop every fiber while reading).
+- FileSystem (`Std.FileSystem`) reads and writes the same files as UTF-8 text or as bytes (`Std.Bytes`). All operations are suspend fn.
 
 ```emel
 pub error FileNotFound(path: String)
@@ -134,6 +134,12 @@ pub effect FileSystem {
     fails FileNotFound | FileAccessDenied | IsADirectory | FileSystemFailure
   suspend fn append_text(path: String, text: String) -> ()
     fails FileNotFound | FileAccessDenied | IsADirectory | FileSystemFailure
+  suspend fn read_bytes(path: String) -> Bytes
+    fails FileNotFound | FileAccessDenied | IsADirectory | FileSystemFailure
+  suspend fn write_bytes(path: String, data: Bytes) -> ()
+    fails FileNotFound | FileAccessDenied | IsADirectory | FileSystemFailure
+  suspend fn append_bytes(path: String, data: Bytes) -> ()
+    fails FileNotFound | FileAccessDenied | IsADirectory | FileSystemFailure
   suspend fn exists(path: String) -> Bool
   suspend fn is_directory(path: String) -> Bool
   suspend fn list_directory(path: String) -> List[String]
@@ -145,13 +151,13 @@ pub effect FileSystem {
 }
 ```
 
-  - write_text creates or overwrites, and append_text creates the file if it does not exist. If the parent directory does not exist, the result is FileNotFound. create_directory also creates the parents, and does nothing if the directory already exists. If a file is in the way, the result is NotADirectory. remove deletes a file or an empty directory. There is no recursive deletion.
+  - write_text and write_bytes create or overwrite. append_text and append_bytes add to the end of the file, creating it if it does not exist. If the parent directory does not exist, the result is FileNotFound. create_directory also creates the parents, and does nothing if the directory already exists. If a file is in the way, the result is NotADirectory. remove deletes a file or an empty directory. There is no recursive deletion.
   - exists and is_directory do not fail. They return False also when the path is not visible because of permissions. list_directory returns only the names, sorted by name.
   - Errors are split by kind, and each operation lists in fails only the ones it can raise. This is so that a tag received by escape is removed from E (if one error had a field for the kind, an arm would receive only some of its values and the error would remain in E; 7.3). The names avoid conflicts with a user's `NotFound` and similar. Any other host error is collected into FileSystemFailure.
-  - A file that cannot be read as UTF-8 fails with InvalidText instead of having invalid sequences replaced with the replacement character. This keeps the contents intact when a file is read and written back.
+  - read_text fails with InvalidText if the contents are not UTF-8. read_bytes returns the contents unchanged, including zero bytes, a leading BOM and line endings. The byte operations never raise InvalidText.
   - A relative path is resolved from the current directory of the process. A path is represented as a String, and there is no normalization (resolving `..`), conversion to an absolute path, or expansion of `~`.
   - The system handler SystemFileSystem uses `node:fs/promises` on JS and is bundled in Process.
-  - The test handler TestFileSystem keeps its state in `State[TestFiles]` and resumes immediately. With `pub type TestFiles(files: List[(String, String)], directories: List[String])`, files keeps pairs of a path and its contents in path order. The ancestors of a file are treated as directories. Paths are compared as strings. Errors are raised under the same rules as SystemFileSystem. FileAccessDenied, InvalidText, and FileSystemFailure cannot be raised, so to test them, the user writes a small handler.
+  - The test handler TestFileSystem keeps its state in `State[TestFiles]` and resumes immediately. The opaque type `TestFiles` holds the bytes of each file and the directories. A test can supply invalid UTF-8 with `add_bytes` and observe InvalidText from `read_text`. The functions that build and inspect the state are in `[api.std.file-system]`.
   - The R of FileSystem is not Immediate, so it cannot be used inside the callback of an external function (9.5). This is because a JS callback cannot wait. From a callback, signal a task with a Deferred (11.8), and handle the files on the task's side.
 - Http (`Std.Http`) has a client, and the entry adapter `serve` for HTTP services (`[lib.http-service]`). The client has one operation, `send`, and requests and responses are values. Common forms are functions on top of send. A handler author only has to implement send, and the code that builds requests can be tested as ordinary functions. Requests are in the module `Std.Http.Request` and responses in `Std.Http.Response`, each with the functions on them (`[api.std.http.request]`, `[api.std.http.response]`).
 

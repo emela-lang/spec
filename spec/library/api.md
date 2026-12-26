@@ -952,7 +952,7 @@ impl (`[trait.derive]`): Every error has `derive Show` (their contents are shown
 
 ### Std.FileSystem (`std/file_system.emel`, `std/file_system.mjs`, `std/file_system.c`) `[api.std.file-system]`
 
-The platform layer and the test layer (`[lib.layers]`). Handles only text (UTF-8). All operations are `suspend fn`. Paths stay as String and are not normalized.
+The platform layer and the test layer (`[lib.layers]`). A file has one sequence of bytes. The text operations use UTF-8. All operations are `suspend fn`. Paths stay as String and are not normalized.
 
 | Declaration | Contents | Description |
 |---|---|---|
@@ -960,25 +960,38 @@ The platform layer and the test layer (`[lib.layers]`). Handles only text (UTF-8
 | `read_text` | `suspend fn read_text(path: String) -> String fails FileNotFound \| FileAccessDenied \| IsADirectory \| InvalidText \| FileSystemFailure` | InvalidText if the file cannot be read as UTF-8 (no replacement characters; a leading BOM is kept) |
 | `write_text` | `suspend fn write_text(path: String, text: String) -> () fails FileNotFound \| FileAccessDenied \| IsADirectory \| FileSystemFailure` | Creates or overwrites. FileNotFound if the parent directory does not exist |
 | `append_text` | `suspend fn append_text(path: String, text: String) -> ()` (`fails` is the same as write_text) | Creates the file if it does not exist |
+| `read_bytes` | `suspend fn read_bytes(path: String) -> Bytes fails FileNotFound \| FileAccessDenied \| IsADirectory \| FileSystemFailure` | All bytes, including an initial BOM. No UTF-8 check |
+| `write_bytes` | `suspend fn write_bytes(path: String, data: Bytes) -> () fails FileNotFound \| FileAccessDenied \| IsADirectory \| FileSystemFailure` | Creates or overwrites, even if data is empty |
+| `append_bytes` | `suspend fn append_bytes(path: String, data: Bytes) -> () fails FileNotFound \| FileAccessDenied \| IsADirectory \| FileSystemFailure` | Appends at the end. Creates the file if it does not exist |
 | `exists` | `suspend fn exists(path: String) -> Bool` | Does not fail. False if the path is not visible |
 | `is_directory` | `suspend fn is_directory(path: String) -> Bool` | Does not fail |
 | `list_directory` | `suspend fn list_directory(path: String) -> List[String] fails FileNotFound \| FileAccessDenied \| NotADirectory \| FileSystemFailure` | Only the names, sorted by name (lexicographic order of code points) |
 | `create_directory` | `suspend fn create_directory(path: String) -> () fails FileAccessDenied \| NotADirectory \| FileSystemFailure` | Also creates the parents. Does nothing if the directory already exists. NotADirectory if a file is at that path or along the way |
 | `remove` | `suspend fn remove(path: String) -> () fails FileNotFound \| FileAccessDenied \| DirectoryNotEmpty \| FileSystemFailure` | Deletes a file or an empty directory |
-| `SystemFileSystem` | `handler SystemFileSystem: FileSystem` | `node:fs/promises` on JS. On native, it calls the POSIX functions synchronously inside an external function and completes immediately (other fibers are also stopped during reads and writes). Has no state |
-| `TestFiles` | `type TestFiles(files: List[(String, String)], directories: List[String])` | The state of TestFileSystem. files is in path order. The ancestors of files and directories are also treated as directories |
-| `TestFileSystem` | `handler TestFileSystem: FileSystem` | Kept in `State[TestFiles]` and resumes immediately. Errors follow the same rules as SystemFileSystem. Does not raise FileAccessDenied, InvalidText, or FileSystemFailure |
+| `SystemFileSystem` | `handler SystemFileSystem: FileSystem` | `node:fs/promises` on JS. On native, POSIX calls are synchronous, so other fibers wait during I/O. After a byte write, the caller may resume on a later turn of the event loop. Uses the preopened working directory on WASM (`[target.wasm.external]`) |
+| `TestFiles` | `opaque type TestFiles` | The files and directories of TestFileSystem |
+| `test_files` | `test_files(texts: List[(String, String)]) -> TestFiles` | Starts with no files and adds the pairs in order, encoding each text as UTF-8 |
+| `add_bytes` | `add_bytes(files: TestFiles, path: String, data: Bytes) -> TestFiles` | Adds or replaces a file and creates its ancestors |
+| `add_directory` | `add_directory(files: TestFiles, path: String) -> TestFiles` | Adds a directory and its ancestors. Unchanged if the directory exists |
+| `bytes` | `bytes(files: TestFiles, path: String) -> Option[Bytes]` | The contents, or None if there is no file at the path |
+| `text` | `text(files: TestFiles, path: String) -> Option[String]` | The contents decoded as UTF-8, or None if there is no file or decoding fails |
+| `paths` | `paths(files: TestFiles) -> List[String]` | File paths only, in lexicographic order of code points |
+| `TestFileSystem` | `handler TestFileSystem: FileSystem` | Kept in `State[TestFiles]` and resumes immediately. Can raise InvalidText in read_text. Does not simulate permission errors |
 
 - The System handler requires the host kind `ProcessHost` (`[effect.host-kind]`).
-- SystemFileSystem maps host errors as follows. ENOENT and ENOTDIR are FileNotFound, EACCES and EPERM are FileAccessDenied, and everything else is FileSystemFailure (message is the host's text). However, EISDIR in read_text, write_text, and append_text is IsADirectory; ENOTDIR in list_directory is NotADirectory; ENOTDIR and EEXIST in create_directory are NotADirectory; and ENOTEMPTY and EEXIST in remove are DirectoryNotEmpty.
+- The byte operations preserve every byte. They do not insert or remove a BOM, translate line endings or stop at a zero byte. A read of an empty file gives `Bytes.empty()`. If the file exceeds 2,147,483,647 bytes, read_bytes fails with FileSystemFailure on every target. The limit is on the result of the read. The memory rule of `[dyn.memory]` still applies.
+- write_bytes and append_bytes have the same creation and parent directory rules as write_text and append_text. Writing or appending text stores its UTF-8 encoding. Appending bytes does not check the existing contents or the result for valid UTF-8.
+- In read_bytes, write_bytes and append_bytes, an empty path fails with FileNotFound and a path containing U+0000 fails with FileSystemFailure.
+- SystemFileSystem maps host errors as follows. ENOENT and ENOTDIR are FileNotFound, EACCES and EPERM are FileAccessDenied, and everything else is FileSystemFailure (message is the host's text). However, EISDIR in read_text, write_text, append_text, read_bytes, write_bytes and append_bytes is IsADirectory. ENOTDIR in list_directory is NotADirectory. ENOTDIR and EEXIST in create_directory are NotADirectory. ENOTEMPTY and EEXIST in remove are DirectoryNotEmpty.
 - exists and is_directory look at the target that a symbolic link points to. remove does not follow symbolic links and deletes the link itself.
 - An operation of FileSystem is not canceled partway when the waiting fiber is interrupted.
-- On the native target, SystemFileSystem fails with FileSystemFailure when it reads a file that contains U+0000 (it cannot be passed as a C string). The message of FileSystemFailure has the form `EIO: Input/output error, open 'a.txt'`. The descriptive text is that of the C library of the OS, and MAY differ between operating systems.
-- TestFileSystem compares paths as strings (`a/b` and `./a/b` are different paths). The paths treated as directories are the paths in directories and the ancestors (following Path.parent) of the paths in files or directories. `/` is always a directory. A path with no parent (`a.txt`) can be written regardless of a parent.
-- create_directory of TestFileSystem adds to directories the ancestors that are not yet directories and the path itself. If the path is already a directory, the state does not change. remove adds the ancestors of the removed path to directories. A directory that existed only as an ancestor of files remains after its last file is removed. directories is also kept in path order.
-- In TestFileSystem, a path that has a file among its ancestors is FileNotFound in read_text, write_text, append_text, and remove, and NotADirectory in list_directory and create_directory.
+- On the native target, read_text of SystemFileSystem fails with FileSystemFailure when it reads a file that contains U+0000 (it cannot be passed as a C string). The message of FileSystemFailure has the form `EIO: Input/output error, open 'a.txt'`. The descriptive text is that of the C library of the OS, and MAY differ between operating systems.
+- The pure functions test_files, add_bytes and add_directory also create the ancestors of a path (following Path.parent). A repeated file path takes the last contents. An empty path, a path containing U+0000, a file in place of a directory or a directory in place of a file is a defect in these functions.
+- TestFileSystem compares paths as strings (`a/b` and `./a/b` are different paths). `/` is always a directory. Writing a file with no parent (`a.txt`) needs no directory. A write through the handler does not create missing parents. create_directory creates them. Removing the last entry of a directory leaves the directory in place.
+- In TestFileSystem, a path that has a file among its ancestors is FileNotFound in the text and byte operations and remove, and NotADirectory in list_directory and create_directory. The handler stores a file in one Bytes. An append that would exceed 2,147,483,647 bytes fails with FileSystemFailure and leaves the file unchanged.
+- In TestFileSystem, read_text decodes the stored bytes as `Bytes.decode_utf8` does (`[api.std.bytes]`), failing with InvalidText if decoding fails. To keep every state expressible with the pure functions, write_text and append_text reject empty paths and U+0000 like write_bytes. In this handler, create_directory rejects both with FileSystemFailure.
 
-impl (`[trait.derive]`): TestFiles has `derive Eq, Show`. Every error has `derive Show` (their contents are shown when they reach main or a test; `[dyn.error]`).
+impl (`[trait.derive]`): TestFiles has Eq and Show. Two states are equal when they contain the same directories and the same files with the same bytes. Show gives an expression that rebuilds the state with `FileSystem.test_files`, `add_bytes` and `add_directory`. Every error has `derive Show` (their contents are shown when they reach main or a test, `[dyn.error]`).
 
 ```emel
 import Std.FileSystem.{FileSystem, FileNotFound}

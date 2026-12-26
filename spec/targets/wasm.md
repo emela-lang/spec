@@ -26,6 +26,8 @@ This section defines what can be observed about the component emitted with `--ta
 
 ## 16.8.3 External functions `[target.wasm.external]`
 
+- The byte operations of `SystemFileSystem` (`[api.std.file-system]`) reject an empty path with `FileNotFound` and a path containing U+0000 with `FileSystemFailure` before calling WASI. In either case they skip `get-directories` even on the first operation, so the error does not depend on whether a directory is preopened. The `message` for this U+0000 error need not be empty. For other paths, the byte operations use the same preopened directory and descriptor operations as the text operations. `read_bytes` takes the bytes from `read-via-stream` without decoding them. `write_bytes` and `append_bytes` pass the bytes unchanged to `write-via-stream` and `append-via-stream` of `wasi:filesystem/types@0.3.0`.
+
 - A fn with `@external(wasm, ...)` that is reachable from the entry point is a compile error with no code: `` external function `f` has a `wasm` import, which the WASI 0.3 component target does not support yet ``. A component can only import the interfaces of its WIT world, and declaring the WIT of a host written by a user is not supported yet (`[open.list]` #56). Only this error is reported for such a fn, not also an error for its parameter types, for being a `suspend fn` or for taking a callback. E5201 and E0428 are not used on this target.
 - The rule above also applies to a fn written by a user that names the same WASI 0.3 function as a std handler below. Only the bundled external functions of `Std` are host calls.
 - These handlers of the std platform work on WASM. They reach the host through the runtime in `main.wasm`, so the rule above does not apply to them.
