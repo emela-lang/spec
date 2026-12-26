@@ -172,10 +172,10 @@ In a with of several items, an item `E.M(a)` or `c.M(a)` without a name adds eff
 
 ## Diagnostics
 
-- [x] E4104: a handler member with parameters written without arguments as an item of a with now covers `E.M` without a name and `L by E.M`, as well as `x = E.M`. The message and the help do not change.
-- [x] E2106 and E1101: no longer reported for a handler member on the right of `by` (`L by Files.Open(p)` and `L by fs.Open(p)`). Neither changes otherwise.
-- [x] E4203: covers `L by F.M(arguments)` whose effects(M) does not contain the underlying effect of L, with the message ``label `Source` stands for `ReadFile`, but `Files.Open` provides `Other` `` (the handler member as written without its arguments in place of the handler).
-- [x] E4105: the case of a handler member written as an item of a with without `x =` is removed, with its message ``handler member `Open` must be bound to a name in `with` `` and its help ``= help: bind it to a name: `x = Files.Open(...)` ``. The other cases (a handler member as an item of a layer, a layer bound to a name, a label item that makes no handler bound to a name) are unchanged.
+- E4104: a handler member with parameters written without arguments as an item of a with now covers `E.M` without a name and `L by E.M`, as well as `x = E.M`. The message and the help do not change.
+- E2106 and E1101: no longer reported for a handler member on the right of `by` (`L by Files.Open(p)` and `L by fs.Open(p)`). Neither changes otherwise.
+- E4203: covers `L by F.M(arguments)` whose effects(M) does not contain the underlying effect of L, with the message ``label `Source` stands for `ReadFile`, but `Files.Open` provides `Other` `` (the handler member as written without its arguments in place of the handler).
+- E4105: the case of a handler member written as an item of a with without `x =` is removed, with its message ``handler member `Open` must be bound to a name in `with` `` and its help ``= help: bind it to a name: `x = Files.Open(...)` ``. The other cases (a handler member as an item of a layer, a layer bound to a name, a label item that makes no handler bound to a name) are unchanged.
 
 No diagnostic is added. As for `with H` where H is a handler, no warning is given when the body does not use the effects of a handler member item: opening the handler runs its init and its release, which can be the purpose of the item (permits held while the body runs). `L by F.M(arguments)` is a label item, and W4201 applies to it when L is never used, as to `L by H`.
 

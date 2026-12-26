@@ -90,7 +90,7 @@ Add the rows, after `each`:
 
 ## Diagnostics
 
-- [x] None.
+- None.
 
 ## Compatibility
 

@@ -88,9 +88,9 @@ Add rows:
 
 ## Diagnostics
 
-- [x] A type that does not satisfy Capability: E0326
-- [x] Capability on an error set or effect set type parameter: E0340
-- [x] An impl of Capability or Immediate: E0341
+- A type that does not satisfy Capability: E0326
+- Capability on an error set or effect set type parameter: E0340
+- An impl of Capability or Immediate: E0341
 
 ## Compatibility
 

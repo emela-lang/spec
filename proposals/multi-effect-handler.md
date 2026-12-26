@@ -153,9 +153,9 @@ type       = ...
 
 ## Diagnostics
 
-- [x] Two effects listed on a handler have an operation of the same name: E0450
-- [x] The same effect listed twice on a handler: E0451
-- [x] A capability passed to `use F...` that lacks some Fi: E0452
+- Two effects listed on a handler have an operation of the same name: E0450
+- The same effect listed twice on a handler: E0451
+- A capability passed to `use F...` that lacks some Fi: E0452
 
 ## Compatibility
 

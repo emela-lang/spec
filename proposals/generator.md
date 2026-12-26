@@ -31,7 +31,7 @@ fn items(out: use Yield[Item, ()], base: String) -> ()
   }
 }
 
-with Platform {
+with Platform() {
   for item <- |out| items(out, "https://api.example.com") {
     if item.id == target { break } # the generator is closed: page 2 is not fetched
     save(item)
@@ -204,10 +204,10 @@ In `[grammar.decl]`, the implementations of operations in a handler lose `[ "sus
 
 ## Diagnostics
 
-- [ ] E3113: `break` outside a `for` (``break` is only allowed inside `for``), including inside an anonymous function or a local fn in the body of a `for`.
-- [ ] E4016: a capability of Yield used by a release, from its R or from a field of the handler (``a release cannot `yield` ``).
-- [ ] E4017: an implementation written `suspend fn`, with or without `resume` (``the implementation of `wait` cannot take `resume` ``), with a code action that rewrites it when `resume` is called directly once at the end.
-- [ ] Retired: E4305, and E4004 from 0.30.
+- E3113: `break` outside a `for` (``break` is only allowed inside `for``), including inside an anonymous function or a local fn in the body of a `for`.
+- E4016: a capability of Yield used by a release, from its R or from a field of the handler (``a release cannot `yield` ``).
+- E4017: an implementation written `suspend fn`, with or without `resume` (``the implementation of `wait` cannot take `resume` ``), with a code action that rewrites it when `resume` is called directly once at the end.
+- Retired: E4305, and E4004 from 0.30.
 
 ## Compatibility
 

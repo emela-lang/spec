@@ -96,8 +96,8 @@ Add to the items on `publish`:
 
 ## Diagnostics
 
-- [x] A warning: `[pome].license` is not a string or not an SPDX license expression. The location is the value. W0205
-- [ ] `publish`: an error for the same value, and a warning when `[pome].license` is omitted. Codes to be assigned when `publish` is implemented
+- A warning: `[pome].license` is not a string or not an SPDX license expression. The location is the value. W0205
+- `publish`: an error for the same value, and a warning when `[pome].license` is omitted. Codes to be assigned when `publish` is implemented
 
 ## Compatibility
 

@@ -271,10 +271,10 @@ Add:
 
 ## Diagnostics
 
-- [x] The texts of E0413 and E0414 in the general form for host effects
-- [x] A note for host effects on E0402
-- [x] An effect other than a host effect in the uses of an external function: E0445
-- [x] An effect without operations declared: E0446
+- The texts of E0413 and E0414 in the general form for host effects
+- A note for host effects on E0402
+- An effect other than a host effect in the uses of an external function: E0445
+- An effect without operations declared: E0446
 
 ## Compatibility
 
