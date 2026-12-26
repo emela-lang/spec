@@ -3,7 +3,7 @@ title: Generators, for, and handlers without resume
 authors: [Alliana]
 status: draft
 issue: emela-lang/spec#46
-touches: [diag.list, glossary.context, glossary.terms, grammar.lex, grammar.decl, grammar.expr, intro.premises, kw, kw.reserved, kw.future, kw.non-keyword, module.resolution, fn.loop, error.defect, effect.decl, effect.use, effect.handler, effect.async, effect.host, task, task.group, ext.call, ext.c-host, dyn.suspend, lib.layers, open.list, target.js.abort, lsp.code-action, cmd.test.outcome, api.std.generator (new), api.std.seq (new)]
+touches: [diag.list, glossary.context, glossary.terms, grammar.lex, grammar.decl, grammar.expr, intro.premises, kw, kw.reserved, kw.future, kw.non-keyword, kw.annotation, module.resolution, fn.loop, error.defect, effect.decl, effect.use, effect.handler, effect.async, effect.host, type.rules, trait.builtin, task, task.group, ext.call, ext.c-host, dyn.suspend, dyn.memory, lib.layers, open.list, target.unspecified, target.js.abort, fmt.block, lsp.completion, lsp.code-action, cmd.test.outcome, api.std.generator (new), api.std.seq (new)]
 requires: [handler-field-capability, host-side-effects]
 related: [handler-member-gaps-2]
 ---
@@ -112,15 +112,15 @@ handler SystemClock: Clock {
 
   The type arguments are inferred from `body`; a program writes `with g = Generator(...)`.
 - `with g = Generator(body) { ... }` makes a generator from `body: fn(use Yield[Y, I], I) -> A fails E uses { R }`. g is a capability, so it cannot leave the with (`[effect.escape]`), and when the with ends while the generator is stopped, its release closes it.
-- `g.next(input)` runs the body until it yields or ends, and returns `Yielded(y)` or `Done(a)` (`enum Step[Y, A]`). The first `next` passes its input to the body as the second argument; each later `next` passes its input as the result of the `yield` that gave the value the previous `next` returned, and continues the code that stopped there.
+- `g.next(input)` runs the body until it yields or ends, and returns `Yielded(y)` or `Done(a)` (`enum Step[Y, A]`, which derives Eq and Show, so that a test can compare the result). The first `next` passes its input to the body as the second argument; each later `next` passes its input as the result of the `yield` that gave the value the previous `next` returned, and continues the code that stopped there.
 - The body and the tasks started inside it MAY all yield. Code that yields stops there, and the values wait in the order in which they were yielded (the order of tasks, exhaustion). `next` returns the first value that waits; the code that yielded it stays stopped until the next `next` continues it. While the generator is stopped, the other tasks inside it keep running.
 - The body ends after the tasks started inside it: a group inside the body closes its tasks when its body ends (`[task.group]`), so no value is yielded after `Done`.
 - When `next` is called while another call of `next` on the same generator has not returned, it waits, and the calls are served in the order in which they started to wait, as for `take` of a Queue (`[task.queue]`).
 - A call of `next` that is interrupted before it returns leaves the line; the generator is not closed. The code it continued keeps running, and the value it yields, or the end of the body, is returned by the next call of `next`. The input of that call then has no `yield` to go to, and is discarded. The same holds when the code that gave the last value has ended (a task inside the body that was interrupted): the input of the next `next` is discarded.
 - Only a `yield` through the capability of the generator stops its `next`. An operation of another effect that the body calls is a request to the handlers outside the with, as for any code in it: R is a requirement of the handler `Generator`, so it appears in the R of the with.
 - A failure of the body is the failure of `next` (E). A task inside the body that fails while the generator is stopped closes its siblings as usual (`[task.group]`); the failure reaches the body when the next `next` continues it, and that `next` fails with it.
-- Calling `next` on a generator that has returned `Done(a)` returns `Done(a)` again. Calling it on a generator whose body failed fails again with the same error. Values are immutable, so the same result can be given any number of times.
-- Closing a stopped generator interrupts it at the `yield` it stopped at: the releases of the withs inside it run, from the inside out, and nothing after the `yield` runs. A failure of a task inside it that has not reached the body follows the rule for a group interrupted from outside (`[task.group]`).
+- Calling `next` on a generator that has returned `Done(a)` returns `Done(a)` again. Calling it on a generator whose body failed ends again with the same error or defect. Values are immutable, so the same result can be given any number of times.
+- Closing a stopped generator interrupts it at the `yield` it stopped at: the releases of the withs inside it run, from the inside out, and nothing after the `yield` runs. One that still runs after an interrupted `next` is interrupted where it waits, and the release of the generator waits until the body and its tasks have unwound. The body of a generator on which `next` was never called does not run. A failure of a task inside it that has not reached the body follows the rule for a group interrupted from outside (`[task.group]`).
 - A release (`[effect.handler]`) MUST NOT use a capability of Yield (E4016), whether it is in its R or in a field of the handler. A handler may keep the capability in a field for its operations.
 - A release can still reach a `yield` through an operation of another effect whose handler has the capability, since the R of the release has only that effect. While the body runs to its end, the value goes to `next` as any other. While the generator is being closed, no `next` comes, and the `yield` waits as code that nothing continues. Finding this by types would need the R of an operation to say what its handler does.
 - `Yield[Y, I]` is a built-in effect with one operation, the suspend fn `yield`, which takes a Y and returns the I given to the next `next`. Only `Generator` provides it (E4003 for a handler of it), and only as a capability: the body receives it as its first argument, conventionally named `out`, and calls `out.yield(x)`. There is no syntax for it, and nothing provides Yield by name, so it is not written in a uses clause.
@@ -129,7 +129,7 @@ handler SystemClock: Clock {
 
 #### Where `@intrinsic` is declared
 
-- `[lib.layers]`: "A new `@intrinsic` is declared in core, not in std" becomes "An `@intrinsic` that programs do not use by name is declared under `Rootstock`; one that they use by name can be in std". `Generator` and `Yield` are new, and programs import them by name as they import `Queue`. Under `Rootstock` a program could not name them, and as a core module with a short name they would reserve `generator.emel`. They cannot be written in Emela either, since only a built-in effect or handler has set parameters (E4009). What Rootstock keeps from programs is the declarations that they must not touch, not the ones they use.
+- `[lib.layers]`: "A new `@intrinsic` is declared in core, not in std" becomes "An `@intrinsic` that programs do not use by name is declared under `Rootstock`; one that they use by name can be in std". `[kw.annotation]` and E2201 say "the bundled sources" accordingly, not "the bundled core". `Generator` and `Yield` are new, and programs import them by name as they import `Queue`. Under `Rootstock` a program could not name them, and as a core module with a short name they would reserve `generator.emel`. They cannot be written in Emela either, since only a built-in effect or handler has set parameters (E4009). What Rootstock keeps from programs is the declarations that they must not touch, not the ones they use.
 
 #### Suspend fn operations
 
@@ -142,10 +142,10 @@ handler SystemClock: Clock {
 
 #### for and break
 
-- `for x <- e { body }` runs `body` for each value that e yields, with x bound to it. e is a function `fn(use Yield[Y, ()]) -> A`, whose result is discarded. Its E and R are in those of the `for`. An expression that is not such a function, such as a List, is a type error.
+- `for x <- e { body }` runs `body` for each value that e yields, with x bound to it. e is a function `fn(use Yield[Y, ()]) -> A`, whose result is discarded. Its E and R are in those of the `for`. An expression that is not such a function, such as a List, is a type error (E3001), whose help names `Seq.from_list` for a List, and an anonymous function `|out| ...` otherwise.
 - A function that takes only the capability is written by its name (`for x <- ticks { ... }`). One that takes more is called in an anonymous function (`for item <- |out| items(out, url) { ... }`), and code written in place is the body of one (`for x <- |out| { ... } { ... }`).
-- `for` is a statement whose value is `()`. When e ends, the `for` ends; when e fails, the `for` fails with it.
-- `break` is an expression of type Never. It ends the innermost `for` that lexically encloses it. It takes no value. It is a compile error outside a `for`, and inside an anonymous function or a local fn in the body of a `for` (E3113). Leaving a `for` by `break`, by a failure of `body` or by an interruption closes the generator.
+- `for` is an expression of type `()`. It can be the body of an anonymous function or of an arm. When e ends, the `for` ends; when e fails, the `for` fails with it.
+- `break` is an expression of type Never. It ends the innermost `for` that lexically encloses it. It takes no value. It is a compile error outside a `for`, and inside an anonymous function, a local fn or the right side of another `for` in the body of a `for` (E3113). It is not an error, so no `escape` catches it. Leaving a `for` by `break`, by a failure of `body` or by an interruption closes the generator.
 - `for x <- e { body }` means
 
   ```emel
@@ -165,7 +165,8 @@ handler SystemClock: Clock {
   with `break` leaving the loop, and `out` and `g` names that neither e nor `body` can refer to. e is evaluated once, inside the generator, when the loop starts.
 - The capability is made anew for each `for`. A local fn, and an anonymous function bound to a variable, are not generalized over the capability that they take, so passing one that was defined outside the `for` as e is E4405. The same holds today for a function that takes a capability of a Queue. A top-level fn, or an anonymous function written as e, takes it.
 - The pattern on the left of `<-` is an irrefutable pattern (`for (i, item) <- ...`). Its type is determined by e: `body` is checked after e.
-- The body of a `for` can yield to a generator around it: `|out| { for x <- e { out.yield(f(x)) } }` is a sequence again. There is no `for ... yield` form.
+- The body of a `for` can yield to a generator around it: `|out| for x <- e { out.yield(f(x)) }` is a sequence again. There is no `for ... yield` form.
+- In the implementation of an fn operation whose R is not Immediate, a `for` is E4303 also when it only walks a List, since `next` is a suspend fn (`[effect.decl]`). It has no rule of its own: written in a function of its own, whose R is Immediate, it is allowed.
 - `[fn.loop]`: "There is no for or while. Repetition is written with recursion, with a loop expression (below), or with functions such as `List.map` and `List.fold`." becomes "There is no while. Repetition is written with recursion, with a loop expression (below), with functions such as `List.map` and `List.fold`, or, over the values that a generator yields, with `for`."
 - `[intro.premises]`: "Continuations are one-shot only" is removed, because a program has no continuation. "There is no loop syntax." becomes "There is no loop that repeats by changing a variable: `for` binds a new variable for each value."
 
@@ -187,15 +188,14 @@ handler SystemClock: Clock {
   ```
 
 - `scan` yields the accumulated value after the element, with the element (`(f(acc, x), x)`). Stopping on an accumulated value is `find` over `scan`.
-- The functions that stop early (`take`, `find`) close the generator when they stop.
+- The functions that stop early (`take`, `find`) close the generator when they stop. `take` with an `n` of 0 or less yields nothing and does not start the sequence.
 - `Seq.from_list(xs)` yields the elements of xs in order: `pub fn from_list[A](xs: List[A]) -> Seq[A, {}, {}]`. It is in `Std.Seq`, not in `List`, because `List.each(xs, f)` already exists and Emela has no overloading.
 - Transformations nest (`Seq.filter(Seq.map(|out| items(out, url), f), keep)`). For more than one step, a function with a `for` that yields reads better.
 
 ### Syntax
 
 ```ebnf
-for_stmt   = "for" pattern "<-" expr block ;
-break_expr = "break" ;
+expr = ... | "for" pattern "<-" expr block | "break" ;
 ```
 
 `for` and `break` move from `[kw.future]` to `[kw.reserved]`. `yield` leaves `[kw.future]` and is an ordinary name, so that it can be the name of the operation.
@@ -204,9 +204,12 @@ In `[grammar.decl]`, the implementations of operations in a handler lose `[ "sus
 
 ## Diagnostics
 
-- E3113: `break` outside a `for` (``break` is only allowed inside `for``), including inside an anonymous function or a local fn in the body of a `for`.
+- E3113: `break` outside a `for` (``break` is only allowed inside `for``), including inside an anonymous function, a local fn or the right side of another `for` in the body of a `for`.
 - E4016: a capability of Yield used by a release, from its R or from a field of the handler (``a release cannot `yield` ``).
 - E4017: an implementation written `suspend fn`, with or without `resume` (``the implementation of `wait` cannot take `resume` ``), with a code action that rewrites it when `resume` is called directly once at the end.
+- E3001: the right side of `<-` in a `for` is not a function. Only this error is reported for it, with the helps above.
+- E4303: for a `for`, the reason is ``this `for` may suspend``, and the help also proposes a function of its own.
+- E2201: the message says "the bundled sources".
 - Retired: E4305, and E4004 from 0.30.
 
 ## Compatibility
@@ -246,6 +249,8 @@ In `[grammar.decl]`, the implementations of operations in a handler lose `[ "sus
 - Define tasks and groups on top of `Generator`, so that a program could write its own. It needs operations with type parameters (E1213), effects with set parameters (E4009) and a number of generators decided at run time (E4405) in the language, only for this. `Task.Group` and `Task.Background` stay built in, beside `Generator`.
 - Keep `next` for std only, and let programs use generators only through `for`. A program could not walk two sequences in step, pass a value in at each `yield`, or let several tasks take from one sequence without a task and a Queue for each. What this would avoid is settled by rules instead: calls wait in order, an ended generator gives its result again, and closing is not an operation.
 - Discard the input of the first `next`. A value passed by the program would reach nothing.
+- `for` as a statement only. The body of an anonymous function or an arm would need a block around it, and the value of a block that ends with a `for` a rule of its own.
+- Do not count a `for` whose generator and body do not suspend as a call that may suspend (E4303). It would be a rule for `for` alone, and the same code written with `next` would still be E4303.
 - Remove the input of `next`. The type would be `Yield[Y]`, with fewer rules, but an answer would have to go through State, and the types would not catch a step that forgets to set it. Adding the input later would add a type argument to Yield and Generator, which is a breaking change.
 - Make `next` on an ended generator a defect, or prevent it by types. A defect is a mistake found only at run time, while giving the same result again is well defined; types would need values that can be used at most once, which the language does not have.
 - Make `yield` from a task a defect, or forbid a task to capture the capability. Forbidding it by types needs a constraint that a set does not contain a capability, because the combinators take the R of their tasks as a type parameter. Letting tasks yield in order is well defined, and lets a generator hand out values that are produced concurrently.

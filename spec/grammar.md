@@ -151,15 +151,15 @@ effect_item = type_ref [ "[" type { "," type } "]" ] | upper_name   (* an effect
 
 ```ebnf
 block      = "{" { stmt NL } "}"
-stmt       = binding | effect_alias | local_fn | ensure_stmt | for_stmt | expr
+stmt       = binding | effect_alias | local_fn | ensure_stmt | expr
 binding    = pattern [ ":" type ] "=" expr
 effect_alias = lower_name "<-" type_ref [ "[" type { "," type } "]" ]
 local_fn   = "fn" lower_name "(" [ params ] ")" [ signature ] block
 ensure_stmt = "ensure" ( pattern "=" expr [ "where" expr ] | expr ) "instead" block   (* experimental ensure; [fn.ensure] *)
-for_stmt   = "for" pattern "<-" expr block
 
 expr       = "fail" expr
            | "assert" expr
+           | "for" pattern "<-" expr block
            | "break"
            | pipe_expr { ( "escape" | "match" ) "{" { arm NL } "}" }
 
@@ -207,7 +207,7 @@ lambda_param = pattern [ ":" type ]
 - Inside the parameter list of a lambda, a `|` at bracket depth zero closes the list, and the `error_set` of a function type there has one item. Two or more items are written inside parentheses (`"(" type ")"`).
 - `||` in operand position is a lambda without parameters; after an operand it is the operator of `or_expr`.
 
-- When the last statement of a block is an expression, its value is the value of the block. When the last statement is a binding or a for_stmt, the value of the block is `()`. The last statement cannot be a local_fn (E1214).
+- When the last statement of a block is an expression, its value is the value of the block. When the last statement is a binding, the value of the block is `()`. The last statement cannot be a local_fn (E1214).
 - Whether a statement is a binding or an expression is decided by whether a sequence that reads as a pattern is immediately followed by `=` or `:`.
 - Experimental (`ensure`). A statement that starts with `ensure` is an ensure_stmt (`ensure` and `instead` are reserved words, `[kw.reserved]`). It has the pattern form when a sequence that reads as a pattern follows `ensure` and is immediately followed by `=` or `:`, as a binding is told from an expression; otherwise it has the Bool form. A type annotation on its pattern cannot be written: a `:` there is a syntax error (E1101, expected `=`). A left side that does not read as a pattern (`ensure a + b = 1 instead { .. }`) is E1111, as for a binding. A line that starts with `where` does not continue the previous line (`[lex.continuation]`), so a long pattern form is split inside brackets.
 - An effect_alias is a statement (8.2). Whether a statement is an effect_alias is decided by whether a lower_name is immediately followed by `<-`.
