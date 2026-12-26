@@ -8,7 +8,10 @@ The handlers `Group`, `Background`, `Deferred`, `Semaphore` and `Queue`, and `jo
 
 - A task runs on a fiber: a lightweight unit of execution that switches cooperatively on a single thread. Fibers are not parallel, so tasks are faster only when waits can overlap. Splitting a computation that does not wait into tasks does not change the total time (for parallelism, see 11.7).
 - A task runs until it waits for something that is not there yet: an operation whose result is not ready, or a completion of the host. A call that does not wait does not switch tasks.
-- The tasks that can run run in the order in which they became able to run: a started task when its starter next waits, and a waiting task when its wait is answered.
+- The tasks that can run run in the order in which they became able to run.
+  - A started task becomes able to run when the task that started it next waits or ends. Several tasks started before that do so in the order in which they were started.
+  - A waiting task becomes able to run when its wait is answered. When several waits are answered at once (`close` of a Queue, the end of a task that several tasks join), they are answered in the order in which they started to wait.
+  - A waiting task that is interrupted becomes able to run at that point. The tasks of a group or a background are interrupted in the order in which they were started. When a task of a group fails, the body is interrupted after them.
 - When it switches tasks, the runtime MAY take the completions that the host has delivered (`[ext.call]`). How often it does is unspecified, but a delivered completion is taken after a bounded number of switches, so tasks that keep waking each other cannot keep the host out.
 - A suspension point is a call to a suspend operation that requires Async. Interruptions take effect there (11.5).
 - So programs are written on the assumption that a switch to another task can happen at any call that can suspend. A stretch with no call that can suspend runs atomically. `st.set(st.get() + 1)` is atomic, but in `x = st.get(); helper(); st.set(x + 1)` other tasks can run in between unless the R of `helper` is Immediate.
@@ -152,7 +155,7 @@ users = Task.map(ids, |id| fetch(id))
 - What is no longer continued is closed: it is interrupted. A task of a group is interrupted when the body of its group ends, and when a sibling in its group fails. So are a generator whose with ends (`[api.std.generator]`) and the code inside an exhausted with (`[dyn.suspend]`). A task of a background is interrupted only when the with of the background is interrupted from outside, including a task started after that interruption (11.3). There is no function that interrupts a task. To stop one task, start it in a group of its own and end the with of that group, or pass it a stop signal with a Deferred (11.8).
 - An interruption takes effect when the target task reaches its next suspension point.
 - An interrupted task unwinds from that point. For the withs along the way, the releases of the handlers run from the inside out.
-- A task is not interrupted while a release is running, except by exhaustion (`[dyn.with]`). The interruption takes effect after the running release finishes. The release of a background passes the interruption on to its tasks (11.3).
+- A task is not interrupted while a release is running, except by local exhaustion (`[dyn.with]`). The interruption takes effect after the running release finishes. The release of a background passes the interruption on to its tasks (11.3).
 - An interruption that has arrived continues as unwinding until it reaches the frame that catches it (the release of a group or a background, or the top level of the program). Even if the task returns to normal processing along the way, for example because escape receives the failure of an inner group, it is interrupted again at the next suspension point.
 
 ## 11.6 Causes of failure `[task.cause]`
