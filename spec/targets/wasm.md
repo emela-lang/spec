@@ -15,8 +15,8 @@ This section defines what can be observed about the component emitted with `--ta
 
 ## 16.8.2 Running `[target.wasm.run]`
 
-- `emela run` writes `main.wasm` and then runs it with `wasmtime run -S p3=y main.wasm <args...>`. The arguments written after `--` are passed as they are, after `main.wasm`. Standard input is inherited. wasmtime provides the WASI 0.3 features, which need wasmtime 49 or later.
-- When the program is an HTTP service, `emela run` runs `wasmtime serve -S p3=y,cli=y main.wasm`. The arguments written after `--` are passed to wasmtime before `main.wasm`.
+- `emela run` writes `main.wasm` and then runs it with `wasmtime run -S p3=y,inherit-env=y main.wasm <args...>`. The arguments written after `--` are passed as they are, after `main.wasm`. Standard input and the environment variables are inherited. wasmtime provides the WASI 0.3 features, which need wasmtime 49 or later.
+- When the program is an HTTP service, `emela run` runs `wasmtime serve -S p3=y,cli=y,inherit-env=y main.wasm`. The arguments written after `--` are passed to wasmtime before `main.wasm`.
 - When `main.wasm` imports `wasi:sockets/types@0.3.0`, `emela run` and `emela test` also pass `-S inherit-network=y,allow-ip-name-lookup=y` to wasmtime, before `main.wasm`. Otherwise they do not, and the program has no access to the network.
 - The wasmtime used is the executable in the environment variable `EMELA_WASMTIME` if it is not empty, and otherwise `wasmtime` on PATH.
 - If wasmtime cannot be started, it is E9101. When it is not found, the message is ``` `<executable>` not found ```, with the note `install Wasmtime 49 or later and add it to PATH, or set EMELA_WASMTIME to the wasmtime executable`. When it cannot be started for any other reason, the message is ``` cannot start `<executable>`: <reason> ```. `<executable>` is the value of `EMELA_WASMTIME` or `wasmtime`.
