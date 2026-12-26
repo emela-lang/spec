@@ -1,14 +1,14 @@
 ---
-title: The capabilities in the fields of a handler are in the R of the with that opens it
+title: The capabilities given to a handler are in the R of the with that opens it
 authors: [Alliana]
 status: draft
 issue:
-touches: [glossary.context, effect.use, effect.with, effect.handler, effect.layer, type.rules, lsp.hover]
+touches: [glossary.context, effect.use, effect.with, effect.handler, effect.layer, type.rules, target, target.native.cc, lsp.hover]
 requires: []
 related: [handler-member-gaps, handler-member-gaps-2, capability-identity]
 ---
 
-# The capabilities in the fields of a handler are in the R of the with that opens it
+# The capabilities given to a handler are in the R of the with that opens it
 
 ## Summary
 
@@ -119,7 +119,7 @@ fn main() -> () fails QueueClosed {
 ### Meaning
 
 - An item of a with captures all the capabilities in the types of the arguments it gives to the init: captures(H) for `H(a)`, captures(E.M(a)) for `E.M(a)`. The R of the with contains them, next to requires(H). What the init does with them does not matter: it can put them in a field, use them, pass them to a handler member it opens, or leave them.
-- The capabilities in a type are those that a closure capturing a value of that type captures: also inside `List[use Queue[Int]]`, `(use Queue[Int], Int)`, a type with a field of type `use Queue[Int]`, and a capability-bound type. A handler whose init has no parameters captures nothing, whatever its type arguments are.
+- The capabilities in a type are those that a closure capturing a value of that type captures: also inside `List[use Queue[Int]]`, `(use Queue[Int], Int)`, a type with a field of type `use Queue[Int]`, and a capability-bound type. A capability in the uses clause of a function type is not one of them, for a closure as for an item: it enters R where the function is called. A handler whose init has no parameters captures nothing, whatever its type arguments are.
 - The captured capabilities are separate from the requirements. The arguments of init are evaluated outside the with (`[effect.with]`), so a captured capability comes from outside: no item of the same with or layer provides it, it does not decide the initialization order, and it makes no cycle (E4101). This matters when the set has the name of an effect. In the program below, `Named` holds a `Ticket` of the outer `Desk`, and `Loud`, which provides `Desk` in the same with, requires `Label`, which `Named` provides. The program works today and keeps working; if `Desk` were a requirement of `Named`, it would be a cycle:
 
   ```emel
@@ -204,7 +204,7 @@ Changes to the specification:
 - `[effect.with]`: the captured capabilities are not among the requirements that items of the same with satisfy.
 - `[effect.handler]`: requires(H) refers to its definition in `[type.rules]`, and so do the bullets on inner handlers and on `fn name by e`. The bullet on fields of type `use E` says where the capability comes from.
 - `[effect.layer]`: the initialization order is decided from requires(H) as defined in `[type.rules]`, and the captured capabilities remain in the R of the with.
-- `[type.rules]`: captures(H), captures(E.M(a)) and captures(c.M(a)) have one definition, and are added to the R of the rows of with; requires(H) is defined as in Meaning; a layer contributes the captures of its items.
+- `[type.rules]`: captures(H), captures(E.M(a)) and captures(c.M(a)) have one definition, and are added to the R of the rows of with; requires(H) is defined as in Meaning; a layer contributes the captures of its items. The bullet on what a closure captures says that the uses clause of a function type does not count.
 - `[glossary.context]`: the term captures(H).
 - `[lsp.hover]`: the `uses` line of a handler and of a layer also shows the captured capabilities.
 
