@@ -3,7 +3,7 @@ title: Tasks and Queue, without Async and Deferred
 authors: [Alliana]
 status: draft
 issue: emela-lang/spec#46
-touches: [diag.list, glossary.terms, kw.annotation, module.resolution, effect.decl, effect.use, effect.with, effect.handler, effect.async, effect.state, effect.label, effect.host-access, type.fn, type.rules, trait.builtin, task, task.basic, task.group, task.background, task.combinators, task.interrupt, task.cause, task.semaphore, task.queue, task.deferred, dyn.memory, lib.layers, api.std.clock, api.std.task, api.std.semaphore, api.std.queue, api.std.deferred, target.js.event-loop, lsp.completion, lsp.code-action]
+touches: [diag.list, glossary.terms, kw.annotation, module.resolution, effect.decl, effect.use, effect.with, effect.handler, effect.async, effect.state, effect.label, effect.host-access, type.fn, type.rules, trait.builtin, task, task.basic, task.group, task.background, task.combinators, task.interrupt, task.cause, task.semaphore, task.queue, task.deferred, dyn.memory, lib.layers, lib.http-service, api.std.clock, api.std.task, api.std.semaphore, api.std.queue, api.std.deferred, target.js.event-loop, lsp.completion, lsp.code-action]
 requires: [generator, exhaustion]
 related: [handler-field-capability, host-side-effects]
 ---
@@ -12,7 +12,7 @@ related: [handler-field-capability, host-side-effects]
 
 ## Summary
 
-`Task.Group` is renamed `Tasks`, `join` waits as a suspend operation of Tasks, Deferred is removed in favour of Queue, nothing in this chapter requires Async any more, and a task no longer uses its own group. Background and Semaphore stay as they are.
+`Task.Group` is renamed `Tasks`, `join` waits as a suspend operation of Tasks, Deferred is removed in favour of Queue, nothing in this chapter requires Async any more, and a task no longer uses its own group. A task no longer uses its own background either. The rest of Background, and Semaphore, stay as they are.
 
 ```emel
 import Std.Task.{Tasks}
@@ -70,6 +70,7 @@ pub handler Tasks[E, R]: Tasks[E, R]
 - `join` stays a function of `Std.Task`: `@intrinsic pub fn join[A](task: Task[A]) -> A`. It calls the operation `join` of the capability that the type of task records (`[effect.handler]`: the result of `start` records the capability it is called on), with task, and its R is that capability. `t.join()` is the method call of this function (`[type.rules]`), so `t.join()`, `Task.join(t)` and `import Std.Task.{join}` keep working. The function cannot be written in Emela, because a program cannot name the capability that a task records. The operation `join` is called only through this function: calling it through a capability (`tasks.join(t)`) is a compile error (E4409).
 - Tasks has a suspend operation, so it is not Immediate (`[type.effect-bound]`): code that joins a task is not Immediate while the capability is in its R, and a with that closes the Tasks removes the capability and the wait with it.
 - A task cannot use its own group: the exception of `[task.group]` that lets the R of a task contain the capability of its own group is removed. A task that starts a sibling, or that captures and joins a Task of its own group, is E4405, by the rule that already exists (`[effect.escape]`). The same holds for the name Tasks that a group without a name provides, and for a background (`[task.background]`). The sentence that a task cannot capture a Task of its own group stays, and now holds. emela-lang/spec#57 has the same rule.
+- No task is started while the release of a background waits: only its tasks still run then, and they cannot use it. `[task.background]` and `[api.std.task]` no longer describe that case. A task started with the Spawn that `Http.serve` provides cannot start further tasks with it after the response (`[lib.http-service]`): it opens a group or a background of its own, and the launch still waits for them.
 - What a task did with its own group is written in one of these ways:
   - The body joins a task, and starts the next one with its value.
   - A task opens a group of its own, and joins the tasks that it started in it.
@@ -164,10 +165,10 @@ pub effect Queue[A] {
 - Renames: `Task.Group` and `TaskGroup` become `Tasks`, `poll` of Queue becomes `try_take`. Mechanical, with code actions.
 - Deferred is removed. The uses in the table have a rewrite; one value received by several tasks has none (std and the examples have no such use).
 - `take` fails with QueueClosed, and `await` of a Deferred did not fail. A program that waits on a queue it never closes (the first result of `race`, a signal that a task is ready) escapes QueueClosed where it takes, as `race` above does with `panic`.
-- A task that starts a sibling, or joins a Task of its own group or passes it on, is E4405. The replacements are above, and none is mechanical. std has no such task.
+- A task that starts a sibling, in a group or in a background (also the one of `Http.serve`), or joins a Task of its own group or passes it on, is E4405. The replacements are above, and none is mechanical. std has no such task.
 - Async leaves the R of `join`, groups, backgrounds, Semaphore and the combinators. A uses clause that names Async only for them still compiles (a declared R MAY be larger), and the linter can say it is no longer needed. More programs compile: a closed group in an Immediate context, and the combinators given functions whose R is Immediate.
 - Async and `Io` leave the R of a with that opens TestClock, so it can be opened where Immediate is required. When nothing else is in its R, the with is Immediate, and tasks outside it no longer run while it sleeps. The code inside observes the same times, unless tasks outside use the same `State[Instant]`: two tasks that each open TestClock on one State and sleep 10 and 5 now end at 10 and 15, not at 10 and 5.
-- Background, Semaphore and the rest of Queue do not change for programs.
+- Apart from that, Background, Semaphore and the rest of Queue do not change for programs.
 - It lands in 0.30 as a breaking change, without an experimental feature, together with handler-field-capability, generator, exhaustion and concurrency-primitives, on top of host-side-effects (emela-lang/spec#56). They depend on each other, and a feature that a module enables cannot choose the runtime and the version of std, which the whole program shares. The old forms are compile errors from 0.30, with code actions where the rewrite is mechanical.
 
 ## Implementation
