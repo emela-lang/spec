@@ -40,7 +40,7 @@ fn load_profile(id: Int) -> Profile uses { Http } {
 #### Async
 
 - The rule that calling a suspend fn of a capability held in a field in release makes Async a requirement of the handler (`[effect.use]`, `[effect.handler]`) is removed. The capability of the field is already a requirement of the handler (handler-field-capability), and an effect with a suspend operation is not Immediate, so the R of the with already shows that leaving it may wait. Waiting for a task or a queue is not waiting for the host.
-- `[effect.decl]`, in the list of what may suspend (E4303): a with item that opens a handler whose init or release may suspend, as the list already says for a handler member declared `suspend handler`.
+- `[effect.decl]`, in the list of what may suspend (E4303): a with item that opens a handler whose init or release may suspend, as the list already says for a handler member declared `suspend handler`. An init or a release is judged by the two conditions for the body of an fn operation. The releases of `Tasks` and `Task.Background` wait for their tasks and have no body to judge, so the list names them. The items `L by H(...)` and the items of a layer are included.
 - Nothing in `[task]` requires Async: starting a task, a group, a background, `join`, a Semaphore and the combinators add no Async. The R of the with of a group or a background is the R of its tasks. Async comes only from waiting for the host (`[effect.async]`): a call of an `@external suspend fn`.
 - `sleep` of TestClock does not require Async (`[effect.state]`, `[api.std.clock]`). It waits for the runtime itself, which advances the time. It was an external function only because the runtime was outside Emela. The R of a with that opens TestClock is `State[Instant]`. SystemClock waits for the host, and requires Async as before.
   - How the time advances does not change: when nothing else can run, the sleep that ends first is woken and the time moves to its end.
@@ -129,7 +129,7 @@ pub effect Queue[A] {
 
   | With a Deferred | With a Queue |
   |---|---|
-  | The first of several results (`race`) | A queue with a capacity of 1, `try_offer` from each task, `take` |
+  | The first of several results (`race`) | A queue with a capacity of 1, `try_offer` of an Exit from each task, `take` |
   | A signal that a task is ready, with a value | `offer` and `take` |
   | A signal to stop, checked at each step | `close`, and `is_closed` at each step |
   | A signal to stop, awaited | `close`; the waiting `take` fails with QueueClosed |
@@ -142,20 +142,26 @@ pub effect Queue[A] {
 
   ```emel
   pub fn race[A, E, R](fs: List[fn() -> A fails E uses { R }]) -> A fails E uses { R } {
-    with first = Queue(capacity: 1), tasks = Tasks {
-      List.map(fs, |f| tasks.start(|| first.try_offer(f())))
+    ended = with first = Queue(capacity: 1), tasks = Tasks {
+      List.map(fs, |f| tasks.start(|| first.try_offer(Exit.attempt(f))))
       first.take() escape {
         QueueClosed -> panic("the queue of race is never closed")
       }
     }
+    ended match {
+      Success(value) -> value
+      Failure(cause) -> Cause.raise(cause)
+    }
   }
   ```
 
+- The first to finish decides the result of `race`, as `[task.combinators]` says. Written with `first.try_offer(f())`, it would not: the order of tasks is fixed (`[task.basic]`), so in `Task.race([|| 42, || fail Boom])` the second task runs and fails before the body takes the 42, and its failure is the failure of the group. With `Exit.attempt`, a failure is a value like any other, and only the first one counts. `timeout` had the same fault, when the time ran out and f failed before the body took the `None`, and is written in the same way.
 - A function given to them whose R is Pure gives a call whose R is Pure (`Pure` of host-side-effects, emela-lang/spec#56): `Task.map(xs, f)` with a pure f can run in an Immediate context and on another thread.
 
 ## Diagnostics
 
 - [ ] E4409: the operation `join` of Tasks called through a capability (``call it as `task.join()` ``).
+- [ ] E4303: the reasons ``the init of handler `Waits` may suspend`` and ``the release of handler `Waits` may suspend``, the second also for `Tasks` and `Background`.
 - [ ] E4405: also a task whose R contains the capability of its own group or background, or the name of the effect that it provides.
 - [ ] E2115: `Task.Group`, `TaskGroup` and `Group` (``renamed `Tasks` ``), `Deferred` (with the rewrite of the table above in the help), `poll` of Queue (``renamed `try_take` ``). The renames come with code actions.
 - [ ] The defect `task group was used after it closed` becomes `tasks were used after they closed`.
@@ -168,6 +174,9 @@ pub effect Queue[A] {
 - A task that starts a sibling, in a group or in a background (also the one of `Http.serve`), or joins a Task of its own group or passes it on, is E4405. The replacements are above, and none is mechanical. std has no such task.
 - Async leaves the R of `join`, groups, backgrounds, Semaphore and the combinators. A uses clause that names Async only for them still compiles (a declared R MAY be larger), and the linter can say it is no longer needed. More programs compile: a closed group in an Immediate context, and the combinators given functions whose R is Immediate.
 - Async and `Io` leave the R of a with that opens TestClock, so it can be opened where Immediate is required. When nothing else is in its R, the with is Immediate, and tasks outside it no longer run while it sleeps. The code inside observes the same times, unless tasks outside use the same `State[Instant]`: two tasks that each open TestClock on one State and sleep 10 and 5 now end at 10 and 15, not at 10 and 5.
+- An fn operation that opens a handler whose init or release may suspend, or a group or a background, while its R is not Immediate is E4303. Such a program compiled, and the operation returned a broken value when it had to wait. The operation is declared `suspend fn`.
+- Without Async in its R, a with that waits only for what is made inside it (a group, a Queue, a call of a combinator) is Immediate when nothing else in its R may suspend. It then runs to its end before a task outside it runs (exhaustion). The order of effects, such as output or a shared State, can change: when two tasks each pass values between two tasks of their own through a Queue, their outputs were interleaved, and now all of the first comes before the second.
+- `race` and `timeout` return the first result where a failure right after it used to win (`Task.race([|| 42, || fail Boom])` is 42, and failed with Boom). A defect of a later task is no longer seen either, except one in a release.
 - Apart from that, Background, Semaphore and the rest of Queue do not change for programs.
 - It lands in 0.30 as a breaking change, without an experimental feature, together with handler-field-capability, generator, exhaustion and concurrency-primitives, on top of host-side-effects (emela-lang/spec#56). They depend on each other, and a feature that a module enables cannot choose the runtime and the version of std, which the whole program shares. The old forms are compile errors from 0.30, with code actions where the rewrite is mechanical.
 

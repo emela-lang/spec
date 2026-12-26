@@ -762,13 +762,13 @@ Concurrency (`[task]`). Used with `import Std.Task.{Tasks}`.
 | `Background` | `@intrinsic handler Background[E, R]: Spawn[E, R]`, `init(on_failure: fn(Cause[E]) -> () uses { R })` | intrinsic | When the body ends, waits until the tasks have ended. It does not close, so a start on it is never a defect. A failure of a task goes to `on_failure` (`[task.background]`) |
 | `join` | `join[A](task: Task[A]) -> A` | intrinsic | Waits for the task to finish and returns its value |
 | `all` | `all[A, E, R](fs: List[fn() -> A fails E uses { R }]) -> List[A] fails E uses { R }` | Emela | Runs all of them concurrently and collects the results in the original order |
-| `race` | `race[A, E, R](fs: List[fn() -> A fails E uses { R }]) -> A fails E uses { R }` | Emela | Takes the first one to finish and interrupts the rest |
+| `race` | `race[A, E, R](fs: List[fn() -> A fails E uses { R }]) -> A fails E uses { R }` | Emela | Takes the first one to finish, a value or a failure, and interrupts the rest |
 | `both` | `both[A, B, E, R](f: fn() -> A fails E uses { R }, g: fn() -> B fails E uses { R }) -> (A, B) fails E uses { R }` | Emela | Runs the two concurrently and returns a pair |
 | `map` | `map[A, B, E, R](xs: List[A], f: fn(A) -> B fails E uses { R }) -> List[B] fails E uses { R }` | Emela | Applies `f` to each element concurrently |
 | `timeout` | `timeout[A, E, R](ms: Int, f: fn() -> A fails E uses { R }) -> Option[A] fails E uses { Clock, R }` | Emela | Waits up to `ms` milliseconds. If `f` does not finish in time, interrupts it and returns `None` |
 
 - `all` and `map` start all tasks first, then join them in the original order.
-- `timeout` starts a task that puts `Some(f())` into a Queue and a task that waits ms with Clock and then puts None, and returns whichever was put first. Time is measured with the Clock handler at the call site, so inside TestClock it is measured in virtual time.
+- `timeout` starts a task that puts `Some(Exit.attempt(f))` into a Queue and a task that waits ms with Clock and then puts None, and whichever was put first is the result: the value of f as `Some`, the failure of f, or `None` (`[task.combinators]`). Time is measured with the Clock handler at the call site, so inside TestClock it is measured in virtual time.
 
 ### Std.Exit (`std/exit.emel`) `[api.std.exit]`
 

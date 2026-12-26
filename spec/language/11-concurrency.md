@@ -125,22 +125,27 @@ The combinators are written in plain Emela on top of `Tasks` and `Queue` as part
 | Function | Type | Meaning |
 |---|---|---|
 | `all` | `all[A, E, R](fs: List[fn() -> A fails E uses { R }]) -> List[A] fails E uses { R }` | Runs all of them concurrently and collects the results in the original order. If one fails, interrupts the rest and fails |
-| `race` | `race[A, E, R](fs: List[fn() -> A fails E uses { R }]) -> A fails E uses { R }` | Takes the first one to finish and interrupts the rest. If the first one to finish is an error, fails with that error |
+| `race` | `race[A, E, R](fs: List[fn() -> A fails E uses { R }]) -> A fails E uses { R }` | Takes the first one to finish and interrupts the rest. If the first one to finish failed, fails with its cause |
 | `both` | `both[A, B, E, R](f: fn() -> A fails E uses { R }, g: fn() -> B fails E uses { R }) -> (A, B) fails E uses { R }` | Runs two functions of different types concurrently and returns a pair. If one fails, interrupts the other and fails |
 | `map` | `map[A, B, E, R](xs: List[A], f: fn(A) -> B fails E uses { R }) -> List[B] fails E uses { R }` | Applies f to each element concurrently and collects the results in the original order |
 | `timeout` | `timeout[A, E, R](ms: Int, f: fn() -> A fails E uses { R }) -> Option[A] fails E uses { Clock, R }` | Waits for f for up to ms milliseconds. Some if it finishes in time, otherwise interrupts f and returns None. To make it a failure, add `Option.or_fail` |
 
 ```emel
 pub fn race[A, E, R](fs: List[fn() -> A fails E uses { R }]) -> A fails E uses { R } {
-  with first = Queue(capacity: 1), tasks = Tasks {
-    List.map(fs, |f| tasks.start(|| first.try_offer(f())))
+  ended = with first = Queue(capacity: 1), tasks = Tasks {
+    List.map(fs, |f| tasks.start(|| first.try_offer(Exit.attempt(f))))
     first.take() escape {
       QueueClosed -> panic("the queue of race is never closed")
     }
   }
+  ended match {
+    Success(value) -> value
+    Failure(cause) -> Cause.raise(cause)
+  }
 }
 ```
 
+- The first to finish decides the result of `race`, and nothing that ends after it changes that: its value or its cause goes into the queue as an Exit (11.6), so a task that fails later, before the others are interrupted, does not fail the group. `timeout` is written in the same way: `None` is the result when the time runs out before f ends, even if f fails before it is interrupted. A defect in the release of an interrupted task is still the result, as in any group (11.2).
 - Everyday code needs only the combinators. A group and start appear only in more involved forms, such as joining partway or using a Queue.
 
 ```emel
