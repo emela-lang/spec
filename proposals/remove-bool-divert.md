@@ -101,12 +101,12 @@ In `[type.rules]`:
 
 ## Diagnostics
 
-- [ ] `E3204`: the operand of postfix `!` is not `Option`, `Result` or `Never`. The help for `!` on the right operand of a comparison (`count > 0!`), which suggested `(count > 0)!`, is removed: that form applies `!` to a `Bool`. E3204 has no help
-- [ ] `E3205`: the operand of postfix `?` does not have `Option.Missing` as a concrete tag in its error set. Its help for `?T?` is unchanged
-- [ ] `E3206`, `E3207`: retired. Their numbers are not reused (`[diag]`), and their rows stay in `[diag.list]`, marked retired: they are the last codes of E32xx, so a table without them would not show that the numbers are taken
-- [ ] `W3203`: only `Option.Missing`. The help is ``= help: return `Option`, or turn it into a named error with `escape` ``
-- [ ] `E3001`: the help that suggests `(!flag)!` for `!flag!` is removed. The help for a comparison whose right operand is a postfix operator suggests the parenthesized comparison only for `?` and `?T?` (`(x == e)?T?`), since `(x == opt)!` applies `!` to a `Bool`
-- [ ] `E2101`, `E2102`: in a module that does not enable `option-error-operators`, the names not found are `Result`, `Ok`, `Err` and `Option.Missing` (the item on E1109 under the table of `[diag.list]`)
+- `E3204`: the operand of postfix `!` is not `Option`, `Result` or `Never`. The help for `!` on the right operand of a comparison (`count > 0!`), which suggested `(count > 0)!`, is removed: that form applies `!` to a `Bool`. E3204 has no help
+- `E3205`: the operand of postfix `?` does not have `Option.Missing` as a concrete tag in its error set. Its help for `?T?` is unchanged
+- `E3206`, `E3207`: retired. Their numbers are not reused (`[diag]`), and their rows stay in `[diag.list]`, marked retired: they are the last codes of E32xx, so a table without them would not show that the numbers are taken
+- `W3203`: only `Option.Missing`. The help is ``= help: return `Option`, or turn it into a named error with `escape` ``
+- `E3001`: the help that suggests `(!flag)!` for `!flag!` is removed. The help for a comparison whose right operand is a postfix operator suggests the parenthesized comparison only for `?` and `?T?` (`(x == e)?T?`), since `(x == opt)!` applies `!` to a `Bool`
+- `E2101`, `E2102`: in a module that does not enable `option-error-operators`, the names not found are `Result`, `Ok`, `Err` and `Option.Missing` (the item on E1109 under the table of `[diag.list]`)
 
 ## Compatibility
 

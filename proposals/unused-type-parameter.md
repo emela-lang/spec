@@ -99,7 +99,7 @@ warning[W0305]: type parameter `A` of `f` does not appear in its signature
 
 ## Diagnostics
 
-- [x] W0305: new. A type warning, so it is in W03xx (`[diag.bands]`). W0305 is not used in `[diag.list]`, `proposals/`, the local drafts or `crates/`.
+- W0305: new. A type warning, so it is in W03xx (`[diag.bands]`). W0305 is not used in `[diag.list]`, `proposals/`, the local drafts or `crates/`.
 
 ## Compatibility
 

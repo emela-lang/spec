@@ -36,7 +36,7 @@ The bodies `todo()` type-check in every position used: an operation's body, a su
 
 ## Diagnostics
 
-- [x] No diagnostic is added or changed.
+- No diagnostic is added or changed.
 
 ## Compatibility
 

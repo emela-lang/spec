@@ -86,8 +86,8 @@ Replace "`emela test` runs the launcher module with node." with "`emela test` ru
 
 ## Diagnostics
 
-- [x] W0902 (new): `EMELA_NODE` was read
-- [x] E0904: its meaning, message and note follow the JS host and its minimum version
+- W0902 (new): `EMELA_NODE` was read
+- E0904: its meaning, message and note follow the JS host and its minimum version
 
 ## Compatibility
 

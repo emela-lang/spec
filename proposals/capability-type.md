@@ -155,9 +155,9 @@ type       = ...
 
 ## Diagnostics
 
-- [x] E0408, E0409, E0410: retired
-- [x] An operation of F called on a value of type `use E`: E0401 (as now)
-- [x] `use E` where E is not an effect: E0217
+- E0408, E0409, E0410: retired
+- An operation of F called on a value of type `use E`: E0401 (as now)
+- `use E` where E is not an effect: E0217
 
 ## Compatibility
 

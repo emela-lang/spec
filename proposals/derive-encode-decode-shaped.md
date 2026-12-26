@@ -371,12 +371,12 @@ In #3, record that Encode, Decode and Shaped are derived by the compiler with th
 
 ## Diagnostics
 
-- [x] E0326: widen the list of derivable traits. A user trait declared with one of these names is E0326, as now.
-- [x] E0336: `derive Decode` and `derive ObjectKey` on an opaque type.
-- [x] E0339: a form that cannot derive `ObjectKey`.
-- [x] E0337: a repeated key or tag after `@key` and `@tag`.
-- [x] E0338: the place and the argument of `@key` and `@tag`.
-- [x] W0303: derived Encode, Decode and Shaped are also subject to "never required anywhere". Passing a value to a function with the bound (`Json.encode(view)`) counts as requiring it.
+- E0326: widen the list of derivable traits. A user trait declared with one of these names is E0326, as now.
+- E0336: `derive Decode` and `derive ObjectKey` on an opaque type.
+- E0339: a form that cannot derive `ObjectKey`.
+- E0337: a repeated key or tag after `@key` and `@tag`.
+- E0338: the place and the argument of `@key` and `@tag`.
+- W0303: derived Encode, Decode and Shaped are also subject to "never required anywhere". Passing a value to a function with the bound (`Json.encode(view)`) counts as requiring it.
 
 ## Compatibility
 

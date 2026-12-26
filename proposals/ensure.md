@@ -122,12 +122,12 @@ The rewrite gives all of them (above). No rule is added to `[type.rules]`.
 
 ## Diagnostics
 
-- [ ] E1116 (new): an ensure statement written as the last statement of its block (`[fn.ensure]`). It has no rest to run. ``this `ensure` has nothing after it`` with ``= help: write after it the statements that run when the condition holds``.
-- [ ] W3101: for the `_` arm of the pattern form without a guard, it points at the `instead` and its block, and adds ``= help: the pattern always matches; write it as a binding``.
-- [ ] E3108: when the feature is enabled, the help also names the ensure statement: ``= help: use `match` or `ensure ... instead` to handle the other cases``.
-- [ ] E1109: in a module that does not enable `ensure`, an ensure statement written there is E1109 at `ensure`, with ``= note: experimental feature `ensure` `` and ``= help: enable it with `ensure = true` in the `[experimental]` of `Pome.toml`, or with `--experimental-ensure` `` (and not W1001 on its `ensure` or `instead`).
-- [ ] W1001: until 0.30, in a module that does not enable `ensure`, `ensure` or `instead` written as an identifier is W1001 (`[kw.future]`), except on an ensure statement reported with E1109 above.
-- [ ] E1101, E1102, E1111: `ensure` or `instead` written as an identifier (when reserved), a missing `instead` or block after an ensure statement, a `:` after its pattern, and a left side that does not read as a pattern use the existing messages.
+- E1116 (new): an ensure statement written as the last statement of its block (`[fn.ensure]`). It has no rest to run. ``this `ensure` has nothing after it`` with ``= help: write after it the statements that run when the condition holds``.
+- W3101: for the `_` arm of the pattern form without a guard, it points at the `instead` and its block, and adds ``= help: the pattern always matches; write it as a binding``.
+- E3108: when the feature is enabled, the help also names the ensure statement: ``= help: use `match` or `ensure ... instead` to handle the other cases``.
+- E1109: in a module that does not enable `ensure`, an ensure statement written there is E1109 at `ensure`, with ``= note: experimental feature `ensure` `` and ``= help: enable it with `ensure = true` in the `[experimental]` of `Pome.toml`, or with `--experimental-ensure` `` (and not W1001 on its `ensure` or `instead`).
+- W1001: until 0.30, in a module that does not enable `ensure`, `ensure` or `instead` written as an identifier is W1001 (`[kw.future]`), except on an ensure statement reported with E1109 above.
+- E1101, E1102, E1111: `ensure` or `instead` written as an identifier (when reserved), a missing `instead` or block after an ensure statement, a `:` after its pattern, and a left side that does not read as a pattern use the existing messages.
 
 ## Compatibility
 
