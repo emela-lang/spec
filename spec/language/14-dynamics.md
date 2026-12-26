@@ -10,6 +10,7 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
 - An if, `&&` and `||` are evaluated as a match (`[fn.if]`, `[fn.operator]`). So `&&` and `||` do not evaluate the right side when the left side determines the result.
 - Experimental (`option-error-operators`). `expr!` evaluates `expr` and then matches on its value, and `expr?` is evaluated as the escape around `expr` that it stands for (`[error.escape]`).
 - Experimental (`ensure`). An ensure statement and the rest of its block are evaluated as an if or a match (`[fn.ensure]`). So only one of the rest and the instead block is evaluated.
+- Experimental (`block-decorator`). A `do` expression is evaluated as its desugared calls (`[fn.do]`). Each call evaluates its callee and explicit arguments from left to right before calling; an inner `do` lives inside the outer anonymous function and evaluates its callee and arguments only when, and as many times as, the outer call invokes that function.
 
 ## 14.2 Running a with `[dyn.with]`
 

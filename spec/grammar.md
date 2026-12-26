@@ -177,7 +177,7 @@ primary    = literal | lower_name | upper_name | type_ref | "self" | "Self"
            | "(" expr ")"
            | "(" expr "," expr { "," expr } ")"
            | "[" [ expr { "," expr } [ "," ".." expr ] ] "]"
-           | block | if_expr | with_expr | loop_expr
+           | block | if_expr | with_expr | loop_expr | do_expr
 
 args       = arg { "," arg } [ "," ".." expr ]
            | ".." expr
@@ -191,7 +191,10 @@ loop_expr  = "loop" lower_name "(" [ loop_param { "," loop_param } ] ")" [ signa
 loop_param = lower_name ":" [ expr ]
 with_item  = [ lower_name "=" ] supply [ "by" by_right ]                 (* by is in 8.9 *)
 by_right   = supply
-lambda     = ( "||" | "|" [ lambda_param { "," lambda_param } ] "|" ) expr
+do_expr    = "do" postfix lambda_params { NL } do_body         (* experimental block-decorator; [fn.do] *)
+do_body    = do_expr | block
+lambda     = lambda_params expr
+lambda_params = "||" | "|" [ lambda_param { "," lambda_param } ] "|"
 lambda_param = pattern [ ":" type ]
 ```
 
@@ -207,6 +210,7 @@ lambda_param = pattern [ ":" type ]
 - When the last statement of a block is an expression, its value is the value of the block. When the last statement is a binding, the value of the block is `()`. The last statement cannot be a local_fn (E1214).
 - Whether a statement is a binding or an expression is decided by whether a sequence that reads as a pattern is immediately followed by `=` or `:`.
 - Experimental (`ensure`). A statement that starts with `ensure` is an ensure_stmt (`ensure` and `instead` are reserved words, `[kw.reserved]`). It has the pattern form when a sequence that reads as a pattern follows `ensure` and is immediately followed by `=` or `:`, as a binding is told from an expression; otherwise it has the Bool form. A type annotation on its pattern cannot be written: a `:` there is a syntax error (E1101, expected `=`). A left side that does not read as a pattern (`ensure a + b = 1 instead { .. }`) is E1111, as for a binding. A line that starts with `where` does not continue the previous line (`[lex.continuation]`), so a long pattern form is split inside brackets.
+- Experimental (`block-decorator`). `do` is a reserved word (`[kw.reserved]`) and starts a `do_expr` (`[fn.do]`). A `do` that no `postfix` follows does not start a `do_expr`: it is E1102 at `do`, as a reserved word where an expression is expected. A line break MUST NOT precede `lambda_params`: outside brackets, `|` and `||` at the start of a line start a new statement (`[lex.continuation]`), and inside `(` or `[`, a line break before `lambda_params` is a syntax error (E1101). Zero or more `NL` tokens (including blank lines and comment-only lines) are consumed between `lambda_params` and `do_body`; `do` does not continue the previous line (`[lex.continuation]`). When the `postfix` callee is a call expression (not enclosed in parentheses), a named argument in its outermost argument list is a compile error (E1107), and `..expr` there is a compile error (E1104). Because `primary` includes `block`, `if_expr`, `with_expr`, `loop_expr` and `do_expr`, those forms are also syntactically accepted as `postfix` callees.
 - An effect_alias is a statement (8.2). Whether a statement is an effect_alias is decided by whether a lower_name is immediately followed by `<-`.
 - To call an operation of `use X` in place, wrap it in parentheses: `(use X).op(...)`. Writing `.` or `(` directly after `use X` is a compile error (E1108).
 - In an argument list, a positional argument cannot follow a named argument.

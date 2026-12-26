@@ -197,6 +197,8 @@ scores
   |> List.fold(from: 0, f: add)
 ```
 
+- Experimental (`block-decorator`). A `do` expression on the right side of `|>` (`x |> do f || { ... }` or `x |> do f(a) || { ... }`) is not a call expression in the source grammar (`[fn.do]`), so `|>` calls the value it returns with `x` (`(do f(a) || { ... })(x)`) rather than injecting `x` into `f`.
+
 ## 6.8 Repetition `[fn.loop]`
 
 - There is no for or while. Repetition is written with recursion, with a loop expression (below), or with functions such as `List.map` and `List.fold`.
@@ -213,6 +215,7 @@ An if, `&&` and `||` are evaluated as a match (`[fn.if]`, `[fn.operator]`), so b
 Experimental (`ensure`). An ensure statement and the rest of its block are evaluated as an if or a match (`[fn.ensure]`), so in a block in tail position, the last expression of the rest and the last expression of the instead block are also tail positions.
 
 - Experimental (`option-error-operators`). The operand of postfix `!` is not a tail position, because the match on its value runs after it. The operand of postfix `?` or `?T?` is inside the target of the escape that the operator stands for (`[error.escape]`), so it is not a tail position either, and the linter treats a call there as a call inside the target of an escape. A call to the name of a loop expression in any of these operands is E3111 (`onto(..)!`, `onto(..)?`, `onto(..)?T?`).
+- Experimental (`block-decorator`). The body of a `do` expression (`[fn.do]`) is the body of an anonymous function passed to a call, so it is not a tail position of an enclosing `fn` or `loop`: a call to the name of a loop expression inside the body is E3111. A `do` expression itself in tail position of a loop expression (`do go(a) || { ... }`) desugars to a tail call (`go(a, || { ... })`), whereas `x |> do go || { ... }` desugars to `(go(|| { ... }))(x)` and is E3111.
 
 The following are not tail positions.
 
@@ -295,3 +298,42 @@ fn build[K, V](pairs: List[(K, V)], count: Int) -> (Map[K, V], List[(K, V)]) {
   - `c` or `v` is evaluated first. In the pattern form, `g` is evaluated only when `v` matches `P`. Only one of the rest and `B` is evaluated (`[dyn.order]`).
   - The tail positions in the rest and in `B` are those of the block (`[fn.loop]`). A call to the name of a loop expression as the last expression of the rest is a call in tail position.
   - The match of the pattern form is exhaustive by its `_` arm. When `P` always matches and there is no guard, the `_` arm is redundant (W3101). With a guard it is not: `ensure n = count(xs) where n > 0 instead { B }` binds and checks at once.
+
+## 6.11 do `[fn.do]`
+
+```emel
+fn send_with_policy(sem: use Semaphore, url: String, payload: String) -> Response
+  fails InvalidUrl | ConnectionFailed | ResponseNotText | TimedOut
+  uses { Clock, Async, Log, Http } {
+  do Task.timeout(5000) ||
+  do with_retry(3) |attempt|
+  do with_span("attempt #{attempt}") || {
+    with _held = sem.Permits(2) {
+      Http.post(url, payload)
+    }
+  }
+    |> Option.or_fail(TimedOut)
+}
+```
+
+- Experimental (`block-decorator`). A `do` expression is written `do callee lambda_params body`, where `callee` is a `postfix` expression, `lambda_params` is `||` or `|params|`, and `body` is another `do` expression or a `block` (`[grammar.expr]`). A line break MUST NOT precede `lambda_params`, and zero or more `NL` tokens (including blank lines and comment-only lines) are consumed between `lambda_params` and `body`. As a `primary`, its closing `}` ends the entire `do` chain, so any following postfix or binary operator, `|>`, `match` or `escape` attaches to the outermost result.
+- Experimental (`block-decorator`). A `do` expression desugars right-associatively into nested calls whose trailing anonymous function fills the last positional argument. For `do d |p| e` (where `|p|` is `||` or `|params|` and `e` is the desugared `body`):
+  - When `d` is a call expression `f(a1, ..., an)` (not enclosed in parentheses), `do d |p| e` is the same as `f(a1, ..., an, |p| e)` (including `f()` as `f(|p| e)`).
+  - Otherwise, `do d |p| e` is the same as `d(|p| e)`.
+
+| Written | Same as |
+|---|---|
+| `do Exit.attempt \|\| { risky_work() }` | `Exit.attempt(\|\| { risky_work() })` |
+| `do State.run(0) \|\| { work() }` | `State.run(0, \|\| { work() })` |
+| `do Task.timeout(5000) \|\| do State.run(0) \|\| { work() }` | `Task.timeout(5000, \|\| State.run(0, \|\| { work() }))` |
+| `do client.with_session(id) \|s\| { work(s) }` | `client.with_session(id, \|s\| { work(s) })` |
+| `do users.each \|u\| { log(u) }` | `users.each(\|u\| { log(u) })` |
+| `do (make_retry(3)) \|\| { work() }` | `(make_retry(3))(\|\| { work() })` |
+
+- Experimental (`block-decorator`). When `d` is a field or method access `x.m`, `d(|p| e)` is the call `x.m(|p| e)` (so method lookup applies as in an ordinary method call, rather than evaluating `x.m` as a value first). To call a factory that returns a wrapper, enclose the call in parentheses (`do (make_retry(3)) || { work() }`) or apply empty parentheses to its result (`do get_wrapper()() || { work() }`).
+- Experimental (`block-decorator`). When `d` is a call expression `f(a1, ..., an)` (not enclosed in parentheses), the trailing anonymous function is appended as its last positional argument, so a named argument in `a1, ..., an` is a compile error (E1107, at the named argument) and `..expr` in `a1, ..., an` is a compile error (E1104, at `..expr`). Calls inside `a1, ..., an` or inside a parenthesized callee (`do (make_retry(max: 3)) || { work() }`) are ordinary calls and MAY use named arguments as usual.
+- Experimental (`block-decorator`). On the right side of `|>` (`[fn.pipe]`), a `do` expression is not a call expression in the source grammar, so `x |> do f(a) || { ... }` is `(do f(a) || { ... })(x)`.
+- Experimental (`block-decorator`). The rewrite gives the following rules; no rule is added to `[fn.args]` or `[type.rules]`.
+  - Evaluation order (`[dyn.order]`): each desugared call evaluates its callee and explicit arguments from left to right before calling. An outer `do`'s callee and arguments run once before the outer call; an inner `do` lives inside the outer anonymous function and evaluates its callee and arguments 0, 1 or many times, whenever the outer call invokes its callback.
+  - Typing (`[type.rules]`): checking arguments in parameter order, expected-type propagation, error and effect polymorphism, quantified capability parameters and capability leak checking (`[effect.escape]`) follow directly from the desugared calls.
+  - Tail position (`[fn.loop]`): `body` is inside an anonymous function passed to a call, so it is not a tail position of an enclosing `fn` or `loop` (E3111 for a call to the loop's name). A `do` expression itself in tail position of `loop go` (`do go(a) || { ... }`) is a tail call to `go`, whereas `x |> do go || { ... }` is not (E3111).
