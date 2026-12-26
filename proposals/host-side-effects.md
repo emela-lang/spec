@@ -1,11 +1,14 @@
 ---
 title: The host effect Io, and pure fn
 authors: [somnicattus]
-status: draft
+status: accepted
 issue:
 touches: [glossary.terms, kw.contextual, kw.non-keyword, module.resolution, module.pome, grammar.decl, effect.decl, effect.with, effect.async, effect.state, effect.host, effect.host-access (new), effect.external, type.inference, type.effect-bound, trait.builtin, ext, ext.decl, ext.call, ext.boundary, ext.export, test.constraints, lib, lib.prelude, lib.layers, api.prelude, lib.http-service, api.std.process, api.std.clock, api.std.http, api.std.tcp, api.std.platform, fmt.io, fmt.signature, lsp.hover, lsp.code-action, target.impl-hint, diag.bands, diag.list, open.list, open.next]
 requires: []
 related: [external-effect, host-kinds, host-effects]
+pr: 56
+decided: 2026-12-26
+implementation: emela-lang/emela#1255
 ---
 
 # The host effect Io, and pure fn
@@ -233,3 +236,5 @@ emela-lang/emela#1208, a prototype for emela-lang/spec#46, includes `Io`, `pure 
 ## Open questions
 
 ## Decision
+
+Adopted by Allianaab2m without the approvals of two members of the Core team.
