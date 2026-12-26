@@ -5,7 +5,7 @@ status: draft
 issue:
 touches: [effect.state, effect.decl, module.resolution, trait.builtin, dyn.memory, lib.layers, api.std.state, api.std.console, api.std.http, api.test-handlers, open.next]
 requires: []
-related: [generic-handler]
+related: [generic-handler, item-parentheses]
 ---
 
 # State as an item of a with
@@ -23,7 +23,7 @@ with hits = State(0), misses = State(0) {
 }
 ```
 
-Open proposals that touch the same ground: spec#37 (`bind-by-name-provider`, the meaning of `with x = State[Int]`), spec#36 (`init-provide`), spec#39 (`std-command`, whose TestCommand keeps its state in State), spec#40 (`block-decorator`, which names `State.run` among the wrappers it flattens) and spec#17 (`label-no-capability`). spec#35 (parentheses on the items of a with that make or run something) does not change how `State(...)` is written, since it always takes an argument.
+Open proposals that touch the same ground: spec#37 (`bind-by-name-provider`, the meaning of `with x = State[Int]`), spec#36 (`init-provide`), spec#39 (`std-command`, whose TestCommand keeps its state in State), spec#40 (`block-decorator`, which names `State.run` among the wrappers it flattens) and spec#17 (`label-no-capability`). The adopted `item-parentheses` requires parentheses on an item that makes something, and `State(...)` always has them, since it always takes an argument.
 
 ## Motivation
 
@@ -54,8 +54,8 @@ pub handler State[S](initial: S): State[S]
 - `with State(initial) { body }` provides `State[S]` by name in the body, as any item without a name.
 - The state ends at the end of the with. Its release does nothing. When the body fails, the error propagates and the state is not observable afterwards. To keep the state at the point of failure, the body escapes and turns the error into a value, as with `State.run` today.
 - Even if the body suspends, the state carries over after it resumes. `update` runs at once, and other tasks do not see a state in the middle of an update (`[task.basic]`), as today.
-- A State is a mutable container (`[dyn.memory]`). dbg shows the capability as `<state>` (`[trait.builtin]`), as it shows those of Deferred, Semaphore and Queue without their contents. Showing the contents of the four is left to a separate proposal.
-- `State` names the handler in an item of a with or a layer and on the right of `by`, and the effect everywhere else (`[module.resolution]`). `State.run` keeps naming the function `run` of the module `Std.State`: State has no handler member called `run` (`[module.resolution]`).
+- A State is a mutable container (`[dyn.memory]`). dbg shows the capability as `<state>` (`[trait.builtin]`), as it shows those of Semaphore, Queue and Generator without their contents. Showing the contents of the four is left to a separate proposal.
+- `State` names the handler where it is followed by parentheses in an item of a with or a layer or on the right of `by`, and the effect everywhere else (`[module.resolution]`). `State.run` keeps naming the function `run` of the module `Std.State`: State has no handler member called `run` (`[module.resolution]`).
 - With `bind-by-name-provider` (spec#37), `with x = State[Int] { ... }` binds the handler that provides `State[Int]` by name and opens nothing. `State` always takes an argument, so the item that opens a new state is always written with parentheses.
 
 ```emel
@@ -161,7 +161,7 @@ fn waits() {
 
 - **Keep only `State.run`.** The nesting, the tuples, and the absence of state from layers and labels remain.
 - **A handler written in Emela (`Memory[S]`).** It cannot open its own storage: the fields of a handler are immutable, and a with inside its init cannot keep the capability it makes (E4405). It can only receive the capability of a mutable container opened outside, which leaves the problem where it is.
-- **A built-in handler with a name other than that of its effect.** Deferred, Semaphore and Queue already have the name of their effect (`[module.resolution]`), and spec#37 (`bind-by-name-provider`) gives `with x = E` and `with x = E(...)` different meanings that fit State as they fit Queue.
+- **A built-in handler with a name other than that of its effect.** Tasks, Semaphore, Queue and Generator already have the name of their effect (`[module.resolution]`), and spec#37 (`bind-by-name-provider`) gives `with x = E` and `with x = E(...)` different meanings that fit State as they fit Queue.
 - **Test handlers that take the capability of their state as an argument of init** (`handler TestConsole(lines: use State[List[String]]): Console`, written `with lines = State([]) { with TestConsole(lines:) { greet(1) }; ... }`). Then the code under test that uses a `State[List[String]]` of its own no longer shares it with TestConsole. Left to a separate proposal: the change breaks every use of the test handlers, and the handler of the new form cannot keep the old meaning under the same name, so its migration needs a decision of its own. This proposal does not depend on it.
 
 ## Prior art
