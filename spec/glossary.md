@@ -58,8 +58,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | operation | 操作 |
 | provide, provides(H) | 供給する、供給(H) |
 | leak (a value whose type or effect set contains a capability leaves the with that made the capability) | 持ち出す |
-| provider (the `P` of `L by P`) | 担い手 |
-| underlying effect (of a label) | 元のエフェクト |
+| provider (the handler that provides an effect) | 担い手 |
 | system handler (`System*`) | 本物のハンドラ |
 | test handler (`Test*`) | テスト用のハンドラ |
 | effect set | 効果の集合 |
@@ -139,7 +138,6 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | the launch stalls | 起動が止まる |
 | virtual time | 仮の時刻 |
 | evidence table | 証拠の表 |
-| plug in (with `by`), merge (`L by E`), serve (a provider serves E) | 差し込む、合流、担う |
 | expected type, actual type, common type | 期待する型、実際の型、共通の型 |
 | lower bound, upper bound | 下界、上界 |
 | principal type | 主要型 |

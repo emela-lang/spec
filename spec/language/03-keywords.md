@@ -26,8 +26,7 @@ The following words act as keywords only in the positions shown. In any other po
 | `uses` | Function signatures and function types |
 | `derive` | The end of a type, enum, or error declaration, and the body of a trait |
 | `init` `release` | The body of a handler |
-| `of` `default` | Label declarations (8.9) |
-| `by` | with items (8.9), and after the name of an fn in an impl or a handler (10.2, 8.4) |
+| `by` | After the name of an fn in an impl or a handler (10.2, 8.4) |
 
 ## 3.3 Reserved for the future `[kw.future]`
 
