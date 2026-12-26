@@ -103,8 +103,8 @@ Replace the description of E0418 with:
 
 ## Diagnostics
 
-- [x] `Self(...)` inside a handler, outside its init: E0418
-- [x] `Self(...)` outside a handler, trait or impl: E0219
+- `Self(...)` inside a handler, outside its init: E0418
+- `Self(...)` outside a handler, trait or impl: E0219
 
 ## Compatibility
 

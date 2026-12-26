@@ -102,7 +102,7 @@ Add the row, after `fold`:
 
 ## Diagnostics
 
-- [x] None.
+- None.
 
 ## Compatibility
 

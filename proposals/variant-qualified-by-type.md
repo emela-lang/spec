@@ -82,10 +82,10 @@ No change. `E.V` has the same type and the same constructor as the variant writt
 
 ## Diagnostics
 
-- [ ] E2106: no longer reported for an enum on the left of `.` followed by a type name. Still reported when a lower name follows.
-- [ ] E2102: reported for `E.V` where the enum E has no variant V. For `X.Y` where the module X has no Y and an enum X in scope has a variant Y, a help names the form to write: ``= help: the enum `Token` has a variant `Word`; write `Lexer.Token.Word` ``, or ``= help: write `Some` `` for an enum of the Prelude. The help does not change what `X.Y` resolves to.
-- [ ] E2103: no longer reported for variants with the same name in different enums of one module. Reported for `import M.{V}` when V is a variant of two enums of M.
-- [ ] E2114 (new): an unqualified variant, or one qualified by its module, whose name is a variant of two or more enums of that module. At the name. The help lists the qualified forms: ``= help: write `Email.Plain` or `Attachment.Plain` ``. Message: ``ambiguous variant `Plain`: a variant of `Email` and `Attachment` ``.
+- E2106: no longer reported for an enum on the left of `.` followed by a type name. Still reported when a lower name follows.
+- E2102: reported for `E.V` where the enum E has no variant V. For `X.Y` where the module X has no Y and an enum X in scope has a variant Y, a help names the form to write: ``= help: the enum `Token` has a variant `Word`; write `Lexer.Token.Word` ``, or ``= help: write `Some` `` for an enum of the Prelude. The help does not change what `X.Y` resolves to.
+- E2103: no longer reported for variants with the same name in different enums of one module. Reported for `import M.{V}` when V is a variant of two enums of M.
+- E2114 (new): an unqualified variant, or one qualified by its module, whose name is a variant of two or more enums of that module. At the name. The help lists the qualified forms: ``= help: write `Email.Plain` or `Attachment.Plain` ``. Message: ``ambiguous variant `Plain`: a variant of `Email` and `Attachment` ``.
 
 ## Compatibility
 
