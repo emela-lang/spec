@@ -89,7 +89,7 @@ to
 
 ## Diagnostics
 
-- [x] E0438: a two-argument `@export(js, "main")` or `@export(js, "$start")` that duplicates a launcher export
+- E0438: a two-argument `@export(js, "main")` or `@export(js, "$start")` that duplicates a launcher export
 
 ## Compatibility
 

@@ -84,10 +84,10 @@ No change to which programs type check. `[type.rules]` lists host kinds among th
 
 ## Diagnostics
 
-- [ ] E4010: the help ``only host effects have none`` becomes ``= help: an effect needs at least one operation``.
-- [ ] E4402: `` `ProcessHost` is a host kind and cannot be used with `use` ``. The message for `Async` is unchanged.
-- [ ] E4301: a missing host kind is named as one: ``host kind `PageHost` is not provided in `main` ``. When host kinds and effects are missing together, the message lists them apart: ``host kind `PageHost` and effect `Main.External` are not provided in `main` ``. The note naming the entry and what it provides lists host effects and host kinds apart (``= note: `main` provides `Async` and the host kind `ProcessHost`, not `PageHost` ``).
-- [ ] E5003: "an effect other than a host effect" becomes "an effect other than Async, or a host kind".
+- E4010: the help ``only host effects have none`` becomes ``= help: an effect needs at least one operation``.
+- E4402: `` `ProcessHost` is a host kind and cannot be used with `use` ``. The message for `Async` is unchanged.
+- E4301: a missing host kind is named as one: ``host kind `PageHost` is not provided in `main` ``. When host kinds and effects are missing together, the message lists them apart: ``host kind `PageHost` and effect `Main.External` are not provided in `main` ``. The note naming the entry and what it provides lists host effects and host kinds apart (``= note: `main` provides `Async` and the host kind `ProcessHost`, not `PageHost` ``).
+- E5003: "an effect other than a host effect" becomes "an effect other than Async, or a host kind".
 - E4003 keeps its messages (``handler `H` cannot implement `ProcessHost`: only the host provides it``), and E5002 keeps its message. Their descriptions name the host effect Async and host kinds.
 
 ## Compatibility

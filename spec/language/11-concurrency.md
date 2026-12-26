@@ -12,8 +12,8 @@ The handlers `Tasks`, `Background`, `Semaphore` and `Queue`, and `join` and `att
   - A started task becomes able to run when the task that started it next waits or ends. Several tasks started before that do so in the order in which they were started.
   - A waiting task becomes able to run when its wait is answered. When several waits are answered at once (`close` of a Queue, the end of a task that several tasks join), they are answered in the order in which they started to wait.
   - A waiting task that is interrupted becomes able to run at that point. The tasks of a group or a background are interrupted in the order in which they were started. When a task of a group fails, the body is interrupted after them.
-- When it switches tasks, the runtime MAY take the completions that the host has delivered (`[ext.call]`). How often it does is unspecified, but a delivered completion is taken after a bounded number of switches, so tasks that keep waking each other cannot keep the host out.
-- A suspension point is a call of a suspend operation or of an `@external suspend fn` (`[ext.call]`), or the opening of a handler member declared `suspend handler`. Interruptions take effect there (11.5).
+- When it switches tasks, the runtime MAY take the completions that the host has delivered (`[ext.call]`). How often it does is unspecified, but a delivered completion is taken after a bounded number of switches, so tasks that keep waking each other cannot keep the host out, except inside a with whose R is Immediate, which runs to its end first.
+- A suspension point is a call of a suspend operation, or of an `@external suspend fn` (`[ext.call]`), or the opening of a handler member declared `suspend handler`. Interruptions take effect there (11.5).
 - So programs are written on the assumption that a switch to another task can happen at any call that can suspend. A stretch with no call that can suspend runs atomically. `st.set(st.get() + 1)` is atomic, but in `x = st.get(); helper(); st.set(x + 1)` other tasks can run in between unless the R of `helper` is Immediate.
 - An Immediate function runs atomically as seen from other tasks. The tasks started inside it switch only among themselves.
 
@@ -22,7 +22,7 @@ The handlers `Tasks`, `Background`, `Semaphore` and `Queue`, and `join` and `att
 ```emel
 import Std.Task.{Tasks}
 
-profile = with tasks = Tasks {
+profile = with tasks = Tasks() {
   user = tasks.start(|| fetch_user(1))
   orders = tasks.start(|| fetch_orders(1))
   Profile(user: user.join(), orders: orders.join())
@@ -51,7 +51,7 @@ pub fn join[A](task: Task[A]) -> A
 ```
 
 - Tasks is a built-in effect, and only the handler `Tasks` implements it. Users cannot write a handler for it (E4003). Its set type parameters E and R, and the type parameters of its operations, are allowed only for built-in effects (8.1). `Tasks`, `Background` (11.3) and `Generator` (`[api.std.generator]`) are the only handlers with set type parameters.
-- `with tasks = Tasks { body }` makes a group. Its E and R are inferred from the tasks started in it (`[effect.with]`).
+- `with tasks = Tasks() { body }` makes a group. Its E and R are inferred from the tasks started in it (`[effect.with]`).
 - `tasks.start(f)` starts f as a task of the group and returns a `Task[A]`. start is not a suspension point (it is a fn operation). A task interrupted before it starts running ends without calling f.
 - The E and R of f MUST be included in the E and R of the group. The R of the group is fixed outside its with, so it cannot contain the capability of the group itself, and neither can the R of f (E4405, `[effect.escape]`). The same holds for the name Tasks that a group without a name provides. A task therefore does not start siblings, and does not join a Task of its own group. The body joins the tasks, and passes a value that one of them needs to the task that it starts next. A task that needs more tasks asks the body for them, for example through a Queue (11.9), or opens a group of its own. A task can use a group outside its own.
 - A `use` expression and an effect alias of Tasks MAY omit its type arguments (`use Tasks`, `tasks <- Tasks`); they are inferred. A uses clause, the type of a parameter and the other type positions MUST write them (E4008, the same rule as for State in 8.1).
@@ -76,8 +76,8 @@ fn crawl[E, R](tasks: use Tasks[E, { Http, R }], url: String) -> () {
 - For E4301 about a missing effect, if the effect comes from the R of a task of a group, a note points at the call of start, and the help suggests providing the effect outside the with of the group.
 
 ```emel
-with tasks = Tasks {
-  with PostgresUsers {
+with tasks = Tasks() {
+  with PostgresUsers() {
     tasks.start(|| { # error[E4301]: effect `Users` is not provided
       users <- Users
       users.find(1)
@@ -85,7 +85,7 @@ with tasks = Tasks {
   }
   ()
 }
-# Fix: with PostgresUsers, tasks = Tasks { ... }
+# Fix: with PostgresUsers(), tasks = Tasks() { ... }
 ```
 
 ## 11.3 Task.Background `[task.background]`
@@ -135,7 +135,7 @@ The combinators are written in plain Emela on top of `Tasks` and `Queue` as part
 
 ```emel
 pub fn race[A, E, R](fs: List[fn() -> A fails E uses { R }]) -> A fails E uses { R } {
-  ended = with first = Queue(capacity: 1), tasks = Tasks {
+  ended = with first = Queue(capacity: 1), tasks = Tasks() {
     List.map(fs, |f| tasks.start(|| first.try_offer(Exit.attempt(f))))
     first.take() escape {
       QueueClosed -> panic("the queue of race is never closed")
@@ -301,7 +301,7 @@ pub error QueueClosed
 ```
 
 ```emel
-with jobs = Queue(capacity: 100), tasks = Tasks {
+with jobs = Queue(capacity: 100), tasks = Tasks() {
   tasks.start(|| jobs.offer(job))
   next = jobs.take()
 }

@@ -47,9 +47,9 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
   - In both cases, the releases of all the remaining handlers run.
   - The notes have the form `note: the release of handler <name> also failed: <message>`, in the order they happened.
   - When a release becomes a defect while unwinding as interrupted, the result is that defect, not `interrupted`. When a release fails while an exhausted with closes the code inside it, the defect of the exhaustion stays the result, and the failure of the release is a note.
-- The defect of an exhaustion (`[dyn.suspend]`) lists what waits, one note for each, in the order in which they started to wait.
+- The defect of an exhaustion (`[dyn.suspend]`) lists what waits, one note for each, in the order in which they started to wait. When the exhaustion is itself in a note (a release that fails with it), the list follows that note.
   - `note: the body waits in <operation>` is for the body of the with, whichever task runs it, and `note: a task waits in <operation>` for a task. `<operation>` is the name of the operation, followed by `of` and the name of the item that made the capability (`` `take` of `a` ``), or the name of the effect when the item has no name (`` `take` of `Queue[Int]` ``). For code stopped at a `yield`, it is `` `yield` ``.
-  - `note: a task waits for <function>` is for a task that waits for the host, with the name of the external function.
+  - `note: a task waits for <function>` is for a task, or the body, that waits for the host, with the name of the external function.
   - A wait inside a function of std, for a capability that the function made, is shown by the public function that the program called (``note: the body waits in `Task.race` ``).
   - At most 10 are listed. The rest are counted in one note, `note: and <n> more tasks wait`.
 
@@ -57,7 +57,7 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
 
 - A call of a suspend operation, or of an `@external suspend fn` (`[ext.call]`), stops the caller until the call has its result. Other tasks may run meanwhile. How the caller is stopped and continued cannot be observed.
 - Exhaustion: nothing can run, and nothing can wake what waits. It is a defect (`[dyn.defect]`).
-- Local exhaustion is found by a with. The code inside a with is the inits and the releases of its items, its body, the tasks started inside it and the bodies of the generators made inside it. When all of it waits, and each waits for something that this with or a with inside it made, nothing can wake it, because a capability cannot leave the with that made it (`[effect.escape]`). The innermost with for which this holds closes the code inside it (`[task.interrupt]`), and ends with the defect `deadlock`.
+- Local exhaustion is found by a with. The code inside a with is the inits and the releases of its items, its body, the tasks of the groups and backgrounds that it or a with inside it made, and the bodies of the generators that they made. When all of it waits, and each waits for something that this with or a with inside it made, nothing can wake it, because a capability cannot leave the with that made it (`[effect.escape]`). The innermost with for which this holds closes the code inside it (`[task.interrupt]`), and ends with the defect `deadlock`.
   - It is decided on the spot, whatever runs outside the with.
   - Code stopped at a `yield` waits for a `next` of the generator whose capability it used, which can be a generator around the one that runs the code. It waits for something that the with that made that generator made. While that generator is being closed, no `next` comes, so when a release reaches a `yield` (`[api.std.generator]`), that with is exhausted once nothing else inside it can run.
   - A wait for the time of TestClock is not exhausted: the time advances when nothing else can run (`[effect.state]`).
@@ -65,7 +65,7 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
 
 ## 14.6 Values and memory `[dyn.memory]`
 
-- All values are immutable. Mutable state is limited to the State effect (8.8), host objects held by handlers, Semaphore (11.8) and Queue (11.9).
+- All values are immutable. Mutable state is limited to the State effect (8.8), host objects held by handlers, Semaphore (11.8), Queue (11.9) and Generator (`[api.std.generator]`).
 - When memory is freed cannot be observed, and is unspecified.
 - If a program cannot obtain the memory it needs, the result is implementation-defined (`[target.unspecified]`), including whether it is a defect and therefore whether the releases of handlers run and whether the failure can be observed at `Exit.attempt` as a `Die` cause (`[task.cause]`). What, if anything, is written and the exit status are implementation-defined as well. A program MUST NOT depend on any of these.
 - Resources are cleaned up in the release of a handler. There are no destructors tied to freeing a value.

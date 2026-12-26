@@ -57,7 +57,7 @@ The bullet on the entry module is replaced with:
 
 ## Diagnostics
 
-- [ ] None added, changed or removed.
+- None added, changed or removed.
 
 ## Compatibility
 

@@ -113,8 +113,8 @@ The three types are boundary types of external functions (`[ext.boundary]`, `[ta
 
 ## Diagnostics
 
-- [x] No new code. A literal out of range stays E3004.
-- [x] E3003 also covers unary minus on an unsigned type (``unary minus cannot be applied to `UInt` ``). Where an integer is required, the message lists the five types (``expected an integer (`Int`, `Int64`, `UInt8`, `UInt` or `UInt64`), found `Float` ``).
+- No new code. A literal out of range stays E3004.
+- E3003 also covers unary minus on an unsigned type (``unary minus cannot be applied to `UInt` ``). Where an integer is required, the message lists the five types (``expected an integer (`Int`, `Int64`, `UInt8`, `UInt` or `UInt64`), found `Float` ``).
 
 ## Compatibility
 

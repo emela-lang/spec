@@ -18,7 +18,7 @@ related: [handler-field-capability, host-side-effects]
 import Std.Task.{Tasks}
 
 fn load_profile(id: Int) -> Profile uses { Http } {
-  with tasks = Tasks {
+  with tasks = Tasks() {
     user = tasks.start(|| fetch_user(id))
     orders = tasks.start(|| fetch_orders(id))
     Profile(user: user.join(), orders: orders.join())
@@ -66,7 +66,7 @@ pub type Task[A] uses Tasks
 pub handler Tasks[E, R]: Tasks[E, R]
 ```
 
-- `TaskGroup` (the effect) and `Group` (the handler) are renamed `Tasks`. A program writes `import Std.Task.{Tasks}` and `with tasks = Tasks { ... }`.
+- `TaskGroup` (the effect) and `Group` (the handler) are renamed `Tasks`. A program writes `import Std.Task.{Tasks}` and `with tasks = Tasks() { ... }`.
 - `join` stays a function of `Std.Task`: `@intrinsic pub fn join[A](task: Task[A]) -> A`. It calls the operation `join` of the capability that the type of task records (`[effect.handler]`: the result of `start` records the capability it is called on), with task, and its R is that capability. `t.join()` is the method call of this function (`[type.rules]`), so `t.join()`, `Task.join(t)` and `import Std.Task.{join}` keep working. The function cannot be written in Emela, because a program cannot name the capability that a task records. The operation `join` is called only through this function: calling it through a capability (`tasks.join(t)`) is a compile error (E4409).
 - Tasks has a suspend operation, so it is not Immediate (`[type.effect-bound]`): code that joins a task is not Immediate while the capability is in its R, and a with that closes the Tasks removes the capability and the wait with it.
 - A task cannot use its own group: the exception of `[task.group]` that lets the R of a task contain the capability of its own group is removed. A task that starts a sibling, or that captures and joins a Task of its own group, is E4405, by the rule that already exists (`[effect.escape]`). The same holds for the name Tasks that a group without a name provides, and for a background (`[task.background]`). The sentence that a task cannot capture a Task of its own group stays, and now holds. emela-lang/spec#57 has the same rule.
@@ -83,7 +83,7 @@ pub handler Tasks[E, R]: Tasks[E, R]
     }
 
     # visit offers Found(page) for each page that it finds, and Done at its end
-    with jobs = Queue(capacity: 100), tasks = Tasks {
+    with jobs = Queue(capacity: 100), tasks = Tasks() {
       tasks.start(|| visit(jobs, home))
       loop serve(pending: 1) {
         if pending > 0 {
@@ -142,7 +142,7 @@ pub effect Queue[A] {
 
   ```emel
   pub fn race[A, E, R](fs: List[fn() -> A fails E uses { R }]) -> A fails E uses { R } {
-    ended = with first = Queue(capacity: 1), tasks = Tasks {
+    ended = with first = Queue(capacity: 1), tasks = Tasks() {
       List.map(fs, |f| tasks.start(|| first.try_offer(Exit.attempt(f))))
       first.take() escape {
         QueueClosed -> panic("the queue of race is never closed")
@@ -160,11 +160,11 @@ pub effect Queue[A] {
 
 ## Diagnostics
 
-- [ ] E4409: the operation `join` of Tasks called through a capability (``call it as `task.join()` ``).
-- [ ] E4303: the reasons ``the init of handler `Waits` may suspend`` and ``the release of handler `Waits` may suspend``, the second also for `Tasks` and `Background`.
-- [ ] E4405: also a task whose R contains the capability of its own group or background, or the name of the effect that it provides.
-- [ ] E2115: `Task.Group`, `TaskGroup` and `Group` (``renamed `Tasks` ``), `Deferred` (with the rewrite of the table above in the help), `poll` of Queue (``renamed `try_take` ``). The renames come with code actions.
-- [ ] The defect `task group was used after it closed` becomes `tasks were used after they closed`.
+- E4409: the operation `join` of Tasks called through a capability (``call it as `task.join()` ``).
+- E4303: the reasons ``the init of handler `Waits` may suspend`` and ``the release of handler `Waits` may suspend``, the second also for `Tasks` and `Background`.
+- E4405: also a task whose R contains the capability of its own group or background, or the name of the effect that it provides.
+- E2115: `Task.Group`, `TaskGroup` and `Group` (``renamed `Tasks` ``), `Deferred` (with the rewrite of the table above in the help), `poll` of Queue (``renamed `try_take` ``). The renames come with code actions.
+- The defect `task group was used after it closed` becomes `tasks were used after they closed`.
 
 ## Compatibility
 

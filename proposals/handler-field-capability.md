@@ -32,7 +32,7 @@ handler IntQueueSink(queue: use Queue[Int]): IntSink {
 }
 
 fn main() -> () fails QueueClosed {
-  with q = Queue[Int](capacity: 1), group = Task.Group {
+  with q = Queue[Int](capacity: 1), group = Task.Group() {
     _ = group.start(|| {
       with IntQueueSink(queue: q) { # today: R of this with is {}; with this proposal: { q }
         s <- IntSink
@@ -106,7 +106,7 @@ fn main() -> () fails QueueClosed {
   }
 
   fn main() -> () fails QueueClosed {
-    with q = Queue[Int](capacity: 1), tasks = Task.Group {
+    with q = Queue[Int](capacity: 1), tasks = Task.Group() {
       _ = tasks.start(|| q.offer(42))
       with c = SystemConsole { c.print_line("got #{get(q)}") }
     }
@@ -175,7 +175,7 @@ fn main() -> () fails QueueClosed {
   }
 
   fn main() -> () {
-    with Plain, Keeper { # Plain provides Desk to the init of Keeper
+    with Plain, Keeper() { # Plain provides Desk to the init of Keeper
       l <- Label
       dbg(l.label()) # 11
       ()
@@ -200,7 +200,7 @@ Changes to the specification:
 
 ## Diagnostics
 
-- [ ] None are added. E4301, E4302, E4303 and E4305 report the capability as for any other element of R.
+- None are added. E4301, E4302, E4303 and E4305 report the capability as for any other element of R.
 
 ## Compatibility
 
