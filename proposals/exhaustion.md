@@ -57,8 +57,9 @@ Without `t.join()` the body ends at once, the group closes the two tasks, and th
 
 - Closing: what is no longer continued is closed (the loser of `Task.race`, the tasks of a group whose body ended or whose sibling failed, a generator left at the end of its with). It is interrupted at the point it stopped, and unwinds as interrupted (`[task.interrupt]`). Nothing changes here.
 - Exhaustion: nothing can run, and nothing can wake what is waiting. It is a defect (exit code 101 in main, a failure of a test), and `Exit.attempt` observes it as one.
-- Local exhaustion: the code inside a with is its body, the tasks started inside it and the bodies of the generators made inside it. When all of it waits, and each waits for something that this with or a with inside it made, nothing can wake it: a capability cannot leave the with that made it (`[effect.escape]`, E4405), so code outside cannot reach what it waits for. The innermost with for which this holds closes the code inside it, so the releases inside run, and ends with the defect `deadlock`.
+- Local exhaustion: the code inside a with is the inits and the releases of its items, its body, the tasks started inside it and the bodies of the generators made inside it. When all of it waits, and each waits for something that this with or a with inside it made, nothing can wake it: a capability cannot leave the with that made it (`[effect.escape]`, E4405), so code outside cannot reach what it waits for. The innermost with for which this holds closes the code inside it, so the releases inside run, and ends with the defect `deadlock`.
   - It is decided on the spot, whatever runs outside the with.
+  - The releases that run when the with closes can wait as any other release. When all the code inside the with waits again for what this with or a with inside it made, the releases that wait are cut off there, and `Exit.attempt` does not observe it. The release of a group, a background or a generator is not cut off: it closes the code it waits for, and waits for it to unwind.
   - The with is the unit, not its items: in `with d = Queue[Int](capacity: 1), tasks = Task.Group { ... }`, a task that waits for `d` waits for something the with made. The order of the items does not matter, and neither does whether the with has a group.
   - The R of the with does not decide it. A with whose R has Http is exhausted when, at that moment, nothing in it waits for the host.
   - Code stopped at a `yield` waits for a `next` of the generator whose capability it used, which only the with that made that generator can bring. It can be a generator around the one that runs the code. While that generator is being closed, no `next` comes, so when a release reaches a `yield` through another effect (generator), that with is exhausted once nothing else inside it can run. It is listed in the notes as any other wait (``waits in `yield` ``).
@@ -66,6 +67,7 @@ Without `t.join()` the body ends at once, the group closes the two tasks, and th
 - A with whose R is Immediate (`[type.effect-bound]`) runs to its end before it returns: its tasks switch among themselves, and nothing outside runs in between. Everything in it waits for something made inside, so if it stops, it is local exhaustion. This replaces the rule of `[dyn.suspend]` that, in a non-suspending context, a suspending operation that is not resumed on the spot unwinds as interrupted.
 - Global exhaustion: the host reports that it will deliver no more completions (`[target.js.host]`: `beforeExit`; `[target.native.event-loop]`: the launch stalls), while calls of external functions still wait.
   - Each task that waits for an external function gets the defect `the host will not complete <function>`, with the name of the function it waits for, at the call of that function. From there it spreads by the rules that exist: a failed task closes its siblings, and the first failure is the result of the group, the others notes (`[task.group]`). `Exit.attempt` around the call observes it.
+  - A call in a release ends in the same way, so the release can go on after an `Exit.attempt`. The calls end in the order in which they started to wait. Nothing else is closed: code that waits for something else goes on waiting, and may then reach local exhaustion.
 - A host that drops its registration without delivering a completion makes global exhaustion. `[ext.call]` and `[ext.c-host]` say so.
 - A continuation that no one will resume no longer exists as a case: a program cannot hold a continuation (generator).
 
@@ -89,7 +91,10 @@ Without `t.join()` the body ends at once, the group closes the two tasks, and th
 #### The order of tasks
 
 - On one thread, a task runs until it waits for something that is not there yet: a suspend operation whose answer is not ready, or a completion of the host. Calls that do not wait (a suspend operation answered on the spot, a call of an external function that does not wait, a pure computation) do not switch tasks.
-- The tasks that can run run in the order in which they became able to run: a started task when its starter next waits (`[task.group]`), a waiting task when its wait is answered.
+- The tasks that can run run in the order in which they became able to run.
+  - A started task becomes able to run when the task that started it next waits or ends; several, in the order in which they were started.
+  - A waiting task becomes able to run when its wait is answered. Waits answered at once (`close` of a Queue, the end of a task that several tasks join) are answered in the order in which they started.
+  - A waiting task that is interrupted becomes able to run at that point. The tasks of a group or a background are interrupted in the order in which they were started, and when a task of a group fails, the body after them. The order can be observed in the output of the releases, so it is specified too.
 - When it switches tasks, the runtime MAY take the completions that the host has delivered. How often it does is not specified, but a completion that the host has delivered is taken after a bounded number of switches, so tasks that keep waking each other cannot keep the host out.
 - The runtime no longer yields for fairness after a number of calls (`[task.basic]`). A task that never waits (an endless loop, a loop that only polls with `try_take`) keeps its thread until it ends.
 - A program whose tasks do not wait for the host runs in the same order and gives the same results on every target. When tasks wait for the host, the results also depend on when the host delivers its completions, which is not specified.
@@ -98,7 +103,7 @@ Without `t.join()` the body ends at once, the group closes the two tasks, and th
 #### The language chapters without the words of JS
 
 - `[dyn.suspend]`, `[dyn.with]` and `[ext.call]` describe the host by three exchanges: the runtime asks it for an operation (start), asks it to stop one (cancel, when the waiting task is closed), and is told that one has finished (done). The event loop, Promises and `AbortSignal` move to `[target.js]`.
-- `[dyn.with]`: "When the event loop becomes empty, releases that are running are cut off" becomes: at global exhaustion, the releases that wait for the host are cut off; the release of a group or a background closes its tasks.
+- `[dyn.with]`: "When the event loop becomes empty, releases that are running are cut off" is removed: at global exhaustion, a call that waits for the host in a release ends with the defect, as any other call. A release is cut off only inside a with that is exhausted, when it can no longer be answered.
 
 ## Diagnostics
 
@@ -126,6 +131,7 @@ Without `t.join()` the body ends at once, the group closes the two tasks, and th
 - Let Background choose to close its tasks when the body ends. A group already does this, and Emela has no default arguments, so every Background would have to say how it ends.
 - Specify the number of calls after which the runtime yields for fairness. The number would become part of the meaning, and changing it later would be a breaking change.
 - Remove the yields and take the completions of the host only when no task can run. Two tasks that keep waking each other would keep the host out forever, and `Task.timeout` would never fire.
+- Leave the order in which a with closes its tasks implementation-defined. The same program could then write the output of its releases in a different order on each target.
 - Leave the order of tasks unspecified. Programs with races would differ between targets, and tests would fail now and then.
 
 ## Prior art
