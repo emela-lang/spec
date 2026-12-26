@@ -131,13 +131,13 @@ No new typing rules. The name after `as` has the error type of the constructor o
 
 ## Diagnostics
 
-- [ ] `as` after the pattern of an arm of match: a syntax error at `as`, `` `as` can only follow the error constructor of an escape arm ``, with the help ``= help: refer to the value matched, or bind it to a name before `match` ``. E1117 (new). E1114 and E1115 are left for `option-type-suffix` (emela-lang/emela#989), as `ensure` left them.
-- [ ] `_ as e` in an escape arm: E3203 at `as`, with the message ``a `_` escape arm cannot be named with `as` `` and the help ``= help: handle the error by its constructor: `NotFound(..) as e` ``.
-- [ ] `_ as e where c`: the guard and the `as` are each reported (E3203), at the guard and at `as`.
-- [ ] `as` inside a pattern, or written twice: E1101, as today.
-- [ ] The same name after `as` and in the pattern: E2109. The name after `as` counts as bound in the pattern of its arm (`[diag.list]`, `[module.resolution]`).
-- [ ] When the pattern of the arm is itself an error (E2101, E2106, E3203 for a variable, or a syntax error in the pattern), the name after `as` gets no diagnostic of its own. It is still bound, with an unknown type, so its uses in the arm report nothing further.
-- [ ] After E1117 in an arm of match, and after E3203 for `_ as e`, the name is still bound, with an unknown type, so its uses in the arm report nothing further (`_ as e -> fail e` adds no E3202).
+- `as` after the pattern of an arm of match: a syntax error at `as`, `` `as` can only follow the error constructor of an escape arm ``, with the help ``= help: refer to the value matched, or bind it to a name before `match` ``. E1117 (new). E1114 and E1115 are left for `option-type-suffix` (emela-lang/emela#989), as `ensure` left them.
+- `_ as e` in an escape arm: E3203 at `as`, with the message ``a `_` escape arm cannot be named with `as` `` and the help ``= help: handle the error by its constructor: `NotFound(..) as e` ``.
+- `_ as e where c`: the guard and the `as` are each reported (E3203), at the guard and at `as`.
+- `as` inside a pattern, or written twice: E1101, as today.
+- The same name after `as` and in the pattern: E2109. The name after `as` counts as bound in the pattern of its arm (`[diag.list]`, `[module.resolution]`).
+- When the pattern of the arm is itself an error (E2101, E2106, E3203 for a variable, or a syntax error in the pattern), the name after `as` gets no diagnostic of its own. It is still bound, with an unknown type, so its uses in the arm report nothing further.
+- After E1117 in an arm of match, and after E3203 for `_ as e`, the name is still bound, with an unknown type, so its uses in the arm report nothing further (`_ as e -> fail e` adds no E3202).
 
 ## Compatibility
 
@@ -178,7 +178,5 @@ Using `as` in items of with was rejected before. `capability-identity` rejected 
 - The name first, `x @ p`: Haskell, Rust, Scala.
 
 ## Open questions
-
-- Are three arms in std enough reason to add the form, or should programs outside this repository be counted?
 
 ## Decision
