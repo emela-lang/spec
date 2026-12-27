@@ -108,7 +108,7 @@ None are added. Reaching `run` of `SystemCommand` on WASM is E5001 (`[ext.decl]`
 
 Only additions. No program changes its meaning. The module is under `Std`, so it does not collide with a module of a user.
 
-`Process` gets `SystemCommand`, and `Process` is also written on WASM, where `SystemTcp` runs. `[api.std.command]` says that `SystemCommand` has no state and that its init and release call no external function, so a WASM program with `with Process` that does not call `run` does not become E5001.
+`Process` gets `SystemCommand`, and `Process` is also written on WASM, where `SystemTcp` runs. `[api.std.command]` says that `SystemCommand` has no state and that its init and release call no external function, so a WASM program with `with Process() { ... }` that does not call `run` does not become E5001.
 
 ## Implementation
 
