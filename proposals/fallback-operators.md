@@ -182,7 +182,7 @@ On `Result[A, F]`, `Ok(v)` produces `v`, and `Err(_)` produces `d` or fails with
 ## Diagnostics
 
 - [ ] `E3208`: the left operand of `??` is not `Option`, `Result`, or `Never`. When the left operand has a concrete error in its error set (`[error.escape]`), the help suggests `?` first (`expr? ?? d`) for `Option.Missing`, or `?T?` naming an error (`expr?T? ?? d`)
-- [ ] `E3001` (existing): when the right operand of `??` has type `Option[A]` for a left operand of type `Option[A]`, or `Result[A, G]` for `Result[A, F]`, the help suggests a chain of fallbacks, `a ?? (b ?? c)`, when that `??` is the left operand of another `??` (`a ?? b ?? c`), and otherwise an `Option` that falls back to `b`, `(a ?? b!)?` (`(a ?? b!)?G?` for a `Result`)
+- [ ] `E3001` (existing): when the right operand of `??` has type `Option[A]` for a left operand of type `Option[A]`, or `Result[A, G]` for `Result[A, F]`, the help suggests a chain of fallbacks, `a ?? (b ?? c)`, when that `??` is the left operand of another `??` (`a ?? b ?? c`), and otherwise an `Option` that falls back to `b`, `(a ?? b!)?`, or a `Result` that falls back to `b`, `(a ?? b!)?G?` with the name of `G`. The latter is given only when `?T?` can name `G`: a type parameter cannot be named there (E2106)
 - [ ] `E3111` (existing): a call to the name of a loop expression in the left operand of `??`, with a label that names the operator
 - [ ] `W3203` (`option-error-operators`): the help suggests giving a named error in place of `!` with `opt ?? fail e`, besides `escape`
 
