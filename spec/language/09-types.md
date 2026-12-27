@@ -110,7 +110,7 @@ The T, E, and R of each expression are determined as follows. Unless stated othe
 | `fn f(x: A) -> T { e }` (local fn, a statement) | Binds f to `fn(A) -> T fails Ee uses { Re }` | {} | {} |
 | `for x <- e { b }` (6.8) | `()` | The E of the function e, ∪ Ee ∪ Eb | The R of the function e, ∪ Re ∪ Rb |
 | `break` | Never | {} | {} |
-| `loop f(x: a) { e }` (6.8) | The type of e. In e, x has the type of a, and a call to f has the type, E and R of the loop expression being inferred | Ea ∪ Ee | Ra ∪ Re |
+| `loop f(x: a) { e }` (6.8) | The type of e (or T when a return type `-> T` is written, `[type.inference]`). In e, x has the type of a, and a call to f has type Never and the E and R of the loop expression being inferred | Ea ∪ Ee | Ra ∪ Re |
 | `if c { a } else { b }` | The common type of a and b | Ec ∪ Ea ∪ Eb | Rc ∪ Ra ∪ Rb |
 | `e match { pi -> ei }` | The common type of the arms | Ee ∪ Egi ∪ Eei (gi are the guards of the arms) | Re ∪ Rgi ∪ Rei |
 | `e!` (Experimental `option-error-operators`) | `A` for `Option[A]` or `Result[A, F]`, `Never` for `Never` (otherwise, or if still an undetermined type variable after inference of the definition finishes, E3204) | Ee ∪ `{ Option.Missing }` / `{ F }` (unchanged for `Never`) | Re |
