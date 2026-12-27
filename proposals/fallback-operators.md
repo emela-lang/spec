@@ -132,7 +132,7 @@ pipe_expr = or_expr { "|>" or_expr | "??" [ "fail" ] or_expr }
 
 - Without `option-error-operators`, `pipe_expr` has only `|>`.
 - `??` has the rank of `|>` in `[fn.operator]`, and associates to the left together with it, so a pipeline is read from left to right: `x |> f ?? d |> g` is `((x |> f) ?? d) |> g`.
-- A chain of fallbacks also groups to the left: `a ?? b ?? c` is `(a ?? b) ?? c`, where `a ?? b` has type `Option[A]` when `a` and `b` both have it (Typing rules), and `a ?? b ?? fail E` is `(a ?? b) ?? fail E`. Both give the contents of the first of `a` and `b` that is present, and evaluate `a`, `b` and the last operand in that order, only as far as needed.
+- A chain of fallbacks is written with parentheses: `a ?? (b ?? c)` and `a ?? (b ?? fail E)` give the contents of the first of `a` and `b` that is present, and evaluate `a`, `b` and the last operand in that order, only as far as needed. Without them, `a ?? b ?? c` is `(a ?? b) ?? c`, and `a ?? b` with `b: Option[A]` is a type mismatch (E3001), whose help suggests the parenthesized form (Alternatives 3 and 8).
 - Consequences of the rank: `xs |> List.first ?? 0` is `(xs |> List.first) ?? 0`, and `opt ?? d |> f` is `(opt ?? d) |> f`. An operator of a higher rank stays in its operand: `x ?? 0 > n` is `x ?? (0 > n)`, and `x ?? a || b` is `x ?? (a || b)`. `x ?? d escape { ... }` is `(x ?? d) escape { ... }`.
 - `x ?? fail e` is `x ?? (fail e)`. The operand of that `fail` is an `or_expr`, so `x ?? fail e |> f` is `(x ?? fail e) |> f`, and `x ?? fail e ?? d` is `(x ?? fail e) ?? d`, whose fallback `d` applies to the contents of `x`, not to `x`.
 - The lexer reads `??` as one token, longest match first: `x??? d` is `x`, `??`, `?`, `d`, a syntax error (E1101), written `x? ?? d`; `x?T??0` is `x`, `?`, `T`, `??`, `0`, written `x?T? ?? 0`; and adjacent postfix `?` or `?T?` (`x?T??U?`, `x?T??`, `x??T?`, `x??`) merge their touching `?` into `??` (`x??T?` parses as `x ?? (T?)`, and the rest are syntax errors), so consecutive postfix `?` or `?T?` are separated by whitespace or parentheses (`x?T? ?U?`, `x?T? ?`, `x? ?T?`, `x? ?`, `(x?)?`).
@@ -159,7 +159,7 @@ x match {
 
 On `Result[A, F]`, `Ok(v)` produces `v`, and `Err(_)` produces `d` or fails with `e`, which discards the error of `Err`, as `Result.or` does (Alternative 7).
 
-When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Result[A, F]`, and `A` and the type of `d` have no common type (Typing rules), `x ?? d` keeps the value of `x` instead of taking out its contents: `Some(v)` produces `Some(v)`, `Ok(v)` produces `Ok(v)`, and `None` and `Err(_)` produce `d`. This is what lets `a ?? b ?? c`, read `(a ?? b) ?? c`, give the contents of the first of `a` and `b` that is present, or `c`.
+`x ?? d` always takes out the contents of `x`, whatever the type of `d`, so it is never an `Option` that falls back to `d`: `d` of type `Option[A]` for `x: Option[A]` is a type mismatch (E3001) unless `A` is `Never`. An `Option` that falls back to `b` is written `(a ?? b!)?`: `b!` raises `Option.Missing` when `b` is `None`, and `?` turns it back into `None` (Alternative 8).
 
 - `x` is evaluated first, and `d` or `e` only when `x` is `None` or `Err(_)` (`[dyn.order]`).
 - `??` does not apply to `Bool` (E3208): `flag || d` already gives `d` on `False`, and `if !flag { ... }` runs its block on `False`, for a given error (`if !flag { fail e }`) or for the errors and effects of a fallback (Alternative 6).
@@ -171,9 +171,8 @@ When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Resu
 ### Typing rules
 
 1. **`x ?? d`**:
-   - If `x : Option[A] fails Ex uses Rx` or `x : Result[A, F] fails Ex uses Rx`, then `x ?? d` has the type of the match it stands for: for `d : D fails Ed uses Rd`, `x ?? d : T fails Ex | Ed uses Rx | Rd`, where `T` is the common type of `A` and `D` (`Never` disappears in the join), and an expected type of the whole is passed to `d`, as to the arms of a match (`[type.rules]`). `F` is not added.
+   - If `x : Option[A] fails Ex uses Rx` or `x : Result[A, F] fails Ex uses Rx`, then `x ?? d` has the type of the match it stands for: for `d : D fails Ed uses Rd`, `x ?? d : T fails Ex | Ed uses Rx | Rd`, where `T` is the common type of `A` and `D` (`Never` disappears in the join), and an expected type of the whole is passed to `d`, as to the arms of a match (`[type.rules]`). `F` is not added. When `A` and `D` have no common type, it is a type mismatch (E3001), as between the arms of a match.
    - So `opt ?? 42` with `opt: Option[Never]` has type `Int`, and `None ?? 0` where `Int64` is expected has type `Int64`.
-   - Otherwise, if `d : Option[A]` for `x : Option[A]`, or `d : Result[A, G]` for `x : Result[A, F]`, then `x ?? d` has the type of `d`. The rule above comes first: `d` is checked once, with the expected type of the whole passed to it, and this rule applies only when `A` and the type of `d` have no common type, even by determining the undetermined type variables in them. So `x ?? None` with `x: Option[Option[Int]]` takes out the contents: it has type `Option[Int]` and gives `None` for `Some(None)`. Where `Option[Option[Int]]` is expected, `None` is checked at that type, which has no common type with `Option[Int]`, and `x ?? None` keeps the value of `x`. Apart from undetermined type variables, `A` and `Option[A]` (or `Result[A, G]`) have no common type unless `A` is `Never`, where both rules give the type of `d`, so this rule gives a type only to programs that the rule above rejects.
    - If `x : Never fails Ex uses Rx`, then `d` is checked with no expected type, and `x ?? d : Never fails Ex | Ed uses Rx | Rd`.
    - Any other type of `x` is E3208. If the type of `x` is still an undetermined type variable after inference of the enclosing definition finishes, it is also E3208.
 2. **`x ?? fail e`**:
@@ -182,6 +181,7 @@ When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Resu
 ## Diagnostics
 
 - [ ] `E3208`: the left operand of `??` is not `Option`, `Result`, or `Never`. When the left operand has a concrete error in its error set (`[error.escape]`), the help suggests `?` first (`expr? ?? d`) for `Option.Missing`, or `?T?` naming an error (`expr?T? ?? d`)
+- [ ] `E3001` (existing): when the right operand of `??` has type `Option[A]` for a left operand of type `Option[A]`, or `Result[A, G]` for `Result[A, F]`, the help suggests a chain of fallbacks, `a ?? (b ?? c)`, when that `??` is the left operand of another `??` (`a ?? b ?? c`), and otherwise an `Option` that falls back to `b`, `(a ?? b!)?` (`(a ?? b!)?G?` for a `Result`)
 - [ ] `E3111` (existing): a call to the name of a loop expression in the left operand of `??`, with a label that names the operator
 - [ ] `W3203` (`option-error-operators`): the help suggests giving a named error in place of `!` with `opt ?? fail e`, besides `escape`
 
@@ -198,7 +198,7 @@ When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Resu
 ## Implementation
 
 - Lexer: token `??`. Parser: `??` in `pipe_expr`, with an optional `fail` at the start of its right operand.
-- Type checker: the rules above, with E3208 and its help; the left operand of `??` is not a tail position for E3111; the help of W3203 names `?? fail e`.
+- Type checker: the rules above, with E3208 and its help and the help of E3001; the left operand of `??` is not a tail position for E3111; the help of W3203 names `?? fail e`.
 - Lowering: expand `??` into `match`, with `fail` in the arm of `?? fail e`. No target needs a change at run time.
 - Formatter: place one space before and after `??` (as for other binary operators), place one space before a postfix `?` or `?T?` whose operand ends in postfix `?` or `?T?` (`[fmt.space]`), and break `??` in the same places as `|>` (`[fmt.wrap]`).
 
@@ -212,8 +212,7 @@ When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Resu
 3. **Other ranks**:
    - Below `|>` and right associative: `opt ?? d |> f` would be `opt ?? (d |> f)`, which applies `f` only to the fallback and compiles whenever the types agree.
    - Above `|>` — either between `||` and `|>` (right associative), or at the rank of `||` (Rank 7, left associative together with `||`): a fallback could not end a pipeline without parentheses (`xs |> List.first ?? 0` would be `xs |> (List.first ?? 0)`, E3208, and `x |> f ?? d |> g` would be `x |> (f ?? d) |> g`).
-   - Right associative, so that `a ?? b ?? c` is `a ?? (b ?? c)` without the typing rule for a right operand of type `Option[A]`: right associativity needs a rank of its own, since at the rank of `|>` it would leave `x |> f ?? d |> g` without a reading, and the ranks below and above `|>` are rejected above. At any rank, `??` would also be the first right associative operator: the binary operators of `[fn.operator]` are all left associative, except the comparisons, which are non-associative.
-   - At the rank of `|>` without the typing rule for a right operand of type `Option[A]`: `a ?? b ?? c` would be a type error and would need `a ?? (b ?? c)`.
+   - Right associative, so that a chain of fallbacks needs no parentheses (`a ?? b ?? c` would be `a ?? (b ?? c)`): right associativity needs a rank of its own, since at the rank of `|>` it would leave `x |> f ?? d |> g` without a reading, and the ranks below and above `|>` are rejected above. At any rank, `??` would also be the first right associative operator: the binary operators of `[fn.operator]` are all left associative, except the comparisons, which are non-associative.
 4. **Functions only (`Option.or`, `Option.or_fail`, `Option.or_else`)**:
    - `Option.or` and `Option.or_fail` evaluate the fallback before the call and need a pipe or nested calls inside `!` and `?` chains.
    - A lazy `Option.or_else(opt, || compute())` requires a lambda at every call site, and passes the errors and effects of the fallback through the hidden set variables of the parameter's function type (`[error.fails]`). The operator needs neither.
@@ -222,10 +221,13 @@ When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Resu
    - **`||` extended to `Option` and `Result` (`x || d`, `x || fail e`)**: needs no new token, and `||` on a non-`Bool` is E3001 today. Rejected because `||` at the start of a line starts an anonymous function (`[lex.continuation]`) and cannot continue a broken pipeline, its Rank 7 precedence needs parentheses after `|>`, and left associativity lets `ob || f1 || f2` on `ob: Option[Bool]` fall through `Some(False)` to `f2`.
    - **`else` (`x else d`, `x else fail e`)**: already a reserved word (`[kw.reserved]`) that continues the previous line (`[lex.continuation]`). Rejected because `else` already follows `if` (`[grammar.expr]`): `if c { opt } else d` attaches `else` to `if` as a syntax error, and it clashes with `else` of an inner `if`, which the ensure statement avoids by writing `instead` (`[fn.ensure]`).
 6. **`??` on `Bool`**:
-   - Rejected because `||` already is the fallback of a `Bool`. Taking `True` as `Some(())` and `False` as `None`, `flag ?? d` with `d: Bool` would be what the typing rule for a right operand of type `Option[A]` gives: `flag` when it is `True`, and `d` otherwise — that is `flag || d`, which evaluates `d` only when needed (`[fn.operator]`). Taking out the contents instead, as postfix `!` does on an `Option`, `d` would have to be `()`, and `flag ?? d` would be `if !flag { d }`. A given error is `if !flag { fail e }` (or `ensure flag instead { fail e }`, `[fn.ensure]`).
+   - Rejected because `||` already is the fallback of a `Bool`. Taking `True` as `Some(())` and `False` as `None`, `??` would take out the contents, as it does on an `Option`, so `d` would have to be `()`, and `flag ?? d` would be `if !flag { d }`. A fallback `Bool` is `flag || d`, which evaluates `d` only when needed (`[fn.operator]`), and a given error is `if !flag { fail e }` (or `ensure flag instead { fail e }`, `[fn.ensure]`).
 7. **`??` on `Option` only (`r.ok() ?? d` for a `Result`)**:
-   - A `Result` would be converted with `Result.ok` (`[api.result]`) before `??`, so that discarding the error of `Err(_)` is written at the use site, and the typing rule for a right operand of type `Result[A, G]` would go away.
+   - A `Result` would be converted with `Result.ok` (`[api.result]`) before `??`, so that discarding the error of `Err(_)` is written at the use site.
    - Rejected because standard library APIs fail rather than return `Result` (`[lib.api-rules]`), so the usual `Result` on the left of `??` comes from `?T?`, which already names the error that is discarded: `.ok()` would be added to each of those fallbacks (`Int.parse(s)?ParseError?.ok() ?? 0`) without naming anything more. In the first table of Proposal, `x!` would also take a `Result` where `x ?? fail e` would not.
+8. **A typing rule that keeps the value of `x` when `d` has type `Option[A]` (`a ?? b ?? c` without parentheses)**:
+   - When `d` has type `Option[A]` for `x: Option[A]`, or `Result[A, G]` for `x: Result[A, F]`, `x ?? d` would have the type of `d`, and `Some(v)` and `Ok(v)` would produce themselves. `a ?? b ?? c`, read `(a ?? b) ?? c`, would then give the contents of the first of `a` and `b` that is present, or `c`, and `a ?? b` would be an `Option` that falls back to `b`.
+   - Rejected because whether `??` takes out the contents would depend on the type of its right operand, and the two rules would overlap while the type of `d` has undetermined type variables: `x ?? None` with `x: Option[Option[Int]]` could take out the contents, with type `Option[Int]`, or keep the value of `x`, with type `Option[Option[Int]]`, so a priority between the rules would be needed. Without the rule, a chain of fallbacks is `a ?? (b ?? c)`, and an `Option` that falls back to `b` is `(a ?? b!)?`, which the help of E3001 suggests.
 
 ## Prior art
 
