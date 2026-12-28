@@ -115,8 +115,8 @@ The following restrictions apply outside the grammar.
 - `opaque` can be applied only to type and enum.
 - Each parameter of init or of a layer is a lower_name with a type (8.4, 8.5).
 - The type_params of a handler_decl are not allowed on an inner handler (E1213).
-- The type arguments of a supply can be written only when it names a handler with type parameters, or an effect that is the source of an item `X = S` (`[effect.label]`).
-- Whether a supply has parentheses is decided by what it names (`[effect.with]`). A layer, a handler member, a built-in handler and a handler that has an init, fields or a release have them. Any other handler, and an effect or a label written as a source (`[effect.label]`), do not (E4104). Until 0.30, required parentheses MAY be left out where no argument is needed (W4101); from 0.30 it is a compile error (E4108).
+- The type arguments of a supply can be written only when it names a handler with type parameters, or an effect on the right of `by`.
+- Whether a supply has parentheses is decided by what it names (`[effect.with]`). A layer, a handler member, a built-in handler and a handler that has an init, fields or a release have them. Any other handler, and an effect or a label on the right of `by`, do not (E4104). Until 0.30, required parentheses MAY be left out where no argument is needed (W4101); from 0.30 it is a compile error (E4108).
 - A type_decl without fields is allowed only when it has `@external` (or `@intrinsic` in the bundled sources, 3.5).
 - A handler_decl without a body, and an init without a block, are allowed only in a top-level handler_decl with `@intrinsic` in the bundled sources (a built-in handler, 3.5). Elsewhere the missing `{` is a syntax error (E1101).
 - An enum_decl has at least one variant. Never is the only type with no values.
@@ -193,7 +193,7 @@ with_items = with_item { "," with_item }
 loop_expr  = "loop" lower_name "(" [ loop_param { "," loop_param } ] ")" [ signature ] block   (* 6.8 *)
 loop_param = lower_name ":" [ expr ]
 with_item  = [ lower_name "=" ] supply
-           | type_ref [ "[" type { "," type } "]" ] "=" source          (* 8.9 *)
+           | type_ref [ "[" type_arg { "," type_arg } "]" ] "by" source   (* 8.9 *)
 source     = supply | cap_path
 cap_path   = ( lower_name | "self" ) { "." lower_name }
 lambda     = ( "||" | "|" [ lambda_param { "," lambda_param } ] "|" ) expr
@@ -216,7 +216,7 @@ lambda_param = pattern [ ":" type ]
 - To call an operation of `use X` in place, wrap it in parentheses: `(use X).op(...)`. Writing `.` or `(` directly after `use X` is a compile error (E1108).
 - In an argument list, a positional argument cannot follow a named argument.
 - Until 0.30, the guard of an arm MAY be written after `if` instead of `where`, with the same meaning (W1401). From 0.30 it is a compile error (E1406).
-- In an item `X = S` (`[effect.label]`), X is an effect or a label, and the source S is a supply or a cap_path. The type arguments of a supply written as a source can be written when it names an effect (`Hits = State[Int]`) or a handler with type parameters (`Hits = Memory[Int](initial: 0)`). Parentheses can be written only when it names a handler or opens a handler member (`Source = Files.Open(p)`). A cap_path names a capability: a variable, `self`, or a field reached from one of them.
+- In an item `X by S` (`[effect.label]`), X is an effect, with its type arguments, or a label, and the source S is a supply or a cap_path. A cap_path names a capability: a variable, `self`, or a field reached from one of them. The type arguments on the right of `by` can be written when it names an effect (`Hits by State[Int]`) or a handler with type parameters (`Hits by Memory[Int](initial: 0)`). Parentheses can be written only when it names a handler or opens a handler member (`Source by Files.Open(p)`, `[effect.label]`).
 - `Self` as an expression is the value of a handler, and can be written only inside the init of a handler, called with its fields or alone (8.4).
 - A trailing `..expr` in an argument list is a record update of a constructor (5.3). Writing it in a function call is a compile error (E2111). Writing an argument after `..` is a compile error (E1104).
 - A `..expr` in a list literal can appear only once, at the end. `[x, y, ..rest]` is the list `rest` with `x` and `y` added in front. What follows `..` is not limited to a name and can be any expression (`[x, ..List.tail(xs)]`). `[..rest]` with no elements, and `..` in the middle or more than once (`[..a, ..b]`), cannot be written.
