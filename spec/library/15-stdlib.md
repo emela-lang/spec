@@ -33,6 +33,8 @@ The standard library is divided into two parts: core, which cannot be separated 
 
 The compiler does not bundle `Std.Embedded.*` modules.
 
+Experimental (`one-shot-worker`). `Std.Worker` belongs to the effect layer (`[api.std.worker]`).
+
 Within std, modules are divided into four layers by their nature.
 
 | Layer | Nature | Contents |

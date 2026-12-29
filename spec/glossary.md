@@ -96,6 +96,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | unwind, unwinding | 巻き戻す、巻き戻り |
 | atomically (without interleaving) | 一息に |
 | launch | 起動 |
+| worker (one computation on a separate heap, `[task.worker]`) | ワーカー |
 | sibling | 兄弟 |
 | completion, cancellation | 完了、取り消し |
 | queue | 待ち行列 |

@@ -165,6 +165,7 @@ users = Task.map(ids, |id| fetch(id))
 
 - What is no longer continued is closed: it is interrupted. A task of a group is interrupted when the body of its group ends, and when a sibling in its group fails. So are a generator whose with ends (`[api.std.generator]`) and the code inside an exhausted with (`[dyn.suspend]`). A task of a background is interrupted only when the with of the background is interrupted from outside, including a task started after that interruption (11.3). There is no function that interrupts a task. To stop one task, start it in a group of its own and end the with of that group, or close a Queue (11.9) as a stop signal.
 - An interruption takes effect when the target task reaches its next suspension point. A wait that has already been answered returns its result first: a value taken from a Queue, an accepted offer and the permits of a Semaphore are not lost.
+- Experimental (`one-shot-worker`). A request to stop an entire worker has additional interruption points inside that worker (`[task.worker]`). They do not apply to ordinary task interruption.
 - An interrupted task unwinds from that point. For the withs along the way, the releases of the handlers run from the inside out.
 - A task is not interrupted while a release is running, except by local exhaustion (`[dyn.with]`). The interruption takes effect after the running release finishes. The release of a background passes the interruption on to its tasks (11.3).
 - An interruption that has arrived continues as unwinding until it reaches the frame that catches it (the release of a group or a background, or the top level of the program). Even if the task returns to normal processing along the way, for example because escape receives the failure of an inner group, it is interrupted again at the next suspension point.
@@ -216,6 +217,8 @@ tasks.start(|| {
 - attempt does not receive an interruption of its own task. If it did, a task could swallow the interruption and keep running. attempt during unwinding does not receive Die either (to keep the defect of a release in the result).
 
 ## 11.7 Parallelism `[task.parallel]`
+
+Experimental (`one-shot-worker`). `[task.worker]` adds one form of independent execution to the initial model below. It exposes no thread or lock.
 
 Parallel execution on multiple threads is outside the scope of the first version. In the future, parallel primitives limited to pure functions, and messaging between workers with separate heaps, will be considered. Threads and locks will not be exposed in the language.
 
@@ -321,6 +324,50 @@ with jobs = Queue(capacity: 100), tasks = Tasks() {
   - `try_offer` returns False.
 - Its release does nothing.
 - A Queue is a mutable container (14.6). dbg shows the capability as `<queue>`.
+
+## 11.10 One-shot workers `[task.worker]`
+
+Experimental (`one-shot-worker`). `Std.Worker` (`[api.std.worker]`) provides one independent computation per opening of `Worker`. The rules below concern the bundled handler. The effect `Job` is an ordinary effect. Other handlers of it need not start a worker.
+
+```emel
+import Std.Bytes.{Bytes}
+import Std.Worker.{Worker, WorkerUnavailable}
+
+type Frame(sequence: Int, data: Bytes)
+
+fn count(frame: Frame) -> (Int, Int) {
+  (frame.sequence, frame.data.to_list().filter(|b| b != 0).length())
+}
+
+fn analyze(left: Frame, right: Frame) -> ((Int, Int), (Int, Int))
+  fails WorkerUnavailable
+  uses { Async } {
+  with job = Worker(count, left) {
+    other = count(right)
+    (job.join(), other)
+  }
+}
+```
+
+**Entry and data**
+
+- Experimental (`one-shot-worker`). At every item that opens the bundled handler, the argument for `entry` MUST be a name or a module path resolving directly to a top-level Emela fn with a body and no type parameters, including inferred ones (E4110). Parentheses around the reference are immaterial. A binding holding a function, a local fn, an anonymous function, a method reference and a constructor do not qualify. An ordinary call of the named fn is unchanged.
+- Experimental (`one-shot-worker`). The entry takes one argument of type A and returns B. Its E and R are empty (`[type.fn]`). A and B MUST each satisfy the built-in `Transferable` bound (`[trait.builtin]`, E3302). A change of execution context passes only the input and result data. The name selects code already available in the worker.
+- Experimental (`one-shot-worker`). The entry MUST NOT refer, directly or transitively, to an `@external` fn, including a pure fn (E4111). Start at the resolved entry and follow references to functions and constants in their bodies and initializers. Include nested functions, operations and releases of handlers opened there, their inits and handler members, and the selected implementations of trait functions. Follow every branch before optimization. Reaching an already visited declaration with the same instantiation adds no new obligation. An intrinsic is provided locally by the runtime.
+
+**Starting and waiting**
+
+- Experimental (`one-shot-worker`). Arguments are evaluated in the parent (`[dyn.with]`). The init tries to obtain an independent execution context. If none is available it fails with `WorkerUnavailable`, leaves no work behind and never calls the entry. It MUST NOT wait for another worker to finish, queue the computation behind another running job or run the entry on the parent's thread. Failure to obtain memory follows `[dyn.memory]`.
+- Experimental (`one-shot-worker`). Successful init gives the parent a capability of `Job[B]` and schedules exactly one invocation. It does not wait for the entry to start or end. A worker can run while the parent computes without waiting. The parent and each admitted worker can be scheduled independently. No particular start order, parallel speedup, number of cores or bound on scheduling delay is guaranteed. Tasks within a single heap keep `[task.basic]`.
+- Experimental (`one-shot-worker`). The worker has its own heap and const evaluations (`[data.const]`). It inherits no handler, task, continuation or host object. Its input has the value of the parent's argument at launch. On success the parent receives the value of the result. Both transfers behave as copies. Neither side may observe a reference to the other heap. The sender can continue to use its value. No transport format is specified.
+- Experimental (`one-shot-worker`). The worker records a single terminal outcome after all its code, including releases, has stopped. The parent can observe it only after delivery. This is a result, a defect with its message and notes, or an interruption. The runtime delivers completion to the parent under the scheduling rule for delivered host completions (`[task.basic]`). The parent never runs a continuation on the worker. A completion belongs only to its own opening of `Worker`.
+- Experimental (`one-shot-worker`). `job.join()` is a suspension point. Only the caller waits. One delivered completion answers all pending joins in the order they started waiting. Each answered join returns the copied result or raises the recorded defect. Later joins answer immediately in the same way. An interrupted wait withdraws only that call. An answered wait delivers its answer before a pending interruption (`[task.interrupt]`). An interruption of the worker itself occurs only during its release and is never a join result.
+
+**Closing**
+
+- Experimental (`one-shot-worker`). The capability follows `[effect.escape]`. Release starts in the order of `[dyn.with]`, including when a later init fails. It requests interruption if the worker has not finished and waits for confirmation that it has stopped. This wait cannot be cut short by a further interruption or local exhaustion. After release no worker code runs and no further completion can affect the parent.
+- Experimental (`one-shot-worker`). A request in place before the entry starts prevents the call. In a running worker interruption follows `[task.interrupt]`, with additional checks at entry to each Emela function, including tail calls, and on each iteration of a loop. These checks apply to the worker's computation, including its local tasks. They do not switch tasks. Releases still hold off interruption. A computation that finishes before interruption takes effect keeps its outcome. A computation interrupted first unwinds. A defect during that unwinding is retained (`[dyn.defect]`). Neither reaching a check nor finishing cleanup has a time bound.
+- Experimental (`one-shot-worker`). An unneeded value and a completed interruption leave the parent outcome unchanged. If the worker ended with a defect and no join was answered with it, the release raises that defect under `[dyn.defect]`. If a join was answered with it, release does not raise it again, including when `Exit.attempt` received it. The worker never injects a failure at an unrelated suspension point.
 
 ## Deferred (removed) `[task.deferred]`
 

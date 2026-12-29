@@ -54,6 +54,7 @@ Every target guarantees that a tail call to the function itself does not consume
 The following points are implementation-defined, and programs MUST NOT depend on them.
 
 - The memory representation of values, and when they are freed
+- Experimental (`one-shot-worker`). How many independent workers the host can admit at a given time (`[task.worker]`). A host with no such facility admits none.
 - How traits are implemented (dictionary passing or a copy per type)
 - The result of a program that cannot obtain the memory it needs, including whether it is a defect, whether releases run, whether the failure can be observed at `Exit.attempt`, what, if anything, is written, and the exit status
 

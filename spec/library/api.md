@@ -781,6 +781,26 @@ Concurrency (`[task]`). Used with `import Std.Task.{Tasks}`.
 - `all` and `map` start all tasks first, then join them in the original order.
 - `timeout` starts a task that puts `Some(Exit.attempt(f))` into a Queue and a task that waits ms with Clock and then puts None, and whichever was put first is the result: the value of f as `Some`, the failure of f, or `None` (`[task.combinators]`). Time is measured with the Clock handler at the call site, so inside TestClock it is measured in virtual time. The time does not run out during a computation that does not wait (`[task.combinators]`).
 
+### Std.Worker (`std/worker.emel`) `[api.std.worker]`
+
+Experimental (`one-shot-worker`). A scoped computation with a remembered result (`[task.worker]`).
+
+```emel
+pub effect Job[B] {
+  suspend fn join() -> B
+}
+
+pub error WorkerUnavailable
+
+@intrinsic
+pub handler Worker[A: Transferable, B: Transferable](
+  entry: fn(A) -> B fails {} uses {},
+  input: A,
+): Job[B]
+```
+
+Experimental (`one-shot-worker`). The init takes `entry` and `input`. Its E is `WorkerUnavailable`. The handler requires `Async` (`[effect.async]`). Its release may suspend. `Job[B]` provides the single suspend operation `join()`. `dbg` shows the bundled capability as `<worker>`.
+
 ### Std.Exit (`std/exit.emel`) `[api.std.exit]`
 
 How a computation ended, and `attempt`, which turns errors and defects into that value (`[task.cause]`). Used with `import Std.Exit.{Success, Failure}`.

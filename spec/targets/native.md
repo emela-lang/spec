@@ -67,6 +67,7 @@ The completions of external functions declared as `suspend fn` (`[ext.c-host]`) 
 - Completions from other threads are delivered to fibers in the order they arrive.
 - If there is no fiber that can run, no work waiting for a non-blocking iteration, no registration (timers and file descriptors), and no completion not yet delivered, the launch has stalled. In this case, if there are fibers sleeping on TestClock, the one with the earliest time is woken, as in `[effect.state]`. Otherwise it is global exhaustion (`[dyn.suspend]`).
 - Tasks held by other threads are not by themselves a reason for the launch not to stall. To keep it waiting, the host holds its own registration (`[ext.c-host]`).
+- Experimental (`one-shot-worker`). Each running worker uses a separate OS thread. An admitted worker awaiting completion keeps the parent event loop from stalling and its completion wakes the loop. This does not change the registration or thread rules for host functions (`[ext.c-host]`).
 
 ## 16.7.6 Exported functions `[target.native.export]`
 
