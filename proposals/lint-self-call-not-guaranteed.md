@@ -96,7 +96,7 @@ No change.
 
 - W3102, new, a lint: a call of a function to itself that looks like a tail call, inside the target of an `escape` or the body of a `with`.
   - Message: ``self call to `walk` is not guaranteed to run in constant stack space``. It is reported at the call.
-  - Label, at the innermost `escape` or `with`: ``the arms of this `escape` can run after it``, or ``the release of this `with` runs after it``. A `with` whose items are all of the form `x = E` opens no handler and runs no release (`[effect.with]`), so its label is ``the body of this `with` is not a tail position``. E3111 uses the same labels.
+  - Label, at the innermost `escape` or `with`: ``the arms of this `escape` can run after it``, or ``the body of a `with` is not in tail position``. E3111 uses the same labels. The label of a `with` does not name the release, because a `with` can have none (`x = E`, or a handler without a release).
   - Help: ``= help: write the `with` outside the recursion, or bind the result of the call to a name if the recursion is not meant as a loop``, or the same with `escape`.
   - No quick fix. Writing the `escape` or the `with` outside the recursion changes what the program does, and only the writer knows whether the recursion is a loop.
 
