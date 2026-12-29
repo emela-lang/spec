@@ -34,6 +34,7 @@ suspend fn fetch_text(url: String) -> String
   | `js` | `js` |
   | `wasm` | `wasm` |
   | `native` | `c` |
+  | `asm` | none yet (`[target.asm.external]`) |
 
 - If the first argument of `@external` on a fn is not a name, the remaining arguments of that annotation are not checked. An annotation whose arguments could not be parsed (one with a syntax error) is not checked for the form of `@external`.
 - An unknown language name gives only E1303 and is not counted as a duplicate of the same language (E1302). For a duplicate, E1302 is reported on the language name of the second and later annotations.

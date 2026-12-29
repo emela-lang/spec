@@ -11,6 +11,7 @@ This appendix defines the externally visible behavior of the `emela` command. `e
 - `EMELA_NODE` is deprecated. When it is read, W9101 is reported, also when `EMELA_JS_HOST` is set and takes precedence. It is read until the minor version after the one that deprecates it.
 - For `js`, before starting the program, the command reads the version of the JS host by starting it with `--input-type=module -e` and a module that writes `bun <process.versions.bun>` when `process.versions.bun` is defined, and `node <process.versions.node>` otherwise. A host that wrote `bun` is Bun, and is compared with the minimum version of Bun that `[target]` requires; a host that wrote `node` is compared with the minimum version of Node. When the version is older than the minimum, it is E9101 and the program is not started: the message is ``` `<executable>` is <Host> <version>, but target `js` needs <Host> <minimum> or later ```, with the note `install Node.js 22 or later or Bun 1.4.3 or later, or set EMELA_JS_HOST to a newer JS host`. `<executable>` is the command of the JS host, `<Host>` is `Node` or `Bun`, `<version>` is the version written by the host, and `<minimum>` is the minimum that `[target]` gives for that host. If the version cannot be read, including when the host cannot be started, the program is started. The same check is made by `emela test` (`[cmd.test]`).
 - For `native`, the command writes the executable `main` and the header `emela.h` to the output directory, with other implementation-defined files (`[target.native.output]`). The C compiler is chosen as in `[target.native.cc]` (E9101, E9103).
+- For `asm`, the command writes the executable `main` (`main.exe` on Windows) to the output directory directly, without invoking a C compiler (`[target.asm.output]`).
 - `build` and `run` take the flag `--profile`, which makes a profiling build, and for `run` runs the program under a sampling profiler (`[cmd.profile]`). `check` does not take it.
 - The exit code is as follows.
   - 1 if the diagnostics include an error. 0 if there are only warnings.
@@ -24,8 +25,9 @@ Experimental features:
 
 Build target and output directory:
 
-- `build`, `run`, and `test` select the build target with `--target <js|native|wasm>`. When omitted, it is `[build].target` in `Pome.toml`, and if that is also absent, `js` (`[module.pome]`). `check` takes no build target.
-- The default output directory of `build` and `run` is `target/emela/<target>` (`target/emela/js`, `target/emela/native`, `target/emela/wasm`) in the project (in single-file mode, in the directory that contains the file). The default output directory of `test` is as in `[cmd.test.out-dir]`. `--out-dir` changes the output directory of `build` and `run` for every target.
+- `build`, `run`, and `test` select the build target with `--target <js|native|wasm|asm>`. When omitted, it is `[build].target` in `Pome.toml`, and if that is also absent, `js` (`[module.pome]`). `check` takes no build target.
+- `build`, `run`, and `test` select the runtime profile with `--runtime <embedded|standard|server>` (`[target.runtime]`). When omitted, it is `[build].runtime` in `Pome.toml`, and if that is also absent, `standard`. Selectable runtime profiles are supported on `asm` and `wasm`; passing a non-`standard` `--runtime`, setting a non-`standard` `[build].runtime`, or setting a non-empty `[build.runtime_options]` for `js` or `native` is a compile error (E2309). `[build].runtime` is checked as written in `Pome.toml`, even when `--runtime` is given.
+- The default output directory of `build` and `run` is `target/emela/<target>` (`target/emela/js`, `target/emela/native`, `target/emela/wasm`, `target/emela/asm`) in the project (in single-file mode, in the directory that contains the file). The default output directory of `test` is as in `[cmd.test.out-dir]`. `--out-dir` changes the output directory of `build` and `run` for every target.
 - Giving `build` or `run` a file inside the test root is a compile error (E2006, ``... is under the test root, which only check and test read``). `build` and `run` do not read the test root.
 
 Entry and main:
@@ -44,7 +46,7 @@ JS output:
 Starting the program:
 
 - Before starting the program, `run` writes one line ``running `<command>` `` to standard error, for every build target. The line comes after the diagnostics and before any output of the program. It is not written when the program is not started (an error in the diagnostics, the JS host too old (E9101), or wasmtime too old (E9101)). When the command is written but cannot be started (the JS host or the executable not found), the diagnostic about it follows the line.
-- `<command>` is the program that is started followed by its arguments, separated by single spaces: the JS host with its options for `js`, the executable `main` for `native`, and wasmtime with its options for `wasm` (`[target.wasm.output]`), each followed by the arguments after `--`.
+- `<command>` is the program that is started followed by its arguments, separated by single spaces: the JS host with its options for `js`, the executable `main` for `native` and `asm` (`main.exe` on Windows for `asm`), and wasmtime with its options for `wasm` (`[target.wasm.output]`), each followed by the arguments after `--`.
 - Each word is written as is when it is not empty and consists only of ASCII letters, digits and the characters `-_./=:@%+,`. Otherwise it is enclosed in single quotes, and each `'` inside it is written as `'\''`. Pasting the line into a POSIX shell starts the same command.
 - The rule above is the same on every platform. Paths that the command builds (the entry module, `main.wasm`, the executable) are written with `/` as the separator.
 - For `js`, the command is the JS host followed by the path of `main.mjs`, or of `serve.mjs` for an HTTP service (``running `node target/emela/js/main.mjs` ``).
@@ -69,7 +71,7 @@ Running the program (JS):
 
 Diagnostics and help:
 
-- `flash`, `--board`, `--embedded-config` and the target `c-embedded` are not accepted by the command-line parser. They produce a usage error without writing build output.
+- `flash`, `--board`, `--embedded-config` and the target `c-embedded` are not accepted by the command-line parser. They produce a usage error without writing build output. They are distinct from `--runtime embedded` (`[target.runtime]`).
 - The form and destination of diagnostics are in Appendix A (`[diag]`).
 - The text of `--help` is written in English.
 
@@ -113,7 +115,7 @@ Running:
 ## emela doctor `[cmd.doctor]`
 
 - Reports, for each build target, whether the external programs it uses can be found and started and whether their versions are new enough, and reports the routes used to fetch Pomes. It installs nothing, changes no environment variables, and does not go to the network.
-- Takes one path, which defaults to `.`. When the path is in a project (4.1), the build target of the project (`[cmd.build]`) is required. Outside a project, no target is required. `--target <js|native|wasm>` makes that target required instead.
+- Takes one path, which defaults to `.`. When the path is in a project (4.1), the build target of the project (`[cmd.build]`) is required. Outside a project, no target is required. `--target <js|native|wasm|asm>` makes that target required instead.
 - Each program is resolved by the same rule as the command that uses it, and is checked as follows.
 
   | Target | Program | Rule | Passes when |
@@ -121,6 +123,7 @@ Running:
   | `js` | the JS host | `[cmd.build]` | it starts and the version read as in `[cmd.build]` is one that `[target]` supports for that host |
   | `native` | the C compiler | `[target.native.cc]` | it starts, and it compiles and links a program against the C library; the first line of its `--version` is reported as its version |
   | `wasm` | wasmtime | `[target.wasm.run]` | it starts and its major version is 49 or later |
+  | `asm` | none | `[target.asm]` | always passes; no external C compiler is required |
 - For `native`, after the C compiler starts, the command compiles and links a small C program in a temporary directory, which it removes afterwards. The program includes the headers that the runtime uses, and the command line has the same flags as a build, including those of `EMELA_CC_ARGS` at the same position. The executable is not started. When the program cannot be compiled or linked, the status is `failed`, the message contains the first line of the standard error of the C compiler that reports an error, and the help is ``install the C headers and the C library of the system, or set EMELA_CC to another compiler``.
 - When `EMELA_CC_ARGS` is set, the line of the C compiler is followed by a line with its value.
 - For `js`, the report names the host and its version as the host wrote them (`node 24.11.0`, `bun 1.4.4`).
@@ -128,7 +131,7 @@ Running:
 - The Pome section reports the values in effect of `EMELA_POMEPROXY` and `EMELA_POMESUMDB`, the number of prefixes in `EMELA_POMEPRIVATE` (`[module.pome]`), and whether git starts. The prefixes themselves are not written, so that the output can be pasted into a public report. git is required when `EMELA_POMEPRIVATE` is set or when `direct` is the only entry of `EMELA_POMEPROXY`. The userinfo part of a URL (`user:token@`) is written as `***@`. Nothing is fetched and no proxy is contacted.
 - Output without `--format`, written to standard output:
   - The first line is the same as `emela --version`. When `EMELA_LIB_DIR` is set (`[cmd.lib-dir]`), it is followed by a line `EMELA_LIB_DIR=<value>`. Then a blank line.
-  - For each target in the order `js`, `native`, `wasm`, a line with the target's name, followed by ` (required)` when required. Under it, one line per program, indented by two spaces: `ok`, `missing`, `too-old` or `failed`, then the program's name and version and the executable resolved in parentheses, or a sentence that names the target and the program that it lacks. A program that fails is followed by a line with the help of the diagnostic that the command using it would report (E9101, E9101, E9101), aligned with the sentence.
+  - For each target in the order `js`, `native`, `wasm`, `asm`, a line with the target's name, followed by ` (required)` when required. Under it, one line per program, indented by two spaces: `ok`, `missing`, `too-old` or `failed`, then the program's name and version and the executable resolved in parentheses, or a sentence that names the target and the program that it lacks. A program that fails is followed by a line with the help of the diagnostic that the command using it would report (E9101, E9101, E9101), aligned with the sentence. For `asm`, which requires no external program, `programs` in `--format json` is empty.
   - Then a blank line and the Pome section in the same form.
   - Color is used under the same conditions as diagnostics (`[diag]`). When it is, the first of the two spaces before `ok` is written as `✓`, and the first of the two spaces before `missing`, `too-old` and `failed` as `✗`. Without color, the lines are as described above.
 - With `--format json`, the command writes one JSON object to standard output instead:
@@ -207,7 +210,7 @@ Inputs:
 Output of `emit`:
 
 - `emit` reports the diagnostics that `emela build` (with `--tests`, `emela test`) with the same options reports before it starts another program. They MAY include errors that `check` does not report.
-- `emit` writes the files that `emela build` with the same `--target` and `--out-dir` writes before it starts another program. The defaults of both options are those of `build`. For a library-only project it writes nothing, as `build` does.
+- `emit` writes the files that `emela build` with the same `--target`, `--runtime`, and `--out-dir` writes before it starts another program. The defaults and validation rules of those options are those of `build` (`[target.runtime]`). For a library-only project it writes nothing, as `build` does.
 - `--require-main` reports an entry without `main` as `emela run` does (E2009).
 - `--tests` writes the program that `emela test` writes instead, to the output directory of `[cmd.test.out-dir]` by default, on any target. `--filter <text>` selects the tests whose names contain the text (`[test.command]`). The program writes its results as in `[cmd.test.events]`.
 - `--filter` without `--tests`, and `--require-main` with `--tests`, are errors in the command-line arguments.
@@ -217,7 +220,7 @@ Output of `emit`:
   |---|---|
   | `target` | The build target |
   | `dir` | The output directory |
-  | `entry` | The file that a host is started with: for `js`, the module that `emela run` passes to the JS host (`serve.mjs` for an HTTP service), or with `--tests` the launcher module that `emela test` passes (`[cmd.test.out-dir]`); for `wasm`, `main.wasm`; null for `native`, whose program is `cc.executable` |
+  | `entry` | The file that a host is started with: for `js`, the module that `emela run` passes to the JS host (`serve.mjs` for an HTTP service), or with `--tests` the launcher module that `emela test` passes (`[cmd.test.out-dir]`); for `wasm`, `main.wasm`; for `asm`, the executable `main` (`main.exe` on Windows, `[target.asm.output]`); null for `native`, whose program is `cc.executable` |
   | `files` | Every file written |
   | `packages` | For `js`, the packages that the JS output imports, without the modules of the host (`node:`); null for the other targets |
   | `http_service` | Whether the program is an HTTP service (`[lib.http-service]`) |

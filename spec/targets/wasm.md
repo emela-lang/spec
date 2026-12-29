@@ -5,6 +5,7 @@ This section defines what can be observed about the component emitted with `--ta
 ## 16.8.1 Form of the output `[target.wasm.output]`
 
 - The name of the target is `wasm`. It is selected with `--target wasm` on the command, or with `[build].target = "wasm"` in `Pome.toml`.
+- Runtime profiles can be selected with `--runtime <embedded|standard|server>` or `[build].runtime` and `[build.runtime_options]` (`[target.runtime]`). With `allocator = "none"`, the emitted component sets linear memory `maximum` equal to `minimum` and emits no `memory.grow`; with `allocator = "fixed_pool_rc"`, the pool is bounded to `pool_bytes` bytes, and linear memory `maximum` is the smallest number of 65536-byte pages that holds the memory the component reserves below the pool together with the pool. The default `standard` profile is unchanged.
 - `emela build` and `emela run` write exactly one file, `main.wasm`, to the output directory. The runtime is included in the same component, and no other files are written. When the entry reaches `SystemTcp.upgrade_tls`, the TLS implementation bundled with emela is included in the same component as well. No external toolchain is used.
 - The default output directory is `target/emela/wasm` for `emela build` and `emela run`, and `target/emela/test-wasm` for `emela test`.
 - `main.wasm` is a WASI 0.3 component.
@@ -23,7 +24,7 @@ This section defines what can be observed about the component emitted with `--ta
 - Before running, the command reads the version from `<executable> --version`. If its major version is older than 49, it is E9101 and the program is not run: the message is ``` `<executable>` is <version>, but target `wasm` needs wasmtime 49 or later ```, with the note `install Wasmtime 49 or later, or set EMELA_WASMTIME to a newer wasmtime executable`. `<version>` is the output of `--version` without the surrounding whitespace. If the version cannot be read, the program is run. The same check is made by `emela test` (`[cmd.test]`).
 - When no task can run, the runtime waits for a completion with `waitable-set.wait`; at switches it takes the delivered ones with `waitable-set.poll` (`[task.basic]`). WASI 0.3 does not report that no more completions will come, so global exhaustion (`[dyn.suspend]`) is not found on this target, and the program keeps waiting. An external function that a host never completes cannot be written on it yet (`[target.wasm.external]`).
 - If a defect remains when main ends, one line `defect: <message>` is written to standard error, and the program exits with exit code 101. If an error remains, one line `error: <the error value shown>` is written, and the program exits with exit code 1 (14.3). If neither remains, it exits with exit code 0.
-- In this target, a program that cannot obtain the memory it needs takes the implementation-defined result of `[dyn.memory]` rather than one of the defect, error or normal endings above.
+- In this target, a program that cannot obtain the memory it needs (including exhausting the pool of `fixed_pool_rc` under `[target.runtime]`) takes the implementation-defined result of `[dyn.memory]` rather than one of the defect, error or normal endings above.
 
 ## 16.8.3 External functions `[target.wasm.external]`
 
