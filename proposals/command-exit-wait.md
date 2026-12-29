@@ -37,8 +37,8 @@ None.
 ### Meaning
 
 - The limit starts when SIGKILL has been sent. Its length is implementation-defined, as is the time between SIGTERM and SIGKILL, and it MAY be zero when the launch ends.
-- It is for the two cases in which this process is about to end. What is left has SIGKILL pending, and ends when the kernel lets it. The process then ends by the signal, as it does when nothing is left.
-- An interrupted fiber has no limit. `Task.timeout(1000, || cmd.run(request))` returns `None` only when nothing of the program runs any more, and code after it relies on that (a file that the program wrote, a port that it listened on). The other fibers go on while it waits, and a signal still ends the process within the limit.
+- It is for two cases: a signal ends this process, and the launch ends. After the wait, the process ends by the signal, or the launch ends, as when nothing is left. The end of a launch is not always the end of the process: a host that called an `@export` fn goes on. A process that SIGKILL was sent to and that is left ends when the kernel lets it.
+- An interrupted fiber has no limit. `Task.timeout(1000, || cmd.run(request))` returns `None` only when nothing of the process group of the program runs any more, and code after it relies on that (a file that the program wrote, a port that it listened on). A process that has left the group is not waited for, as today. The other fibers go on while it waits. A signal still ends the process: the program is then stopped under the rule for a signal, whose wait MAY have the limit.
 
 ### Typing rules
 
@@ -50,7 +50,7 @@ None.
 
 ## Compatibility
 
-No program changes. The implementation does this already. A program cannot observe the difference from inside, since none of its code runs after the wait.
+No program changes. The implementation does this already. No fiber of the launch runs after the wait, so none can observe the difference. A host that called an `@export` fn, and a later launch in the same process, can: a program that was sent SIGKILL may still be there.
 
 ## Implementation
 
