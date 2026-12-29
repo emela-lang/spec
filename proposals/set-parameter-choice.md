@@ -12,7 +12,7 @@ related: []
 
 ## Summary
 
-When a set with two or more set type parameters (`Node[{ M, R }]`, `fails E | F`) has to contain an element that is not written out in it, the element goes into the first parameter that can take it, and not always into the first one. This decides `[open.list]` #28 and accepts correct programs that are now rejected with E3201, E4301 or E4302.
+When a set with two or more set type parameters (`Node[{ M, R }]`, `fails E | F`) has to contain an element that is not written out in it, the element goes into the first parameter whose limits allow it, unless another constraint already puts it into one, and not always into the first one. This decides `[open.list]` #28 and accepts correct programs that are now rejected with E3201, E4301 or E4302.
 
 ## Motivation
 
@@ -67,7 +67,11 @@ A set that is itself still to be determined is one element here. It goes into on
 | `[R: Immediate, M]`, `Node[{ R, M }]` | an effect, no limits | `M` |
 | `[Q: Immediate, R: Immediate]`, `Node[{ Q, R }]` | an effect that may suspend | `Q`, and E4302 |
 
-The rule is still an approximation. A set that is still to be determined is not divided:
+The rule is still an approximation, in two ways.
+
+Whether an element is `Immediate` or `Pure` is not looked at when a parameter is chosen. With `[Q: Pure, R: Immediate]`, an effect that is Immediate goes into `Q` and is E4302, although `R` could take it. With `[R: Immediate, Q: Pure]` it goes into `R` and is accepted.
+
+A set that is still to be determined is not divided:
 
 ```emel
 error Missing
