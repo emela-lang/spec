@@ -43,7 +43,7 @@ The compiler (0.30.0-dev) unwinds the caller as interrupted at the join, on all 
 
 A generator hides the same join. When the body of a generator joins the failed task, the body unwinds, and no sentence says what `next` does. The compiler leaves the caller of `next` waiting. With the body of the outer group in a release that joins that caller, the program stops on all three targets, and its output has the note `defect: deadlock`.
 
-The rules for `join` were checked with a model of the tasks in Quint (branch `model/quint-tasks`, `model/quint`), over every program of up to 8 operations with 4 tasks and 3 groups. Without a rule for this join, the model finds the program that stops. With the rule below it finds none. The model has groups and releases, and no backgrounds or generators, so the rule for `next` rests on the argument below and not on the model.
+The rules for `join` were checked with a model of the tasks in Quint (branch `model/quint-tasks`, `model/quint`), over every program of up to 8 operations with 4 tasks and 3 groups. Without a rule for this join, the model finds the program that stops. With the rule below it finds none. The rule for `next` was checked in the same model, over every program of up to 8 operations with 4 tasks and 2 groups or generators, of the operations that open a with, a group or a generator, start a task, join, call `next` and fail. Without the rule the model finds a program that stops, and with it none. A `yield` in a task inside the body of a generator is not in the model.
 
 ## Proposal
 
