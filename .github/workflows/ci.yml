@@ -36,16 +36,16 @@ jobs:
 
       - name: Pair proposals with spec/
         if: github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+        # HEAD is the pull request merged into main, and HEAD^1 is that main. The base.sha of the event
+        # stays at the commit the branch was made from, so a diff from it has the changes of main too.
         run: |
-          added="$(git diff --name-only --diff-filter=A "$BASE...HEAD" -- proposals | grep -E '^proposals/[^/]+\.md$' || true)"
-          spec="$(git diff --name-only "$BASE...HEAD" -- spec | grep -vx spec/history.md || true)"
+          added="$(git diff --name-only --diff-filter=A HEAD^1 HEAD -- proposals | grep -E '^proposals/[^/]+\.md$' || true)"
+          spec="$(git diff --name-only HEAD^1 HEAD -- spec | grep -vx spec/history.md || true)"
           if [ -n "$added" ] && [ -z "$spec" ]; then
             echo "::error::the pull request adds $(echo $added) but does not change spec/; apply the change to the specification in the same pull request"
             exit 1
           fi
-          if [ -n "$added" ] && git diff --name-only "$BASE...HEAD" | grep -qx spec/history.md; then
+          if [ -n "$added" ] && git diff --name-only HEAD^1 HEAD | grep -qx spec/history.md; then
             echo "::error::do not edit spec/history.md; emela-bot writes it when the proposal is adopted"
             exit 1
           fi
