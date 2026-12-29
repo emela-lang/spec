@@ -265,3 +265,72 @@ module joinUnwinds {
       .then(hostWith(-1))
       .expect(s.ts[2].st == "wait" and not(s.ts[2].intr))
 }
+
+module others {
+  import tasks(
+    V = Set(), MAXT = 5, MAXG = 3, MAXD = 5, OPS = 20, PROVIDE = false,
+    KINDS = Set("with", "escape", "attempt", "group", "background", "generator", "start", "join", "next",
+      "yield", "host", "fail", "panic")
+  ).* from "./tasks"
+
+  /// G1. The body of a generator joins a failed task. The caller of next waits, and with
+  /// the body of the group in a release, every task waits.
+  run nextWithoutValueTest =
+    init
+      .then(openTasks).then(startIn(0)).then(openGenerator)      // t = task 1, the body = task 2
+      .then(openTasks).then(startIn(2))                          // u = task 3 calls next
+      .then(openWith).then(end).then(joinOf(3, -1))              // the body joins u in a release
+      .then(turnWith(-1)).then(raiseFail).then(unwind)           // t fails
+      .then(turnWith(-1)).then(nextOf(1, -1))                    // u calls next
+      .then(turnWith(-1)).then(joinOf(1, -1))                    // the body of the generator joins t
+      .expect(and { still, not(noHang) })
+
+  /// B1. A task of a background unwinds from outside, and a release of it ends with a defect. Nothing
+  /// reports it.
+  run interruptedDefectTest =
+    init
+      .then(openTasks).then(startIn(0)).then(openBackground).then(startIn(1)).then(hostWith(-1))
+      .then(turnWith(-1)).then(hostWith(-1))                     // task 1, of the group, waits
+      .then(turnWith(-1)).then(openWith).then(hostWith(-1))      // task 2, of the background, waits
+      .then(completeOf(1)).then(turnWith(-1)).then(raiseFail).then(unwind)
+      .then(turnWith(0)).then(unwind)                            // the body unwinds, and passes on
+      .then(turnWith(-1)).then(unwind).then(raiseDie).then(unwind).then(unwind)
+      .expect(s.ts[2].st == "end")
+      .then(turnWith(-1))
+      .expect(s.gs[1].res.k == "deliv" and not(backgroundDefectReported))
+}
+
+module drafts {
+  import tasks(
+    V = Set("r_join_interrupts", "r_first_failure", "r_background_reports"), MAXT = 5, MAXG = 3, MAXD = 5, OPS = 20, PROVIDE = false,
+    KINDS = Set("with", "escape", "attempt", "group", "background", "generator", "start", "join", "next",
+      "yield", "host", "fail", "panic")
+  ).* from "./tasks"
+
+  /// G1. The body of a generator joins a failed task. The caller of next is interrupted.
+  run nextWithoutValueTest =
+    init
+      .then(openTasks).then(startIn(0)).then(openGenerator)      // t = task 1, the body = task 2
+      .then(openTasks).then(startIn(2))                          // u = task 3 calls next
+      .then(openWith).then(end).then(joinOf(3, -1))              // the body joins u in a release
+      .then(turnWith(-1)).then(raiseFail).then(unwind)           // t fails
+      .then(turnWith(-1)).then(nextOf(1, -1))                    // u calls next
+      .then(turnWith(-1)).then(joinOf(1, -1))                    // the body of the generator joins t
+      .then(unwind)
+      .then(turnWith(-1))
+      .expect(s.ts[3].ctl.k == "intr" and s.ts[3].intr and safeDrafts)
+
+  /// B1. A task of a background unwinds from outside, and a release of it ends with a defect. It is the
+  /// result of the with.
+  run interruptedDefectTest =
+    init
+      .then(openTasks).then(startIn(0)).then(openBackground).then(startIn(1)).then(hostWith(-1))
+      .then(turnWith(-1)).then(hostWith(-1))                     // task 1, of the group, waits
+      .then(turnWith(-1)).then(openWith).then(hostWith(-1))      // task 2, of the background, waits
+      .then(completeOf(1)).then(turnWith(-1)).then(raiseFail).then(unwind)
+      .then(turnWith(0)).then(unwind)                            // the body unwinds, and passes on
+      .then(turnWith(-1)).then(unwind).then(raiseDie).then(unwind).then(unwind)
+      .expect(s.ts[2].st == "end")
+      .then(turnWith(-1))
+      .expect(s.gs[1].res.k == "raise" and s.gs[1].res.die and safeDrafts)
+}

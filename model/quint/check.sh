@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks the model with TLC, in every state that the given sizes allow.
 #
-#   ./check.sh          every line of the first table below, in one or two minutes
+#   ./check.sh          every line of the first table below, in a few minutes
 #   ./check.sh m_       the lines that contain `m_`
 #   ./check.sh find     the sentences that do not hold (scenarios.qnt has them step by step)
 #   ./check.sh big      the largest sizes, which the first form leaves out
@@ -11,6 +11,9 @@ cd "$(dirname "$0")" || exit 1
 QUINT=${QUINT:-npx --yes @informalsystems/quint@0.35.1}
 JOBS=${JOBS:-4}
 ALL='with escape attempt group start join host fail panic'
+BG='background group start host fail panic'
+GEN='generator group start next yield host fail'
+DRAFTS='r_join_interrupts r_first_failure r_background_reports'
 
 # expected | switches | OPS | tasks | groups | frames | provide | invariant | operations
 TABLE="
@@ -31,6 +34,11 @@ fails| m_interrupted_once         | 9 | 3 | 2 | 2 | false | interruptionContinue
 fails| m_escape_receives_delivery | 6 | 3 | 2 | 3 | false | interruptionNotReceived  | $ALL
 fails| m_runs_f                   | 5 | 3 | 2 | 3 | false | interruptedBeforeRunning | $ALL
 fails| m_skip_release             | 4 | 3 | 2 | 3 | false | everyWithReleased        | $ALL
+ok   |                            | 6 | 4 | 2 | 3 | false | safe                     | $BG
+ok   |                            | 6 | 4 | 2 | 3 | false | safe                     | $GEN
+fails| m_not_passed_on            | 7 | 4 | 2 | 2 | false | backgroundPassesOn       | background group start host fail
+fails| m_background_interrupts    | 5 | 3 | 2 | 2 | false | interruptedOnlyByGroup   | background start host
+fails| m_late_start_runs          | 7 | 4 | 2 | 3 | false | lateStartDoesNotRun      | background group start host fail
 fails| r_release_holds_all        | 6 | 3 | 2 | 3 | false | bodyOfFailedGroupUnwinds | $ALL
 fails| r_failure_enters_release   | 6 | 3 | 2 | 3 | false | releaseNotInterrupted    | $ALL
 fails| r_join_unwinds             | 9 | 4 | 2 | 3 | false | interruptedOnlyByGroup   | with group start join fail
@@ -42,8 +50,16 @@ ok   | r_join_interrupts          | 7 | 4 | 2 | 4 | true  | safeProposed        
 ok   | r_fail_dropped_outside     | 9 | 3 | 2 | 2 | false | outsideNotReplacedByFail | escape group start host fail
 ok   | r_ready_first              | 6 | 4 | 2 | 3 | false | safe                     | $ALL
 ok   | r_task_failure_over_body   | 6 | 4 | 2 | 3 | false | safe                     | $ALL
+ok   | r_join_interrupts          | 7 | 4 | 2 | 3 | false | safeProposed             | generator group start join next fail with
+ok   | r_join_interrupts          | 7 | 4 | 2 | 3 | false | safeProposed             | background group start join fail with
+ok   | $DRAFTS | 6 | 4 | 2 | 3 | false | safeDrafts | $BG with
+ok   | $DRAFTS | 6 | 4 | 2 | 3 | false | safeDrafts | $GEN join
 "
 FIND="
+fails|                            | 8 | 4 | 2 | 3 | false | noHang                   | generator group start join next fail with
+fails|                            | 7 | 4 | 2 | 2 | false | backgroundDefectReported | background group start host panic
+fails|                            | 8 | 4 | 2 | 2 | false | onFailureDefectIsResult  | background group start host fail panic
+fails|                            | 8 | 3 | 1 | 2 | false | firstOfAllIsResult       | group start host fail panic
 fails|                            | 7 | 4 | 2 | 3 | false | joinHasValue             | group start join fail
 fails|                            | 8 | 3 | 2 | 3 | false | noHang                   | with group start join fail
 fails|                            | 6 | 3 | 1 | 2 | false | releaseNotCut            | $ALL
@@ -57,6 +73,14 @@ BIG="
 ok   |                            | 8 | 4 | 3 | 4 | false | safe                     | $ALL
 ok   |                            | 6 | 3 | 2 | 4 | true  | safe                     | $ALL
 ok   | r_join_interrupts          | 8 | 4 | 3 | 4 | false | safeProposed             | $ALL
+ok   | r_join_interrupts          | 8 | 4 | 2 | 3 | false | safeProposed             | generator group start join next fail with
+ok   | r_join_interrupts          | 8 | 4 | 2 | 3 | false | safeProposed             | background group start join fail with
+ok   |                            | 7 | 4 | 2 | 3 | false | safe                     | $BG
+ok   |                            | 7 | 4 | 2 | 3 | false | safe                     | $GEN
+ok   |                            | 5 | 4 | 3 | 4 | false | safe                     | $ALL background generator next yield
+ok   | $DRAFTS | 7 | 4 | 2 | 3 | false | safeDrafts | $ALL
+ok   | $DRAFTS | 8 | 4 | 2 | 2 | false | safeDrafts | $BG
+ok   | $DRAFTS | 7 | 4 | 2 | 3 | false | safeDrafts | $GEN join
 "
 case $1 in
   find) TABLE=$FIND; shift ;;
@@ -83,7 +107,7 @@ QNT
     *) got=error ;;
   esac
   local mark=PASS; [ "$got" = "${want// /}" ] || mark=FAIL
-  printf '%s  %-5s %-27s%-26s %s operations, %s states\n' $mark $got "${sw// /}" ${inv// /} \
+  printf '%s  %-5s %-26s %-26s %s operations, %s states\n' $mark $got "$(echo $sw)" ${inv// /} \
     ${ops// /} "$(grep -aoE '[0-9]+ distinct' <<<"$out" | tail -1 | cut -d' ' -f1)"
   [ $mark = PASS ] || { echo "$out" | tail -5; }
   rm -rf "$dir"

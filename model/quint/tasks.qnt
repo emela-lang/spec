@@ -36,22 +36,31 @@ module tasks {
 
   /// A frame of the stack of a task, the innermost one last.
   ///   with     a with whose handler has a release
-  ///   group    the with of a group `g`, on the stack of the task that runs its body
+  ///   group    the with of a group, a background or a generator `g`, on the stack of the task
+  ///            that runs its body
+  ///   onfail   on_failure of a background, called in the task that failed
   ///   escape   receives a Fail
   ///   attempt  receives a Fail and a Die
   /// `rel`: the release runs (for a group: it waits for its tasks). `saved`: how the body ended.
   type Frame = { k: str, g: int, rel: bool, saved: Out }
 
-  /// `st`: new (never ran), ready, run, wait, end.
-  /// `w`: what it waits for, none, host, join (of `wt`) or group (`wt`).
-  /// `ans`: the answer of that wait, no, ok, or none (the joined task ended without a value).
+  /// A task, or the body of a generator.
+  /// `st`: idle (a generator body that no `next` started), new (never ran), ready, run, wait, end.
+  /// `w`: what it waits for: none, host, join (of `wt`), next (of the body `wt`), yield, or group
+  /// (the release of `wt`).
+  /// `ans`: the answer of that wait: no, ok, none (the task or the body ended without a value), or
+  /// fail (`next` ends with the failure of the body).
   type Task = {
     g: int, st: str, w: str, wt: int, ans: str, intr: bool, ctl: Out, fr: List[Frame]
   }
 
+  /// `kind`: group, background or generator. The body of a generator is its only member in `ts`.
+  /// `outside`: a background whose with was interrupted from outside. `line`: the calls of `next`
+  /// that wait, in order. `full`: a value was yielded that no `next` has taken.
   /// `st`: open, closing (its body ended), done. `fails`: the failures of its tasks in order.
   /// `early`: how many of them came before its body ended. `mayFail`: its E can be non-empty.
   type Group = {
+    kind: str, outside: bool, line: List[int], full: bool,
     owner: int, st: str, fails: List[Out], early: int, body: Out, res: Out,
     mayFail: bool, outer: Set[int]
   }
@@ -74,7 +83,8 @@ module tasks {
   var s: State
 
   /// The value of KINDS for all operations.
-  pure val ALL = Set("with", "escape", "attempt", "group", "start", "join", "host", "fail", "panic")
+  pure val ALL = Set("with", "escape", "attempt", "group", "background", "generator",
+                     "start", "join", "next", "yield", "host", "fail", "panic")
 
   pure val NONE = -2
   pure val WHOLE = -1
@@ -110,7 +120,8 @@ module tasks {
   pure def failedFrames(x: State, t: int): Set[int] = {
     val fr = x.ts[t].fr
     fr.indices().filter(i =>
-      fr[i].k == "group" and not(fr[i].rel) and x.gs[fr[i].g].fails.length() > 0)
+      fr[i].k == "group" and not(fr[i].rel) and x.gs[fr[i].g].kind == "group"
+        and x.gs[fr[i].g].fails.length() > 0)
   }
 
   /// What has arrived at the task, held off or not: -1 for an interruption from outside, or the
@@ -144,21 +155,55 @@ module tasks {
   // Waking and ending
   // ---------------------------------------------------------------------------------------------
 
-  /// A waiting task that is interrupted becomes able to run at that point ([task.basic]).
+  /// The call of `next` of `t` leaves the line of its generator.
+  pure def leaveLine(x: State, t: int): State = {
+    val k = x.ts[t]
+    if (k.w == "next") {
+      val g = x.ts[k.wt].g
+      setG(x, g, { ...x.gs[g], line: x.gs[g].line.select(u => u != t) })
+    } else x
+  }
+
+  /// A waiting task that is interrupted becomes able to run at that point ([task.basic]). Code
+  /// stopped at a `yield` learns of the failure of a group only when a `next` continues it.
   pure def wake(x: State, t: int): State = {
     val k = x.ts[t]
-    if (k.st == "wait" and k.ans == "no" and pending(x, t) != Set())
-      { ...setT(x, t, { ...k, st: "ready" }), runq: x.runq.append(t) }
+    val now = if (k.w == "yield") pending(x, t).contains(-1) else pending(x, t) != Set()
+    if (k.st == "wait" and k.ans == "no" and now)
+      { ...setT(leaveLine(x, t), t, { ...k, st: "ready" }), runq: x.runq.append(t) }
     else x
   }
 
-  /// Interrupts the tasks of `g` that have not ended, in the order in which they were started.
+  /// Interrupts the tasks of `g` that have not ended, in the order in which they were started. The
+  /// body of a generator that no `next` started never runs.
   pure def interruptTasks(x: State, g: int): State =
     range(0, MAXT).foldl(x, (y, t) =>
       if (t >= y.ts.length()) y
+      else if (y.ts[t].g == g and y.ts[t].st == "idle")
+        setT(y, t, { ...y.ts[t], st: "end", ctl: INTR, intr: true })
       else if (y.ts[t].g == g and y.ts[t].st != "end")
         wake(setT(y, t, { ...y.ts[t], intr: true }), t)
       else y)
+
+  /// An interruption from outside has arrived at the with of `g`: at its owner, and from a frame
+  /// outside that of `g`.
+  pure def reachedFromOutside(x: State, g: int): bool = {
+    val t = x.gs[g].owner
+    val fr = x.ts[t].fr
+    fr.indices().exists(k => fr[k].k == "group" and fr[k].g == g
+      and arrived(x, t).exists(i => i < k))
+  }
+
+  /// The release of a background passes an interruption on to its tasks ([task.background]). One of
+  /// them can wait in the release of another background, so this is repeated.
+  pure def passOn(x: State): State =
+    if (on("m_not_passed_on")) x
+    else range(0, MAXG).foldl(x, (z, _n) => range(0, MAXG).foldl(z, (y, g) =>
+      if (g >= y.gs.length()) y
+      else if (y.gs[g].kind == "background" and y.gs[g].st == "closing"
+               and not(y.gs[g].outside) and reachedFromOutside(y, g))
+        interruptTasks(setG(y, g, { ...y.gs[g], outside: true }), g)
+      else y))
 
   pure def answer(x: State, t: int, a: str): State =
     { ...setT(x, t, { ...x.ts[t], st: "ready", ans: a }), runq: x.runq.append(t) }
@@ -170,29 +215,47 @@ module tasks {
   pure def waitFor(x: State, t: int, w: str, wt: int): State =
     switch(setT(x, t, { ...x.ts[t], st: "wait", w: w, wt: wt, ans: "no", ctl: GO }))
 
-  /// The task ends with `out`.
+  /// The code of the task ends with `out`. In a background, on_failure is then called with a failure,
+  /// in the same task, unless the task was interrupted.
+  /// `r_background_reports`: it is called unless an interruption has taken effect in the task and
+  /// the task ends with a defect. That defect is a defect in the release of the background.
   pure def endTask(x: State, t: int, out: Out): State = {
+    val k = x.ts[t]
+    if (k.g >= 0 and out.k == "raise" and x.gs[k.g].kind == "background"
+        and (if (on("r_background_reports")) not(out.die and out.tg != NONE) else not(k.intr)))
+      setT(x, t, { ...k, ctl: GO, fr: List({ k: "onfail", g: k.g, rel: false, saved: out }) })
+    else finishTask(x, t, out, false)
+  }
+
+  /// The task has ended. `handler`: on_failure ended with `out`.
+  pure def finishTask(x: State, t: int, out: Out, handler: bool): State = {
     val x2 = switch(setT(x, t, { ...x.ts[t], st: "end", ctl: out }))
     val g = x.ts[t].g
     val x3 =
       if (g < 0 or out.k != "raise") x2
       else {
-        val first = x2.gs[g].fails == List()
+        val gr = x2.gs[g]
         val f = raiseOut(out.die, out.id, NONE)
-        val fs = if (on("m_last_failure")) List(f).concat(x2.gs[g].fails)
-                 else x2.gs[g].fails.append(f)
-        val y = setG(x2, g, { ...x2.gs[g], fails: fs })
-        if (first and y.gs[g].st == "open") {
+        val fs = if (on("m_last_failure")) List(f).concat(gr.fails) else gr.fails.append(f)
+        val y = setG(x2, g, { ...gr, fails: fs })
+        if (gr.kind == "background") (if (handler or on("r_background_reports")) y else x2)
+        else if (gr.kind == "generator") (if (gr.st == "closing") y else x2)
+        else if (gr.fails == List() and gr.st == "open") {
           val z = if (on("m_siblings_run")) y else interruptTasks(y, g)
-          if (on("m_body_not_told")) z else wake(z, y.gs[g].owner)
+          if (on("m_body_not_told")) z else wake(z, gr.owner)
         } else y
       }
-    // The tasks that join it, then the release of its group.
-    val x4 = range(0, MAXT).foldl(x3, (y, u) =>
-      if (u >= y.ts.length()) y
-      else if (y.ts[u].st == "wait" and y.ts[u].w == "join" and y.ts[u].wt == t and y.ts[u].ans == "no")
-        answer(y, u, if (out.k == "val") "ok" else "none")
-      else y)
+    // The tasks that join it, or the calls of `next`, then the release of its group.
+    val a = if (out.k == "val") "ok" else if (out.k == "intr") "none" else "fail"
+    val x4 =
+      if (g >= 0 and x3.gs[g].kind == "generator")
+        x3.gs[g].line.foldl(setG(x3, g, { ...x3.gs[g], line: List() }), (y, u) => answer(y, u, a))
+      else range(0, MAXT).foldl(x3, (y, u) =>
+        if (u >= y.ts.length()) y
+        else if (y.ts[u].st == "wait" and y.ts[u].w == "join" and y.ts[u].wt == t
+                 and y.ts[u].ans == "no")
+          answer(y, u, if (out.k == "val") "ok" else "none")
+        else y)
     if (g >= 0 and x4.gs[g].st == "closing"
         and members(x4, g).forall(u => x4.ts[u].st == "end"))
       answer(x4, x4.gs[g].owner, "ok")
@@ -203,12 +266,26 @@ module tasks {
   // The end of a with
   // ---------------------------------------------------------------------------------------------
 
+  /// The same for a background and a generator. `fails` holds the defects of on_failure, and how a
+  /// generator body ended that was being closed.
+  pure def otherResult(gr: Group, o: Out): Out = {
+    val dies = gr.fails.select(f => f.die)
+    if (dies == List()) o
+    else if (gr.kind == "background" and (o.k == "intr" or o.k == "deliv")
+             and not(on("r_background_reports"))) o
+    else releaseResult(o, dies[0])
+  }
+
   /// How the with of a group ends, once its body has ended with `o` and all its tasks have ended.
   pure def groupResult(gr: Group, g: int, o: Out): Out = {
     val fs = gr.fails
     val dies = fs.select(f => f.die)
     val outside = o.k == "intr" or (o.k == "deliv" and o.tg != g)
     if (fs == List()) (if (o.k == "raise" and o.tg == g) { ...o, tg: NONE } else o)
+    // `r_first_failure`: the first failure, of the body or of a task, is the result.
+    else if (on("r_first_failure"))
+      if (o.k == "raise" and gr.early == 0) o
+      else raiseOut(fs[0].die, fs[0].id, if (outside or (o.k == "raise" and o.tg != g)) o.tg else NONE)
     else if (outside) {
       // A defect of a task replaces an interruption from outside. A Fail: see README.
       if (dies != List()) raiseOut(true, dies[0].id, o.tg)
@@ -231,7 +308,8 @@ module tasks {
   /// All tasks of the group on top of the stack of `t` have ended.
   pure def finishGroup(x: State, t: int): State = {
     val f = top(x.ts[t])
-    val res = groupResult(x.gs[f.g], f.g, f.saved)
+    val res = if (x.gs[f.g].kind == "group") groupResult(x.gs[f.g], f.g, f.saved)
+              else otherResult(x.gs[f.g], f.saved)
     val y = setG(x, f.g, { ...x.gs[f.g], st: "done", res: res })
     setT(y, t, { ...pop(x.ts[t]), st: "run", w: "none", wt: -1, ans: "no",
                  ctl: if (res.k == "val") GO else res })
@@ -242,7 +320,9 @@ module tasks {
     val f = top(x.ts[t])
     val y = setG(x, f.g, { ...x.gs[f.g], st: "closing", body: o, early: x.gs[f.g].fails.length() })
     val z = setT(y, t, { ...setTop(x.ts[t], { ...f, rel: true, saved: o }), ctl: GO })
-    val i = if (on("m_tasks_left_run")) z else interruptTasks(z, f.g)
+    // The release of a background waits, and does not interrupt.
+    val stays = x.gs[f.g].kind == "background" and not(on("m_background_interrupts"))
+    val i = if (on("m_tasks_left_run") or stays) z else interruptTasks(z, f.g)
     if (on("m_no_wait") or members(i, f.g).forall(u => i.ts[u].st == "end")) finishGroup(i, t)
     else waitFor(i, t, "group", f.g)
   }
@@ -257,6 +337,7 @@ module tasks {
       val going = setT(x, t, { ...out, ctl: GO })
       val on_ = setT(x, t, { ...out, ctl: if (o.k == "val") GO else o })
       if (f.k == "group") closeGroup(x, t, o)
+      else if (f.k == "onfail") finishTask(setT(x, t, out), t, o, true)
       else if (f.k == "with" and not(f.rel))
         if (on("m_skip_release")) on_
         else setT(x, t, { ...setTop(k, { ...f, rel: true, saved: o }), ctl: GO })
@@ -292,11 +373,11 @@ module tasks {
   /// `r_join_unwinds`: the caller unwinds as interrupted, but is not interrupted after that.
   /// `r_join_interrupts`: the interruption by the group that closed takes effect here. When the
   /// with of that group is outside the caller, the caller is interrupted as a whole.
-  pure def joinNoValue(x: State, t: int, u: int): State =
+  pure def joinNoValue(x: State, t: int, u: int, w: str): State =
     if (arrived(x, t) != Set() or on("r_join_unwinds") or on("r_join_interrupts"))
       setT(x, t, { ...x.ts[t], st: "run", w: "none", wt: -1, ans: "no", ctl: INTR,
                    intr: x.ts[t].intr or (on("r_join_interrupts") and not(closedOnStack(x, t, u))) })
-    else waitFor(x, t, "join", u)
+    else waitFor(x, t, w, u)
 
   // ---------------------------------------------------------------------------------------------
   // The operations of a program
@@ -307,7 +388,7 @@ module tasks {
   pure def canFail(x: State, t: int): bool = {
     val fr = x.ts[t].fr
     val catches = fr.indices().filter(i => fr[i].k == "escape" or fr[i].k == "attempt")
-    val rels = fr.indices().filter(i => fr[i].k == "with" and fr[i].rel)
+    val rels = fr.indices().filter(i => (fr[i].k == "with" and fr[i].rel) or fr[i].k == "onfail")
     if (rels != Set()) rels.forall(r => catches.exists(c => c > r))
     // Not an `or`: in an action TLC evaluates both sides of it.
     else if (catches != Set() or x.ts[t].g < 0) true
@@ -326,32 +407,38 @@ module tasks {
 
   /// The tasks it can join: of a group whose body it runs, or an earlier task of a group outside.
   pure def joinable(x: State, t: int): Set[int] =
-    x.ts.indices().filter(u =>
+    x.ts.indices().filter(u => x.ts[u].g >= 0 and x.gs[x.ts[u].g].kind == "group" and {
       openGroups(x, t).contains(x.ts[u].g)
-      or (usable(x, t).contains(x.ts[u].g) and u < t))
+      or (usable(x, t).contains(x.ts[u].g) and u < t)
+    })
 
   pure def push(x: State, t: int, k: str, g: int): State =
     setT(x, t, { ...x.ts[t], fr: x.ts[t].fr.append({ k: k, g: g, rel: false, saved: VAL }) })
 
-  pure def openGroup(x: State, t: int): State = {
+  /// Opens a group, a background or a generator. The body of a generator is made with it.
+  pure def openGroup(x: State, t: int, kind: str): State = {
     val g = x.gs.length()
-    push({ ...x, gs: x.gs.append({
+    val y = push({ ...x, gs: x.gs.append({
+      kind: kind, outside: false, line: List(), full: false,
       owner: t, st: "open", fails: List(), early: 0, body: GO, res: GO,
       mayFail: canFail(x, t), outer: usable(x, t),
     }) }, t, "group", g)
+    if (kind == "generator") { ...y, ts: y.ts.append({ ...FREE, g: g, st: "idle" }) } else y
   }
 
   pure def raiseIn(x: State, t: int, die: bool): State =
     { ...setT(x, t, { ...x.ts[t], ctl: raiseOut(die, x.nf + 1, NONE) }), nf: x.nf + 1 }
 
   pure def isClosed(x: State, g: int): bool =
-    x.gs[g].st != "open" or x.gs[g].fails.length() > 0
+    x.gs[g].kind == "group" and (x.gs[g].st != "open" or x.gs[g].fails.length() > 0)
 
   pure def startTask(x: State, t: int, g: int): State =
     if (isClosed(x, g) and not(on("m_start_on_closed"))) raiseIn(x, t, true)
     else {
       val n = x.ts.length()
-      { ...x, ts: x.ts.append({ ...FREE, g: g, st: "new" }), fresh: x.fresh.append(n) }
+      val late = x.gs[g].kind == "background" and reachedFromOutside(x, g)
+                 and not(on("m_late_start_runs"))
+      { ...x, ts: x.ts.append({ ...FREE, g: g, st: "new", intr: late }), fresh: x.fresh.append(n) }
     }
 
   /// A call of a suspend operation that waits for the host.
@@ -364,8 +451,45 @@ module tasks {
     if (ready and on("r_ready_first")) x
     else if (pending(x, t) != Set()) takeEffect(x, t, i)
     else if (ready) x
-    else if (x.ts[u].st == "end") joinNoValue(x, t, u)
+    else if (x.ts[u].st == "end") joinNoValue(x, t, u, "join")
     else waitFor(x, t, "join", u)
+  }
+
+  pure def bodyOf(x: State, g: int): int = {
+    val b = x.ts.indices().filter(t => x.ts[t].g == g)
+    b.fold(-1, (_a, t) => t)
+  }
+
+  /// `next` on the generator `g` ([api.std.generator]).
+  pure def callNext(x: State, t: int, g: int, i: int): State = {
+    val b = bodyOf(x, g)
+    val k = x.ts[b]
+    if (pending(x, t) != Set()) takeEffect(x, t, i)
+    else if (x.gs[g].full) setG(x, g, { ...x.gs[g], full: false })
+    else if (k.st == "end")
+      if (k.ctl.k == "val") x
+      else if (k.ctl.k == "raise") setT(x, t, { ...x.ts[t], ctl: raiseOut(k.ctl.die, k.ctl.id, NONE) })
+      else joinNoValue(x, t, b, "next")
+    else {
+      // It continues the body, unless the body runs already for an earlier `next`.
+      val y = if (k.st == "idle") { ...setT(x, b, { ...k, st: "new" }), runq: x.runq.append(b) }
+              else if (k.st == "wait" and k.w == "yield" and k.ans == "no") answer(x, b, "ok")
+              else x
+      waitFor(setG(y, g, { ...y.gs[g], line: y.gs[g].line.append(t) }), t, "next", b)
+    }
+  }
+
+  /// `yield` in the body of a generator. The body goes on at once when another `next` waits.
+  pure def callYield(x: State, t: int, i: int): State = {
+    val g = x.ts[t].g
+    val line = x.gs[g].line
+    if (pending(x, t) != Set()) takeEffect(x, t, i)
+    else if (line == List()) waitFor(setG(x, g, { ...x.gs[g], full: true }), t, "yield", g)
+    else {
+      val y = answer(setG(x, g, { ...x.gs[g], line: line.tail() }), line[0], "ok")
+      val z = waitFor(y, t, "yield", g)
+      if (line.length() > 1) answer(z, t, "ok") else z
+    }
   }
 
   /// The first task that can run gets the processor.
@@ -378,11 +502,16 @@ module tasks {
       if (k.intr and not(on("m_runs_f"))) endTask(x, t, INTR)
       else setT(x, t, { ...k, st: "run" })
     else if (k.w == "group") finishGroup(x, t)
+    else if (k.w == "yield" and pending(x, t) != Set()) takeEffect(x, t, i)
+    else if (k.ans == "fail") {
+      val c = x.ts[k.wt].ctl
+      setT(x, t, { ...k, st: "run", w: "none", wt: -1, ans: "no", ctl: raiseOut(c.die, c.id, NONE) })
+    }
     else if (k.ans == "ok")
       if (on("m_answer_lost") and pending(x, t) != Set()) takeEffect(x, t, i)
       else setT(x, t, { ...k, st: "run", w: "none", wt: -1, ans: "no" })
     else if (pending(x, t) != Set()) takeEffect(x, t, i)
-    else joinNoValue(x, t, k.wt)
+    else joinNoValue(x, t, k.wt, k.w)
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -392,7 +521,8 @@ module tasks {
 
   pure def flag(c: bool, name: str): Set[str] = if (c) Set(name) else Set()
 
-  pure def observe(op: str, t: int, a: State, b: State): State = {
+  pure def observe(op: str, t: int, u: int, a: State, b0: State): State = {
+    val b = passOn(b0)
     val ka = a.ts[t]
     val kb = b.ts[t]
     val la = ka.fr.length()
@@ -403,10 +533,13 @@ module tasks {
     val target = if (kb.ctl.k == "deliv")
                    ka.fr.indices().filter(i => ka.fr[i].k == "group" and ka.fr[i].g == kb.ctl.tg)
                  else Set(-1)
-    // The step is a join of a task without a value, the case of [task.cause].
+    // The step is a join or a `next` without a value, the case of [task.cause].
     val dead = ka.ans == "none"
-               or (op == "join" and a.ts.indices().exists(u =>
-                     a.ts[u].st == "end" and a.ts[u].ctl.k != "val" and joinable(a, t).contains(u)))
+               or (op.in(Set("join", "next")) and a.ts[u].st == "end"
+                   and (a.ts[u].ctl.k == "intr" or (op == "join" and a.ts[u].ctl.k != "val")))
+    // on_failure is called in this step.
+    val reports = lb > 0 and kb.fr[lb - 1].k == "onfail"
+                  and ka.fr.indices().forall(i => ka.fr[i].k != "onfail")
     val popped = lb < la
     val f = if (la > 0) ka.fr[la - 1] else { k: "none", g: -1, rel: false, saved: VAL }
     { ...b,
@@ -418,7 +551,7 @@ module tasks {
                a.first.union(Set({ g: kb.g, id: kb.ctl.id, die: kb.ctl.die }))
              else a.first,
       bad: b.bad
-        .union(flag(ka.ans == "ok" and began, "answer_lost"))
+        .union(flag(ka.ans == "ok" and ka.w != "yield" and began, "answer_lost"))
         .union(flag(began and not(dead) and target.forall(i => releaseAbove(ka.fr, i)),
                     "release_interrupted"))
         .union(flag(popped and f.k == "with" and f.rel and ka.ctl.k.in(Set("intr", "deliv")),
@@ -430,6 +563,20 @@ module tasks {
         .union(flag(op == "start" and b.ts.length() > a.ts.length()
                       and isClosed(a, b.ts[b.ts.length() - 1].g), "started_after_close"))
         .union(flag(ka.st == "new" and ka.intr and kb.st != "end", "ran_after_interrupt"))
+        .union(flag(op == "start" and kb.ctl.k == "raise" and a.gs[u].kind == "background",
+                    "background_start_failed"))
+        .union(flag(reports and ka.ctl.k == "raise" and ka.intr,
+                    "reported_interrupted"))
+        .union(flag(reports and ka.ctl.k == "raise" and ka.ctl.die
+                      and ka.ctl.tg != NONE, "reported_twice"))
+        .union(flag(op == "start" and b.ts.length() > a.ts.length() and a.gs[u].kind == "background"
+                      and reachedFromOutside(a, u) and not(b.ts[b.ts.length() - 1].intr),
+                    "late_start_runs"))
+        // A task of a background ended with a failure that nothing reports.
+        .union(flag(ka.g >= 0 and ka.st != "end" and kb.st == "end" and kb.ctl.k == "raise"
+                      and kb.ctl.die and f.k != "onfail" and a.gs[ka.g].kind == "background"
+                      and b.gs[ka.g].fails.length() == a.gs[ka.g].fails.length(),
+                    "defect_lost"))
         // The caller is not unwinding, no release holds an interruption off, and join has no value.
         .union(flag(dead and arrived(a, t) == Set()
                       and (ka.ans == "none" or b.cur < 0 or kb.ctl.k == "intr")
@@ -449,7 +596,7 @@ module tasks {
   /// `with H() { body }` inside an escape, where the setup of H is
   /// `with tasks = Tasks() { tasks.start(..); provide { .. release { .. } } }` (#111, section 9).
   pure val PROVIDED: State = {
-    val x = startTask(openGroup(push(BLANK, 0, "escape", -1), 0), 0, 0)
+    val x = startTask(openGroup(push(BLANK, 0, "escape", -1), 0, "group"), 0, 0)
     { ...push(x, 0, "with", -1), owing: 1 }
   }
 
@@ -464,10 +611,12 @@ module tasks {
   def choices(t: int): Set[int] =
     if (t < 0 or pending(s, t) == Set()) Set(-1) else pending(s, t)
 
-  action operation(name: str, x: State): bool = all {
+  /// `u`: the task that is joined, the generator body of a `next`, the group of a start, or -1.
+  action operationOn(name: str, u: int, x: State): bool = all {
     normal, s.ops > 0, KINDS.contains(name),
-    s' = observe(name, s.cur, s, paid(x)),
+    s' = observe(name, s.cur, u, s, paid(x)),
   }
+  action operation(name: str, x: State): bool = operationOn(name, -1, x)
 
   action openWith = all {
     normal, me.fr.length() < MAXD,
@@ -483,13 +632,22 @@ module tasks {
   }
   action openTasks = all {
     normal, me.fr.length() < MAXD, s.gs.length() < MAXG,
-    operation("group", openGroup(s, s.cur)),
+    operation("group", openGroup(s, s.cur, "group")),
+  }
+  action openBackground = all {
+    normal, me.fr.length() < MAXD, s.gs.length() < MAXG,
+    operation("background", openGroup(s, s.cur, "background")),
+  }
+  action openGenerator = all {
+    normal, me.fr.length() < MAXD, s.gs.length() < MAXG, s.ts.length() < MAXT,
+    operation("generator", openGroup(s, s.cur, "generator")),
   }
   /// The number of tasks is limited, except where start is a defect.
   action startIn(g: int): bool = all {
     normal, usable(s, s.cur).contains(g),
     s.ts.length() < MAXT or (isClosed(s, g) and not(on("m_start_on_closed"))),
-    operation("start", startTask(s, s.cur, g)),
+    s.gs[g].kind != "generator",
+    operationOn("start", g, startTask(s, s.cur, g)),
   }
   action start = all {
     normal, usable(s, s.cur) != Set(),
@@ -499,13 +657,35 @@ module tasks {
   /// `i` is the interruption that takes effect, when one does.
   action joinOf(u: int, i: int): bool = all {
     normal, joinable(s, s.cur).contains(u),
-    operation("join", callJoin(s, s.cur, u, i)),
+    operationOn("join", u, callJoin(s, s.cur, u, i)),
   }
   action join = all {
     normal, joinable(s, s.cur) != Set(),
     nondet u = joinable(s, s.cur).oneOf()
     nondet i = choices(s.cur).oneOf()
     joinOf(u, i),
+  }
+  /// `next` ends with a failure of the body, so its E is that of the body.
+  action nextOf(g: int, i: int): bool = all {
+    normal, usable(s, s.cur).contains(g), s.gs[g].kind == "generator",
+    not(s.gs[g].mayFail) or canFail(s, s.cur),
+    operationOn("next", bodyOf(s, g), callNext(s, s.cur, g, i)),
+  }
+  action callOfNext = all {
+    normal, usable(s, s.cur) != Set(),
+    nondet g = usable(s, s.cur).oneOf()
+    nondet i = choices(s.cur).oneOf()
+    nextOf(g, i),
+  }
+  /// Only the body itself yields here, and not in a release (E4016).
+  action yieldWith(i: int): bool = all {
+    normal, me.g >= 0, s.gs[me.g].kind == "generator", not(releaseAbove(me.fr, -1)),
+    operation("yield", callYield(s, s.cur, i)),
+  }
+  action callOfYield = all {
+    normal,
+    nondet i = choices(s.cur).oneOf()
+    yieldWith(i),
   }
   action hostWith(i: int): bool = operation("host", callHost(s, s.cur, i))
   action host = all {
@@ -524,15 +704,15 @@ module tasks {
   /// The innermost block ends with a value.
   action end = all {
     normal,
-    s' = observe("end", s.cur, s, leave(s, s.cur, VAL)),
+    s' = observe("end", s.cur, -1, s, leave(s, s.cur, VAL)),
   }
   action unwind = all {
     running, me.ctl.k != "go",
-    s' = observe("unwind", s.cur, s, leave(s, s.cur, me.ctl)),
+    s' = observe("unwind", s.cur, -1, s, leave(s, s.cur, me.ctl)),
   }
   action turnWith(i: int): bool = all {
     not(running), s.runq != List(),
-    s' = observe("next", s.runq[0], s, dispatch(s, i)),
+    s' = observe("turn", s.runq[0], -1, s, dispatch(s, i)),
   }
   action turn = all {
     not(running), s.runq != List(),
@@ -556,7 +736,8 @@ module tasks {
   action stop = all { still, s' = s }
 
   action step = any {
-    openWith, openEscape, openAttempt, openTasks, start, join, host, raiseFail, raiseDie, end,
+    openWith, openEscape, openAttempt, openTasks, openBackground, openGenerator, start, join,
+    callOfNext, callOfYield, host, raiseFail, raiseDie, end,
     unwind, turn, complete, stop,
   }
 
@@ -565,7 +746,15 @@ module tasks {
   // ---------------------------------------------------------------------------------------------
 
   def waitsIn(t: int): bool = s.ts[t].st == "wait"
-  def closed(g: int): bool = isClosed(s, g)
+  def isGroup(g: int): bool = s.gs[g].kind == "group"
+  /// What `g` started is no longer continued: a group that closed, a background whose with was
+  /// interrupted from outside, or a generator that is being closed.
+  def closed(g: int): bool = or {
+    isClosed(s, g),
+    s.gs[g].kind == "background" and
+      (s.gs[g].outside or s.gs[g].st == "done" or reachedFromOutside(s, g)),
+    s.gs[g].kind == "generator" and s.gs[g].st != "open",
+  }
   /// The first failure of a task of `g`, as observed and not as the rules keep it.
   def failedFirst(g: int): Set[{ g: int, id: int, die: bool }] = s.first.filter(e => e.g == g)
 
@@ -575,13 +764,17 @@ module tasks {
 
   /// 2a, 7. A task of a closed group does not wait, except in a release.
   val tasksOfClosedGroupUnwind = s.ts.indices().forall(t =>
-    (s.ts[t].g >= 0 and closed(s.ts[t].g) and waitsIn(t)) implies releaseAbove(s.ts[t].fr, -1))
+    (s.ts[t].g >= 0 and closed(s.ts[t].g) and waitsIn(t)
+      and (s.gs[s.ts[t].g].kind == "background" implies s.gs[s.ts[t].g].outside))
+        implies releaseAbove(s.ts[t].fr, -1))
 
   /// 2b. The body of a failed group does not wait, except in a release inside it.
   val bodyOfFailedGroupUnwinds = s.gs.indices().forall(g => {
     val t = s.gs[g].owner
     val stack = s.ts[t].fr
-    and { s.gs[g].st == "open", failedFirst(g) != Set(), waitsIn(t) } implies
+    and {
+      isGroup(g), s.gs[g].st == "open", failedFirst(g) != Set(), waitsIn(t), s.ts[t].w != "yield"
+    } implies
       stack.indices().exists(i =>
         stack[i].k == "group" and stack[i].g == g and releaseAbove(stack, i))
   })
@@ -590,7 +783,7 @@ module tasks {
   /// by itself first.
   val firstFailureIsResult = s.gs.indices().forall(g => {
     val gr = s.gs[g]
-    and { gr.st == "done", gr.body.k == "val" or gr.body.tg == g } implies
+    and { isGroup(g), gr.st == "done", gr.body.k == "val" or gr.body.tg == g } implies
       failedFirst(g).forall(f =>
         gr.res.k == "raise" and gr.res.id == f.id and gr.res.die == f.die)
   })
@@ -638,17 +831,48 @@ module tasks {
     (s.gs[g].st == "done" and failedFirst(g) == Set()) implies
       (s.gs[g].res.k == s.gs[g].body.k and s.gs[g].res.id == s.gs[g].body.id))
 
+  /// 3, with the body counted: the first failure, of the body or of a task, is the result, however
+  /// the body ended.
+  val firstOfAllIsResult = s.gs.indices().forall(g => {
+    val gr = s.gs[g]
+    and { isGroup(g), gr.st == "done", failedFirst(g) != Set() } implies
+      if (gr.body.k == "raise" and gr.early == 0) gr.res.id == gr.body.id
+      else failedFirst(g).forall(f => gr.res.k == "raise" and gr.res.id == f.id)
+  })
+
+  /// 14. [task.background] A start on a background is never a defect.
+  val backgroundStarts = not(s.bad.contains("background_start_failed"))
+
+  /// 15. [task.background] on_failure is not called for a task that was interrupted.
+  val interruptedNotReported = not(s.bad.contains("reported_interrupted"))
+
+  /// 16. [task.background] An interruption that arrives while the release waits is passed on.
+  val backgroundPassesOn = s.gs.indices().forall(g =>
+    (s.gs[g].kind == "background" and s.gs[g].st == "closing" and reachedFromOutside(s, g))
+      implies members(s, g).forall(t => waitsIn(t) implies releaseAbove(s.ts[t].fr, -1)))
+
+  /// 17. [task.background] A task started after the with was interrupted from outside does not run.
+  val lateStartDoesNotRun = not(s.bad.contains("late_start_runs"))
+
   /// What holds in the base model.
-  val safe = safeButInterrupted and interruptedOnlyByGroup
+  val safe = safeButInterrupted and interruptedOnlyByGroup and interruptedNotReported
 
   /// What holds when a join of a task without a value interrupts the caller.
-  val safeProposed = safeButInterrupted and interruptedOnlyInsideClosed and noHang
+  val safeProposed =
+    safeButInterrupted and interruptedOnlyInsideClosed and interruptedNotReported and noHang
+
+  /// What holds under `r_join_interrupts`, `r_first_failure` and `r_background_reports` together.
+  val safeDrafts = and {
+    safeButInterrupted, interruptedOnlyInsideClosed, noHang, firstOfAllIsResult,
+    backgroundDefectReported, onFailureDefectIsResult, not(s.bad.contains("reported_twice")),
+  }
 
   val safeButInterrupted = and {
     noTaskOutlivesItsWith, tasksOfClosedGroupUnwind, bodyOfFailedGroupUnwinds,
     firstFailureIsResult, releaseNotInterrupted, answerNotLost, noStartAfterClose,
     interruptionContinues, interruptionNotReceived, interruptedBeforeRunning, everyWithReleased,
     releaseDoesNotFail, resultIsBody,
+    backgroundStarts, backgroundPassesOn, lateStartDoesNotRun,
   }
 
   // Sentences of the specification that do not hold in the base model (README, "Findings").
@@ -669,6 +893,17 @@ module tasks {
   val valueKeptFromLateFail = s.gs.indices().forall(g =>
     (s.gs[g].st == "done" and s.gs[g].body.k == "val" and s.gs[g].early == 0)
       implies not(s.gs[g].res.k == "raise" and not(s.gs[g].res.die)))
+
+  /// A defect of a task of a background is reported somewhere: by on_failure or by the with.
+  val backgroundDefectReported = not(s.bad.contains("defect_lost"))
+
+  /// [dyn.defect] A defect in a release replaces the interruption that the with unwinds with. Here:
+  /// a defect in on_failure, which [task.background] treats as a defect in a release. A delivered
+  /// failure that is a defect stays, as the first defect.
+  val onFailureDefectIsResult = s.gs.indices().forall(g =>
+    (s.gs[g].kind == "background" and s.gs[g].st == "done" and s.gs[g].fails != List()
+      and not(s.gs[g].body.k == "deliv" and s.gs[g].body.die))
+      implies s.gs[g].res.k == "raise")
 
   /// The rules alone do not bring a program to local exhaustion ([dyn.suspend]).
   val noHang = still implies s.ts.indices().forall(t => s.ts[t].st == "end")

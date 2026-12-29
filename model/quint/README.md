@@ -1,8 +1,9 @@
 # A model of tasks, groups and interruption
 
 A Quint model of the rules that say in which order tasks run, end and interrupt each other:
-`[task.group]` and `[task.interrupt]`, with what they need of `[task.basic]`, `[task.cause]`,
-`[dyn.with]` and `[dyn.defect]`. It is evidence for the review of proposals: the rules are written
+`[task.group]`, `[task.background]`, `[task.interrupt]` and the generators of
+`[api.std.generator]`, with what they need of `[task.basic]`, `[task.cause]`, `[dyn.with]` and
+`[dyn.defect]`. It is evidence for the review of proposals: the rules are written
 as a state machine, the sentences of the specification as invariants, and a model checker looks
 for an execution in which a sentence does not hold.
 
@@ -35,7 +36,7 @@ cd model/quint
 ./check.sh find    # the sentences that do not hold
 ./check.sh big     # the largest sizes
 for m in scenarios provide readyFirst taskFailureOverBody \
-    joinInterrupts joinUnwinds; do
+    joinInterrupts joinUnwinds others drafts; do
   npx @informalsystems/quint@0.35.1 test scenarios.qnt --main $m
 done
 ```
@@ -43,9 +44,10 @@ done
 ## How it works
 
 There is no fixed program. The running task chooses its next operation freely, so one check covers
-every program of the given size: open a with that has a release, an escape, an attempt or a group;
-start a task; join; wait for the host; `fail`; `panic`; end the innermost block with a value. The
-state is a table of tasks, each with a stack of frames, and a table of groups.
+every program of the given size: open a with that has a release, an escape, an attempt, a group, a
+background or a generator; start a task; join; call `next` or `yield`; wait for the host; `fail`;
+`panic`; end the innermost block with a value. The state is a table of tasks, each with a stack of
+frames, and a table of groups.
 
 The order of the tasks is that of `[task.basic]`: one queue, and no switch without a wait. What is
 left open is when the host answers, and which interruption takes effect first when several have
@@ -56,7 +58,8 @@ only possible where an error can be received or can be in the E of the group.
 
 ## Invariants
 
-They hold in the base model (`safe`).
+They hold in the base model (`safe`). "The group closed" stands, for a background, for "its with was
+interrupted from outside", and for a generator, for "it is being closed".
 
 | Invariant | Sentence |
 |---|---|
@@ -73,25 +76,34 @@ They hold in the base model (`safe`).
 | `interruptedBeforeRunning` | `[task.group]` "A task interrupted before it starts running ends without calling f" |
 | `interruptedOnlyByGroup` | `[task.cause]` "a task is interrupted only when its whole group unwinds" |
 | `everyWithReleased` | `[dyn]` "every such handler is released" |
+| `backgroundStarts` | `[task.background]` "A start on a background is never a defect" |
+| `backgroundPassesOn` | `[task.background]` "An interruption that arrives while the release waits ... is passed on to the tasks" |
+| `lateStartDoesNotRun` | `[task.background]` "A task started after the with was interrupted from outside ... is interrupted before it starts running" |
+| `interruptedNotReported` | `[task.background]` "`on_failure` is not called for a task interrupted because the with was interrupted" (not under `r_background_reports`) |
 | `releaseDoesNotFail` | `[dyn.defect]` "A release cannot end with an error" |
 
 ## What was checked
 
 TLC visits every state that a size allows, so there is no limit on the number of steps. An
-operation is any of the list above except the end of a block.
+operation is any of the list above except the end of a block. "All" is every kind except background,
+generator, `next` and `yield`, which have lines of their own: with them the states are too many.
 
 | Operations | Tasks (with main) | Groups (also the deepest nesting) | Frames of a task | Kinds of operations | States |
 |---|---|---|---|---|---|
 | 8 | 4 | 3 | 4 | all | 4,404,688 |
 | 9 | 4 | 2 | 3 | with, group, start, join, fail | 185,819 |
 | 9 | 3 | 2 | 2 | escape, group, start, host, fail | 93,026 |
+| 5 | 4 | 3 | 4 | all, background, generator, `next`, `yield` | 280,729 |
+| 7 | 4 | 2 | 3 | background, group, start, host, fail, panic | 112,584 |
+| 7 | 4 | 2 | 3 | generator, group, start, next, yield, host, fail | 39,132 |
 | 6, inside a dyn handler (#111) | 3 | 2 | 4 | all | 1,111,641 |
 | 7, inside a dyn handler (#111) | 4 | 2 | 4 | group, start, join, host, fail | 340,766 |
 
 The longest shortest path in the first line has 25 steps. Beyond these sizes there is only a random
-search: `quint run` found no violation in 300,000 executions of up to 100 steps, with 40 operations,
-7 tasks, 5 groups and 6 frames (seed `0x48b987ee1538f013`). Many of these executions end early,
-because the main task may end at any step.
+search, with every kind of operation: `quint run` found no violation in 300,000 executions of up to
+100 steps, with 40 operations, 7 tasks, 5 groups and 6 frames. Half of them are of `safe`, and half
+of `safeDrafts` with its three switches (seeds 1, 2 and 3 for each, 50,000 executions a seed). Many
+of these executions end early, because the main task may end at any step.
 
 Apalache (`quint verify` without `--backend tlc`) reads the model, but is too slow for it. With 3
 tasks, 2 groups, 2 frames and 5 operations of the kinds group, start, fail and host, it was stopped
@@ -115,13 +127,18 @@ Each switch breaks one rule. The invariant on the right then fails.
 | `m_escape_receives_delivery` | An escape in the body receives the failure of a task | `interruptionNotReceived` |
 | `m_runs_f` | A task interrupted before it runs calls f | `interruptedBeforeRunning` |
 | `m_skip_release` | An unwinding with does not run its release | `everyWithReleased` |
+| `m_not_passed_on` | The release of a background does not pass an interruption on | `backgroundPassesOn` |
+| `m_background_interrupts` | The release of a background interrupts its tasks | `interruptedOnlyByGroup` |
+| `m_late_start_runs` | A task started after the interruption runs | `lateStartDoesNotRun` |
 | `r_join_unwinds` | See F1 | `interruptedOnlyByGroup` |
 
-No switch breaks `resultIsBody` or `releaseDoesNotFail`, so nothing shows that these two can fail.
+No switch breaks `resultIsBody`, `releaseDoesNotFail` or `backgroundStarts`, so nothing shows that
+these three can fail.
 
 ## Findings
 
-F1 to F10 have an execution in `scenarios.qnt`, under the same number.
+F1 to F10 have an execution in `scenarios.qnt`, under the same number; F14 and F15 name theirs.
+F16 is found by `./check.sh find`.
 
 ### Sentences that do not hold
 
@@ -223,6 +240,32 @@ when its body ends or a task fails, so a release that runs during the unwinding 
 not a group that the task opened. The next sentence, on the failure of an inner group, supports
 this.
 
+**F14. `next` of a generator whose body joined a failed task.** The body unwinds, and `next` has
+nothing to return. It is F1 again, and it can stop a program as F2 does (module `others`,
+`nextWithoutValueTest`). Under `r_join_interrupts` the caller of `next` is interrupted, and
+`safeProposed`, which contains `noHang`, holds.
+
+**F15. A defect of a task of a background that was interrupted is lost** (`backgroundDefectReported`).
+A release of the task ends with a defect while it unwinds from outside. `on_failure` is not called
+for it, and no sentence gives the defect to anyone (module `others`, `interruptedDefectTest`).
+
+**F16. A defect in `on_failure`, when the with is interrupted from outside**
+(`onFailureDefectIsResult`). `[task.background]` treats it as a defect in a release, and then says
+that it is a note unless the body ended with a value or an error. By `[dyn.defect]` a defect in a
+release replaces an interruption. The model follows `[task.background]`.
+
+### Rules that settle some of them
+
+`r_first_failure`: the first failure in a group, of its body or of a task, is the result of the with,
+however the body ended (F4, F5, F6, F10). `r_background_reports`: `on_failure` is called unless the
+task ends with a defect after an interruption took effect in it, and that defect, or a defect of
+`on_failure`, is a defect in the release of the background (F15, F16). With these two and
+`r_join_interrupts`, `safeDrafts` holds: the invariants above, with `interruptedOnlyInsideClosed`
+for `interruptedOnlyByGroup` and without `interruptedNotReported`, and `noHang`,
+`firstOfAllIsResult`, `backgroundDefectReported` and `onFailureDefectIsResult`. Checked with 4
+tasks and 2 groups: 8 operations and 2 frames for the kinds with backgrounds, and 7 operations and 3
+frames for those with generators and for those with neither.
+
 ## #111: a group that encloses a `provide`
 
 Section 9 of `proposals/dyn-handler.md` in #111 (read at `85455c7`) needs no new rule in this
@@ -256,11 +299,17 @@ Besides the readings above, where the text is silent:
 - An error that passes through an unwinding can be received by escape and attempt. A defect in the
   same place is not received by attempt (`[task.cause]`). An attempt opened inside a release works
   as usual, also when the release runs because of an unwinding.
+- An interruption is passed on to the tasks of a background at the end of the step in which it
+  arrived. A `next` that finds a value waiting returns it at once.
+- A failure that is not a defect, with which the body of a generator ends while it is closed, is
+  discarded. A defect is a defect in the release.
 - A task of an inner group joins only tasks of an outer group that were started before it.
 
 ## What is not modelled
 
-- Background, Queue, Semaphore, generators, TestClock, exported functions, Immediate withs.
+- A `yield` in a task inside the body of a generator, and what a generator does with the input of
+  `next`. A generator body is run as a task of its own, which can run when a `next` waits for it.
+- Queue, Semaphore, TestClock, exported functions, Immediate withs.
 - Exhaustion. A program in which every task waits stays there, and `noHang` finds it.
 - Inits and their failures, and withs with several items. A setup is ordinary code before the with.
 - The notes of a failure.
