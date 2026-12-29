@@ -525,7 +525,9 @@ use effects by name: they run at the with that opens it.
 
 A static handler follows the same rule here. `handler H: E` whose operations use `Log` is written
 with the binding that `spec/` gives it (`[effect.decl]`: an effect that an operation uses is
-satisfied at the with that opens the handler): `with log = Log` in front of its `provide`.
+satisfied at the with that opens the handler): `with log = Log` in front of its `provide`. A dyn
+handler member written directly in a static handler does not see these bindings: it uses no effect
+by name, and a handler whose dyn member needs one is a dyn handler itself.
 
 What a with of a member provides by name around its `provide` (`with X by c`) is given to the
 setup and to the release of the member, not to its operations.
@@ -628,13 +630,39 @@ def topOk (d : Decls) (own : Name → Bool) (iface : Name) : Ctx → Setup → B
   | Γ, .withBy _ _ rest => topOk d own iface Γ rest
   | Γ, .withBind x e rest => topOk d own iface ((x, .res e [.free Γ.length]) :: Γ) rest
 
+mutual
+
+/-- The dyn handler members written directly in a static handler, or in a static member of it,
+use no effect by name. An effect that a static handler uses by name is a binding in front of its
+`provide` here, so these members are checked in `Γ`, where those bindings are not. -/
+def dynMembersOk (d : Decls) (own : Name → Bool) (sigs : List OpenSig) : Ctx → Opens → Bool
+  | _, .nil => true
+  | Γ, .cons op p body rest =>
+    (match sigs.find? (·.name == op) with
+      | some sig =>
+        let Γ' := (p, paramTy Γ.length sig.param) :: Γ
+        if sig.static then dynInStatic d own sig.iface Γ' body
+        else memOk d own sig.iface [] Γ' body
+      | none => false) && dynMembersOk d own sigs Γ rest
+
+/-- The same for the body of a static handler: its own operations are not looked at. -/
+def dynInStatic (d : Decls) (own : Name → Bool) (iface : Name) : Ctx → Setup → Bool
+  | Γ, .provide _ _ opens =>
+    dynMembersOk d own ((d.effects.lookup iface).map (·.opens) |>.getD []) Γ opens
+  | Γ, .withBind _ _ rest => dynInStatic d own iface Γ rest
+  | _, _ => true
+
+end
+
 /-- A top-level declaration under the rule. -/
 def strictDecl (d : Decls) (sd : ScopedDecl) : Bool :=
   -- The External of the module is bound by the declaration of the handler in that module. A
   -- static handler may state that it requires the External of another module (`[effect.external]`);
   -- an operation inside a `provide` of a dyn handler has no way to.
   let own := fun x => isHost x || (if sd.static then isExternal x else x == sd.ext)
-  topOk d own sd.iface [(sd.param, paramTy 0 sd.paramTy)] sd.body
+  let Γ := [(sd.param, paramTy 0 sd.paramTy)]
+  topOk d own sd.iface Γ sd.body &&
+    (!sd.static || dynInStatic d (fun x => isHost x || x == sd.ext) sd.iface Γ sd.body)
 
 def checkStrict (d : Decls) (x : Name × ScopedDecl) : Except String Unit :=
   must (strictDecl d x.2)

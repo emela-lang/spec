@@ -34,9 +34,12 @@ structure Static where
   binds : List (Name × Name) := []
   ops : List OpImpl := []
   opens : Opens := .nil
+  /-- `dyn handler H() -> eff`: with a dyn handler member that uses what `binds` binds, the handler
+  is a dyn handler itself. -/
+  isDyn : Bool := false
 
 def Static.decl (h : Static) : ScopedDecl :=
-  { param := "_", paramTy := .unit, iface := h.eff, uses := h.requires, static := true,
+  { param := "_", paramTy := .unit, iface := h.eff, uses := h.requires, static := !h.isDyn,
     body := h.binds.foldr (fun b rest => .withBind b.1 b.2 rest) (.provide h.ops .unit h.opens) }
 
 /-- `with H { body }`: opens the static handler `H` without a name, so that the body is given its
@@ -64,8 +67,9 @@ def handlers : List (Name × Static) := [
   ("Loud", { eff := "Clock", requires := [.eff "Clock", .eff "Log"],
              binds := [("clock", "Clock"), ("log", "Log")],
              ops := [⟨"now", "u", seq "t" (infoOn "log" (.int 0)) (nowOn "clock")⟩] }),
-  -- Files kept in memory. Reading and closing are logged.
-  ("MemFiles", { eff := "Files", requires := [.eff "Log"], binds := [("log", "Log")],
+  -- Files kept in memory. Reading and closing are logged. The member uses Log, so this is a dyn
+  -- handler that binds it: dyn handler MemFiles() -> Files { with log = Log { provide { ... } } }
+  ("MemFiles", { eff := "Files", isDyn := true, requires := [.eff "Log"], binds := [("log", "Log")],
                  opens := .cons "open" "path"
                    (prov [⟨"read", "n", seq "t" (infoOn "log" (.var "n")) (.var "path")⟩]
                      (infoOn "log" (.int 0))) .nil }),
@@ -85,13 +89,14 @@ def handlers : List (Name × Static) := [
   --       release { log.info(id) }
   --     }
   --   }
-  -- `clock` and `log` are what provides Clock and Log where the sandbox handler is opened.
+  -- `clock` and `log` are what provides Clock and Log where the sandbox handler is opened. It is a
+  -- dyn handler that binds them, as its member uses them.
   -- A handler with a static handler member:
   --   handler Sys: Platform { handler Time { fn now() { Log.info(0); 7 } } }
   ("Sys", { eff := "Platform", requires := [.eff "Log"], binds := [("log", "Log")],
             opens := .cons "Time" "u"
               (prov [⟨"now", "v", seq "t" (infoOn "log" (.int 0)) (.int 7)⟩]) .nil }),
-  ("MemSandbox", { eff := "Sandbox", requires := [.eff "Clock", .eff "Log"],
+  ("MemSandbox", { eff := "Sandbox", isDyn := true, requires := [.eff "Clock", .eff "Log"],
                    binds := [("clock", "Clock"), ("log", "Log")],
                    opens := .cons "create" "id"
                      (.let_ "t" (nowOn "clock") (prov [] (infoOn "log" (.var "id"))

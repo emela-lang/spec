@@ -82,10 +82,6 @@ the stack of a running body, that the provider is live and has what it needs.
   resolves it at the with that opens the handler (`[effect.decl]`). The model writes that as
   `with x = E` in front of the `provide`, and the operation uses `x`. Fields, `init` and
   `Self(...)` are not modelled.
-- A dyn handler member written directly in a static handler: in #111, using an effect by name in
-  it is E4301. The model does not tell the dyn members of a static handler from the static ones.
-  All of them can use the bindings in front of the `provide`, so the model accepts such a member
-  where #111 does not.
 - Callbacks (`Rule16`) are modelled as `spec/` has them. #124 proposes to remove them.
 
 ## What is not modelled
