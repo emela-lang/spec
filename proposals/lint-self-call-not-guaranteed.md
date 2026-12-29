@@ -132,6 +132,6 @@ An annotation or a call form that makes the compiler check for a tail call is co
 
 - Is it a lint, or a warning of `emela check`? Recommended: a lint. `[fn.loop]` says "the linter", and the program is correct for small inputs. The case for a warning is that the failure is a crash at run time, and that `emela build` and `emela run` would then show it; every recursion that nests on purpose would be reported on every build.
 - Is binding the result enough as the way to say that a recursion is meant to nest? Recommended: yes. Without it `emela lint` can never exit with 0 for such a program, since a lint cannot be turned off. The cost is a binding that looks redundant, which another lint must not remove.
-- Is a call to a trait function inside its own impl a call to the function itself? `[fn.loop]` does not say. Recommended: leave it out of this lint, as proposed, and decide it for the guarantee first. With 0.30.0-dev, such a call in tail position consumes stack on JS, with no `escape` or `with` around it.
+- Is a call to a trait function inside its own impl a call to the function itself? `[fn.loop]` does not say. Recommended: leave it out of this lint, as proposed, and decide it for the guarantee first. With 0.30.0-dev, such a call in tail position consumes stack on JS, with no `escape` or `with` around it. emela-lang/spec#118, which is open, raises the same question for `self.op(..)` inside the implementation of `op`.
 
 ## Decision
