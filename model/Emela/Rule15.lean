@@ -114,6 +114,44 @@ def readC : Expr := read (.var "r") (.int 1)
 -- defect (`[dyn.defect]`).
 #guard outAt d1 (.withRes (some "b") (.fn "badClose") (.int 0) nap) 0 == some (some .defect)
 
+/-- A file over a `slowClose` of its own, whose release calls an operation that waits.
+    dyn handler lastRead(init: Int) -> ReadFile uses { Io, Async, Log } {
+      with q = slowClose(0) { provide { fn read(n) { n }  release { q.read(0) } } }
+    } -/
+def lastRead : ScopedDecl :=
+  { param := "init", paramTy := .int, iface := "ReadFile",
+    uses := [.eff "Io", .eff "Async", .eff "Log"],
+    body := .withRes "q" (.fn "slowClose") (.int 0)
+      (prov [⟨"read", "n", .var "n"⟩] (read (.var "q") (.int 0))) }
+
+/-- The same with a member of the resource: opening it waits.
+    dyn handler shelf2(init: Int) -> Files { provide { dyn handler open(path) { host_sleep(0); ... } } }
+    dyn handler lastOpen(init: Int) -> ReadFile {
+      with q = shelf2(0) { provide { fn read(n) { n }  release { with f = q.open(1) { f.read(2) } } } }
+    } -/
+def shelf2 : ScopedDecl :=
+  { param := "init", paramTy := .int, iface := "Files", uses := [.eff "Io", .eff "Async"],
+    body := prov [] .unit (.cons "open" "path"
+      (.let_ "t" (.ext "host_sleep" (.int 0)) (prov [⟨"read", "n", .var "n"⟩])) .nil) }
+def lastOpen : ScopedDecl :=
+  { param := "init", paramTy := .int, iface := "ReadFile", uses := [.eff "Io", .eff "Async"],
+    body := .withRes "q" (.fn "shelf2") (.int 0)
+      (prov [⟨"read", "n", .var "n"⟩]
+        (.withRes (some "f") (.res "q" "open") (.int 1) (read (.var "f") (.int 2)))) }
+
+def d2 : Decls :=
+  { d1 with scopedFns := [("lastRead", lastRead), ("shelf2", shelf2), ("lastOpen", lastOpen)] ++ d1.scopedFns }
+#guard !Rule5.rejected d2
+
+-- What a release calls is not interrupted either: the operation of `q`, and the member of `q`,
+-- wait and go on, although the interruption has arrived.
+def readLast : Expr := .withRes (some "r") (.fn "lastRead") (.int 0) (.int 5)
+#guard outAt d2 readLast 0 == some none
+#guard eventsAt d2 readLast 0
+  == some [.eff "Io" "host_sleep", .eff "Async" "host_sleep",
+           .eff "Io" "host_sleep", .eff "Async" "host_sleep", .eff "Log" "info"]
+#guard outAt d2 (.withRes (some "r") (.fn "lastOpen") (.int 0) (.int 5)) 0 == some none
+
 /-! ## An init that is interrupted -/
 
 -- The with ends interrupted, and its body does not run. What was acquired before is released.

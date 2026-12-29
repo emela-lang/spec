@@ -151,36 +151,6 @@ theorem Live.frame {σ σ' : Array Cell} {id : Nat} (h : Live σ id) (hf : Frame
   obtain ⟨c, hc, hr⟩ := h
   exact ⟨c, by rw [hf.kept id hid, hc], hr⟩
 
-theorem Ready.frame {σ σ' : Array Cell} {hs : Stack} {id : Nat} (h : Ready σ hs id)
-    (hf : Frame σ σ') : Ready σ' hs id := by
-  obtain ⟨c, hc, hav⟩ := h
-  exact ⟨c, by rw [hf.kept id (lt_of_get hc), hc], hav⟩
-
-/-- More providers in front: what was provided still is. -/
-theorem Ready.app {σ : Array Cell} {hs : Stack} {id : Nat} (h : Ready σ hs id) (pre : Stack) :
-    Ready σ (pre ++ hs) id := by
-  obtain ⟨c, hc, hav⟩ := h
-  refine ⟨c, hc, fun x hx => ?_⟩
-  obtain ⟨p, hp⟩ := hav x hx
-  rcases List.mem_append.mp hp with hp | hp
-  · exact ⟨p, List.mem_append.mpr (.inl hp)⟩
-  · exact ⟨p, List.mem_append.mpr (.inr (List.mem_append.mpr (.inr hp)))⟩
-
-theorem Good.lt {σ : Array Cell} {hs : Stack} {id : Nat} (h : Good σ hs id) : id < σ.size :=
-  h.live.lt
-
-theorem Good.frame {σ σ' : Array Cell} {hs : Stack} {id : Nat} (h : Good σ hs id)
-    (hf : Frame σ σ') : Good σ' hs id :=
-  ⟨h.live.frame hf, h.ready.frame hf⟩
-
-theorem Good.app {σ : Array Cell} {hs : Stack} {id : Nat} (h : Good σ hs id) (pre : Stack) :
-    Good σ (pre ++ hs) id :=
-  ⟨h.live, h.ready.app pre⟩
-
-theorem Good.cons {σ : Array Cell} {hs : Stack} {id : Nat} (h : Good σ hs id)
-    (p : Name × Provider) : Good σ (p :: hs) id :=
-  h.app [p]
-
 theorem Have.app {hs : Stack} {M : List Name} {x : Name} (h : Have hs M x) (pre : Stack) :
     Have (pre ++ hs) M x := by
   rcases h with ⟨p, hp⟩ | h
@@ -198,13 +168,10 @@ theorem StoreOk.cell {d : Decls} {Δ : StoreTy} {σ : Array Cell} (h : StoreOk d
     exact (List.getElem?_eq_some_iff.mp hct).1
   exact ⟨σ[id], by simp [hid], h.2 id _ ct (by simp [hid]) hct⟩
 
-/-- A cell that agrees still agrees when more is known, no live cell has died, and every cell
-is still what provides and requires the same. -/
+/-- A cell that agrees still agrees when more is known and no live cell has died. -/
 theorem CellOk.weaken {d : Decls} {Δ : StoreTy} {σ σ' : Array Cell} {id : Nat} {c : Cell}
     {ct : CellTy} (h : CellOk d M Δ σ id c ct) (ext : StoreTy)
-    (hlive : ∀ id', Live σ id' → Live σ' id')
-    (hkeep : ∀ (i : Nat) (c' : Cell), σ[i]? = some c' →
-      ∃ c'' : Cell, σ'[i]? = some c'' ∧ c''.avail = c'.avail ∧ c''.inner = c'.inner) :
+    (hlive : ∀ id', Live σ id' → Live σ' id') :
     CellOk d M (Δ ++ ext) σ' id c ct :=
   { iface := h.iface, ctx := h.ctx, env := h.env.weaken ext, impl := h.impl, scope := h.scope,
     older := h.older, live := fun hr l hl => hlive _ (h.live hr l hl),
@@ -224,15 +191,8 @@ theorem CellOk.weaken {d : Decls} {Δ : StoreTy} {σ σ' : Array Cell} {id : Nat
         plain := h.baseOk.plain, noExt := h.baseOk.noExt, mark := h.baseOk.mark,
         masked := h.baseOk.masked },
     baseOlder := h.baseOlder,
-    baseLive := fun hr e j hm => by
-      obtain ⟨hl, c', hc', hav⟩ := h.baseLive hr e j hm
-      obtain ⟨c'', hc'', ha, hi⟩ := hkeep j c' hc'
-      exact ⟨hlive _ hl, c'', hc'', by rw [ha, hi]; exact hav⟩,
-    needs := h.needs, availBase := h.availBase, cbOk := h.cbOk,
-    deps := fun l hl => by
-      obtain ⟨c', hc', hav⟩ := h.deps l hl
-      obtain ⟨c'', hc'', ha, hi⟩ := hkeep _ c' hc'
-      exact ⟨c'', hc'', by rw [ha, hi]; exact hav⟩ }
+    baseLive := fun hr e j hm => hlive _ (h.baseLive hr e j hm),
+    needs := h.needs, cbOk := h.cbOk }
 
 /-! ## Providers -/
 
@@ -354,7 +314,7 @@ theorem StackLive.push_masked {σ : Array Cell} {hs : Stack} (hl : StackLive σ 
   intro e' id hm
   rcases List.mem_cons.mp hm with hm | hm
   · cases hm
-  · exact (hl e' id hm).cons _
+  · exact hl e' id hm
 
 /-- No running release answers for an effect: its mark is under a name that no effect has. -/
 theorem StackOk.not_masked {d : Decls} {Δ : StoreTy} {hs outer : Stack} {e : Name}
@@ -380,7 +340,7 @@ theorem StackLive.push_mark {σ : Array Cell} {hs : Stack} {e : Name} (hl : Stac
   intro e' id hm
   rcases List.mem_cons.mp hm with hm | hm
   · cases hm
-  · exact (hl e' id hm).cons _
+  · exact hl e' id hm
 
 /-- No mark answers for an effect that is not an External. -/
 theorem StackOk.not_mark {d : Decls} {Δ : StoreTy} {hs outer : Stack} {e : Name}
@@ -428,11 +388,46 @@ theorem StackLive.frame {σ σ' : Array Cell} {hs : Stack} (h : StackLive σ hs)
   fun e id hm => (h e id hm).frame hf
 
 theorem StackLive.push_cell {σ : Array Cell} {hs : Stack} {e : Name} {id : Nat}
-    (hl : StackLive σ hs) (hid : Good σ hs id) : StackLive σ ((e, .cell id) :: hs) := by
+    (hl : StackLive σ hs) (hid : Live σ id) : StackLive σ ((e, .cell id) :: hs) := by
   intro e' id' hp
   rcases List.mem_cons.mp hp with hp | hp
-  · cases hp; exact hid.cons _
-  · exact (hl e' id' hp).cons _
+  · cases hp; exact hid
+  · exact hl e' id' hp
+
+theorem StackLive.append {σ : Array Cell} {pre hs : Stack} (h1 : StackLive σ pre)
+    (h2 : StackLive σ hs) : StackLive σ (pre ++ hs) := by
+  intro e id hm
+  rcases List.mem_append.mp hm with hm | hm
+  · exact h1 e id hm
+  · exact h2 e id hm
+
+/-! ### What an operation or a member of a cell runs with (`Cell.outer`) -/
+
+theorem StackOk.outer {d : Decls} {Δ : StoreTy} {c : Cell} (h : StackOk d Δ c.base) (hs : Stack) :
+    StackOk d Δ (c.outer hs) := by
+  unfold Cell.outer
+  split
+  · exact h.push_masked
+  · exact h
+
+theorem StackLive.outer {σ : Array Cell} {c : Cell} (h : StackLive σ c.base) (hs : Stack) :
+    StackLive σ (c.outer hs) := by
+  unfold Cell.outer
+  split
+  · exact h.push_masked
+  · exact h
+
+theorem Cell.base_sub_outer (c : Cell) (hs : Stack) : ∀ q, q ∈ c.base → q ∈ c.outer hs := by
+  intro q hq
+  unfold Cell.outer
+  split
+  · exact List.mem_cons_of_mem _ hq
+  · exact hq
+
+/-- A release that runs around the call runs around the operation. -/
+theorem Cell.masked_outer {c : Cell} {hs : Stack} (h : masked hs = true) :
+    masked (c.outer hs) = true := by
+  simp [Cell.outer, h, masked_cons_masked]
 
 /-- An operation of an effect that no provider answers goes to the entry. -/
 theorem Have.of_none {hs : Stack} {x : Name} (h : Have hs M x) (hf : findHandler x hs = none) :
@@ -702,6 +697,20 @@ theorem PostOpen.mono {iface : Name} {ρ' : RSet} {res : Except Err (Opened × L
     obtain ⟨id, fins, s'⟩ := r
     obtain ⟨ext, evs, hst, hp, hevs, hmay, hct, hstop⟩ := h
     exact ⟨ext, evs, hst, hp, hevs, hmay, hct, fun o ho => (hstop o ho).mono hsub⟩
+
+/-- Acquiring under `hs`, seen from under `hs'`. -/
+theorem PostOpen.remask {iface : Name} {hs' : Stack} {res : Except Err (Opened × List Nat × St)}
+    (hm : masked hs' = true → masked hs = true)
+    (h : PostOpen d M Δ s hs ρ iface res) : PostOpen d M Δ s hs' ρ iface res := by
+  cases res with
+  | error err =>
+    have := h.fuel
+    subst this
+    trivial
+  | ok r =>
+    obtain ⟨id, fins, s'⟩ := r
+    obtain ⟨ext, evs, hst, hp, hevs, hmay, hct, hstop⟩ := h
+    exact ⟨ext, evs, hst, hp, hevs, hmay, hct, fun o ho => (hstop o ho).remask hm⟩
 
 /-- Acquiring after a run, seen from where the run began. -/
 theorem PostOpen.rebase {iface : Name} {ext1 : StoreTy} {evs1 : List Event} {s1 : St}

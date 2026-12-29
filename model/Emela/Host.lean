@@ -27,6 +27,10 @@ The statements here follow from `sound_program`. They are what the specification
   leaves it is what its external functions say (`sound_main`); it calls every external function
   inside a handler of the module of the function (`main_inside`).
 
+And one of the providers of the program, which needs no check: what an operation on a resource and
+a member of a resource do does not depend on the providers of the place that calls the operation
+or opens the member (`call_place`, `open_place`).
+
 What the model does not have: tasks and what happens between them at a wait, a `pure fn` whose
 declaration is wrong, and functions that the host calls.
 -/
@@ -184,5 +188,28 @@ theorem interrupted_waits {d : Decls} (hwf : d.wf = .ok ()) {e : Expr} {t : Ty} 
   have := fails_sound hwf h fuel k
   rw [hout] at this
   exact ha this
+
+/-! ## The place of a call -/
+
+/-- Calling an operation of a resource that is held as a value gives the same under any two stacks
+of providers, when evaluating the resource and the argument does. Of the providers of the place, an
+operation takes only whether a release is running there, which decides whether an interruption
+takes effect (`[task.interrupt]`). -/
+theorem call_place {d : Decls} {env : Env} {hs hs' : Stack} {recv arg : Expr} {op : Name}
+    {fuel : Nat} (hm : masked hs = masked hs')
+    (hr : ∀ s, eval d fuel env hs recv s = eval d fuel env hs' recv s)
+    (ha : ∀ s, eval d fuel env hs arg s = eval d fuel env hs' arg s) (s : St) :
+    eval d (fuel + 1) env hs (.resOp recv op arg) s
+      = eval d (fuel + 1) env hs' (.resOp recv op arg) s := by
+  simp only [eval, hr, ha, Cell.outer, hm]
+
+/-- The same for opening a member of a resource that is held as a value: its setup, its operations
+and its release run with what the resource runs with. -/
+theorem open_place {d : Decls} {env : Env} {hs hs' : Stack} {x op : Name} {va : Val}
+    (hm : masked hs = masked hs') (fuel : Nat) (s : St) :
+    openRes d fuel hs env (.res x op) va s = openRes d fuel hs' env (.res x op) va s := by
+  cases fuel with
+  | zero => simp only [openRes]
+  | succ fuel => simp only [openRes, resolve, memberOf, Cell.outer, hm]
 
 end Emela

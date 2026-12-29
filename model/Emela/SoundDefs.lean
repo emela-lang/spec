@@ -273,17 +273,6 @@ structure DeclsOk (d : Decls) : Prop where
 
 def Live (σ : Array Cell) (id : Nat) : Prop := ∃ c, σ[id]? = some c ∧ c.released = false
 
-/-- The resource at `id` can run under the providers `hs`: every effect that was provided where
-its `provide` was reached is provided by what it runs with, which is what its dyn handler
-provided around the `provide`, in front of `hs`. -/
-def Ready (σ : Array Cell) (hs : Stack) (id : Nat) : Prop :=
-  ∃ c, σ[id]? = some c ∧ ∀ x, x ∈ c.avail → ∃ p, (x, p) ∈ c.inner ++ hs
-
-/-- A resource that code under the providers `hs` may use: it lives, and it can run there. -/
-structure Good (σ : Array Cell) (hs : Stack) (id : Nat) : Prop where
-  live : Live σ id
-  ready : Ready σ hs id
-
 /-- Every provider around the running code is what it is listed as: a cell whose interface is
 the effect, or the mark of a module under the name of its External. -/
 structure StackOk (d : Decls) (Δ : StoreTy) (hs : Stack) : Prop where
@@ -306,9 +295,9 @@ theorem reserved_not_mask {e : Name} (h : reserved e = false) : e ≠ maskName :
   simp only [reserved, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h
   exact h.2
 
-/-- Every resource that provides an effect around the running code lives, and can run there. -/
+/-- Every resource that provides an effect around the running code lives. -/
 def StackLive (σ : Array Cell) (hs : Stack) : Prop :=
-  ∀ e id, (e, Provider.cell id) ∈ hs → Good σ hs id
+  ∀ e id, (e, Provider.cell id) ∈ hs → Live σ id
 
 /-- The effect `x` is answered where the code runs: by a provider around it, or by the entry,
 which answers the effects in `M`. -/
@@ -345,18 +334,13 @@ structure CellOk (d : Decls) (M : List Name) (Δ : StoreTy) (σ : Array Cell) (i
   baseLive : c.released = false → StackLive σ c.base
   /-- What it requires by name was provided where its `provide` was reached, or the entry
   answers it. -/
-  needs : ∀ x, Elem.eff x ∈ ct.allowed → x ∈ c.avail ∨ x ∈ M
-  /-- What was provided there is what its release runs with. -/
-  availBase : ∀ x, x ∈ c.avail → ∃ p, (x, p) ∈ c.inner ++ c.base
+  needs : ∀ x, Elem.eff x ∈ ct.allowed → Have (c.inner ++ c.base) M x
   /-- A callback that the host keeps was checked where it was made. Its R has only the External
   of the module of the external function it was passed to, and what the entry answers. -/
   cbOk : ∀ m x p body, c.cb = some (m, x, p, body) →
     isExternal m = true ∧ isHost m = false ∧ p.simple = true ∧
     ∃ u r, infer d ((x, p) :: ct.ctx) body = .ok (u, r) ∧
       ∀ el, el ∈ r → ∃ e, el = Elem.eff e ∧ (e = m ∨ e ∈ M)
-  /-- A resource it uses can run wherever it can. -/
-  deps : ∀ l, Elem.res (.free l) ∈ ct.allowed → ∃ c', σ[ct.place l]? = some c' ∧
-    ∀ x, x ∈ c'.avail → (∃ p, (x, p) ∈ c'.inner) ∨ x ∈ c.avail
 
 def StoreOk (d : Decls) (M : List Name) (Δ : StoreTy) (σ : Array Cell) : Prop :=
   σ.size = Δ.length ∧
@@ -410,10 +394,9 @@ def Post (d : Decls) (M : List Name) (Δ : StoreTy) (s : St) (τ : Ty) (ρ : RSe
       Frame s.store s'.store ∧ s'.events = s.events ++ evs ∧ ∀ ev ∈ evs, EvOk M ev
 
 /-- What acquiring a resource of the interface `iface` must give: unless the fuel ran out, the
-place of the resource, or how the dyn handler ended before its `provide`, which is with an error
-of `ρ` or a defect; the places of those to release after it; a store that still agrees; only
-events that the entry answers; and that the resource can run under the providers `hs` of the
-with. -/
+place of the resource, which lives, or how the dyn handler ended before its `provide`, which is with an error
+of `ρ` or a defect; the places of those to release after it; a store that still agrees; and only
+events that the entry answers. `hs` is what is provided around the with. -/
 def PostOpen (d : Decls) (M : List Name) (Δ : StoreTy) (s : St) (hs : Stack) (ρ : RSet)
     (iface : Name) : Except Err (Opened × List Nat × St) → Prop
   | .error .fuel => True
@@ -423,7 +406,7 @@ def PostOpen (d : Decls) (M : List Name) (Δ : StoreTy) (s : St) (hs : Stack) (�
       Pending s.store s'.store (oid.toList ++ fins) ∧
       s'.events = s.events ++ evs ∧ (∀ ev ∈ evs, EvOk M ev) ∧
       (∀ id, oid = .got id →
-        ∃ ct, (Δ ++ ext)[id]? = some ct ∧ ct.iface = iface ∧ Ready s'.store hs id) ∧
+        ∃ ct, (Δ ++ ext)[id]? = some ct ∧ ct.iface = iface) ∧
       ∀ o, oid = .stopped o → StopOk M ρ (masked hs) o
 
 /-- What releasing must give: unless the fuel ran out, a store that still agrees, in which every

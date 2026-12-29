@@ -10,10 +10,10 @@ what really happens here.
 - An operation of an effect goes to the innermost provider of that effect: a resource acquired
   without a name. A static handler opened without a name is one.
 - The body of a dyn handler runs up to its `provide`, and the resource it provides keeps what
-  the withs of that body provide by name around the `provide`. An operation, a member and the
-  release of the resource run with that in front. What the dyn handler does not provide itself,
-  an operation gets from the place that calls it (emela-lang/spec#111, as decided on
-  2026-12-29).
+  the withs of that body provide by name around the `provide`, and what was provided around the
+  with that opened it. An operation, a member and the release of the resource run with these, and
+  not with what is provided at the place that calls the operation or opens the member
+  (`[effect.decl]`, emela-lang/spec#111).
 - An operation that no provider answers reaches the entry, and is recorded.
 - `with x = E` (emela-lang/spec#37) acquires nothing: `x` is what provides `E` by name there.
 - Code ends with a value, with an error (`fail`), with a defect (`panic`) or interrupted. An
@@ -139,18 +139,22 @@ structure Cell where
   env : List (Name × Val) := []
   /-- The providers that its `provide` is inside of, in its dyn handler: the withs around the
   `provide` that provide by name, the innermost first. Its operations, its members and its release
-  run with them in front of the providers of the place that runs them. -/
+  run with them in front of `base`. -/
   inner : Stack := []
-  /-- The providers around the with that acquired it. Its release runs with them. -/
+  /-- The providers around the with that acquired it. -/
   base : Stack := []
-  /-- The names of the effects that were provided where its `provide` was reached. What it
-  requires by name is among them, or the entry answers it. Only the proof reads this. -/
-  avail : List Name := []
   released : Bool := false
   /-- A callback that the host keeps (`[ext.boundary]`): the External of the module of the
   external function it was passed to, and the function, with what it captured in `env`. Such a
   cell is not a resource. -/
   cb : Option (Name × Name × Ty × Expr) := none
+
+/-- What an operation or a member of the cell runs with behind `inner`, when code under `hs` calls
+the operation or opens the member: what was provided around the with that acquired the cell. Of
+`hs` it takes only whether a release is running: what a release calls is not interrupted either
+(`[task.interrupt]`). -/
+def Cell.outer (c : Cell) (hs : Stack) : Stack :=
+  if masked hs then (maskName, .masked) :: c.base else c.base
 
 structure St where
   events : List Event := []
@@ -205,11 +209,12 @@ def Ty.someVal : Ty → Val
   | _ => .unit
 
 /-- The member `op` of the resource at `id`: the interface of what it makes, and its body with
-the name of its parameter and what the resource captured, which the body sees too. Without a
-body, the host implements the resource and what it makes; when the resource was given from
-outside, the operation is recorded. -/
-def memberOf (d : Decls) (store : Array Cell) (id : Nat) (op : Name) :
-    Except Err (Name × Option (Name × Setup × Env × Stack) × Option Event) :=
+the name of its parameter, what the resource captured, which the body sees too, and the providers
+that the body runs with (`inner` and `Cell.outer`). Without a body, the host implements the
+resource and what it makes; when the resource was given from outside, the operation is
+recorded. -/
+def memberOf (d : Decls) (hs : Stack) (store : Array Cell) (id : Nat) (op : Name) :
+    Except Err (Name × Option (Name × Setup × Env × Stack × Stack) × Option Event) :=
   match store[id]? with
   | none => throw (.stuck "no such resource")
   | some c =>
@@ -221,31 +226,32 @@ def memberOf (d : Decls) (store : Array Cell) (id : Nat) (op : Name) :
       | some ri =>
         match ri.opens.find op with
         | none => throw (.stuck s!"a resource does not implement {op}")
-        | some (p, body) => pure (sig.iface, some (p, body, c.env, c.inner), none)
+        | some (p, body) => pure (sig.iface, some (p, body, c.env, c.inner, c.outer hs), none)
 
 /-- Who implements the resource that `acq` gives: its interface, and the body of the dyn handler
-with the name of its parameter and what that body sees besides. Without a body, the host
+with the name of its parameter, what that body sees besides, and the providers it runs with: what
+is in front, and what is provided around the with that opens it. Without a body, the host
 implements the resource; when no provider answered a scoped operation, the operation is
 recorded. -/
 def resolve (d : Decls) (hs : Stack) (env : Env) (store : Array Cell) (acq : Acq) :
-    Except Err (Name × Option (Name × Setup × Env × Stack) × Option Event) :=
+    Except Err (Name × Option (Name × Setup × Env × Stack × Stack) × Option Event) :=
   match acq with
   | .fn f => do
     let sd ← orStuck (d.scopedFn f)
     -- Its body, and the bodies of the resource it provides, are bodies of a handler of its
     -- module: the External of the module is removed there.
-    pure (sd.iface, some (sd.param, sd.body, [], [(sd.ext, .mark)]), none)
+    pure (sd.iface, some (sd.param, sd.body, [], [(sd.ext, .mark)], hs), none)
   | .eff eff op => do
     let sig ← orStuck (d.effOpen eff op)
     match findHandler eff hs with
     | none => pure (sig.iface, none, some (.eff eff op))
     -- A resource that was acquired without a name answers, with its member.
-    | some (.cell id, _) => memberOf d store id op
+    | some (.cell id, _) => memberOf d hs store id op
     | some (.mark, _) => throw (.stuck s!"{eff} has no members")
     | some (.masked, _) => throw (.stuck s!"{eff} has no members")
   | .res x op =>
     match env.lookup x with
-    | some (.res id) => memberOf d store id op
+    | some (.res id) => memberOf d hs store id op
     | _ => throw (.stuck s!"{x} is not a resource")
 
 /-- How a release block ended: whether with a defect. It does not end with an error: the E of
@@ -311,7 +317,7 @@ def eval (d : Decls) : Nat → Env → Stack → Expr → St → Except Err (Val
             | some ri =>
               match ri.ops.find? (·.op == op) with
               | none => throw (.stuck s!"a resource does not implement {op}")
-              | some oi => eval d fuel ((oi.param, va) :: ("self", .res id) :: c.env) (c.inner ++ hs) oi.body s
+              | some oi => eval d fuel ((oi.param, va) :: ("self", .res id) :: c.env) (c.inner ++ c.outer hs) oi.body s
     | .resOp recv op arg => do
       let (r, s) ← eval d fuel env hs recv s
       if r.isStop then pure (r, s) else do
@@ -332,7 +338,7 @@ def eval (d : Decls) : Nat → Env → Stack → Expr → St → Except Err (Val
               | some ri =>
                 match ri.ops.find? (·.op == op) with
                 | none => throw (.stuck s!"a resource does not implement {op}")
-                | some oi => eval d fuel ((oi.param, va) :: ("self", .res id) :: c.env) (c.inner ++ hs) oi.body s
+                | some oi => eval d fuel ((oi.param, va) :: ("self", .res id) :: c.env) (c.inner ++ c.outer hs) oi.body s
           | _ => throw (.stuck s!"{op} is called on a value that is not a resource")
     | .lam x _ body => pure (.clo x body env, s)
     | .app f a => do
@@ -418,7 +424,7 @@ def setup (d : Decls) :
     | .provide ops fin opens =>
       pure (.got s.store.size, [],
         s.alloc { iface := iface, impl := some ⟨ops, fin, opens⟩, env := env, inner := inner,
-                  base := hs, avail := (inner ++ hs).map Prod.fst })
+                  base := hs })
     | .fail tag => pure (.stopped (.err tag), [], s)
     | .panic => pure (.stopped .defect, [], s)
     | .branch c a b => do
@@ -477,8 +483,8 @@ def openRes (d : Decls) :
         | some ev => s.record ev
         | none => s
       pure (.got s.store.size, [], s.alloc { iface := iface })
-    | .ok (iface, some (p, body, base, inner), _) =>
-      setup d fuel hs inner iface ((p, va) :: base) body s
+    | .ok (iface, some (p, body, base, inner, outer), _) =>
+      setup d fuel outer inner iface ((p, va) :: base) body s
 
 /-- Releases the resources at `ids`, in that order: the release block of each one runs, and then
 the resource ends. The block runs with what was provided where the `provide` of the resource was

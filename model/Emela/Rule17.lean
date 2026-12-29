@@ -3,16 +3,16 @@ import Emela.Rule16
 /-!
 # What an operation does does not depend on where it is called (emela-lang/spec#111)
 
-`Decls.wf` rejects an effect used by name in an operation or in a member (`Rule11`). This file
-tests what the rule buys: no provider that an operation needs depends on the place that calls the
-operation.
+No provider that an operation needs depends on the place that calls the operation. In the model
+that is so for every declaration: an operation and a member run with what was provided around the
+with that opened the handler (`call_place` and `open_place` in `Host`). This file tests it from
+outside, with every handler and dyn handler of the tests that a program can open: opening other
+handlers at the place of the call makes no difference, neither in what leaves the program nor in
+how the run ends.
 
-The interpreter does not assume it. It runs an operation with the providers of the place of the
-call behind those of the withs around the `provide`, so a name in an operation would be looked up
-there. For declarations that check, opening other handlers at the place of the call must make no
-difference: not in what leaves the program, and not in how the run ends. The comparison is made
-with every handler and dyn handler of the tests that a program can open. For the declarations that
-the rule rejects, the difference is seen.
+It holds for an operation that uses an effect by name too, which `Decls.wf` rejects in a dyn
+handler (`Rule11`): the name reaches the provider at the with that opens the handler, as it does
+in the operations of a `handler` (`[effect.decl]`).
 -/
 
 namespace Emela.Rule17
@@ -168,10 +168,10 @@ def tried : List (Name × ScopedDecl) := allDecls.scopedFns.filter (·.1 != "spi
 #guard tried.all fun (m, sd) => (casesOf m sd).all fun (o, u) =>
   around.all fun w => sameIn allDecls "Noisy" o u w
 
-/-! ## Without the rule, it does
+/-! ## An effect used by name
 
-These declarations are rejected. `infer` and `run` take declarations as they are, so the programs
-can be run all the same. -/
+The checker rejects these declarations. `infer` and `run` take declarations as they are, so the
+programs can be run all the same. -/
 
 def withDyns (ds : List (Name × ScopedDecl)) : Decls :=
   { allDecls with scopedFns := ds ++ allDecls.scopedFns }
@@ -180,29 +180,31 @@ def withDyns (ds : List (Name × ScopedDecl)) : Decls :=
 def openR (m : Name) (arg u : Expr) : Expr := .withRes (some "r") (.fn m) arg u
 def readR : Expr := read (.var "r") (.int 1)
 
--- `ticker` reads the Clock of the place that calls it when it uses Clock by name.
+-- `ticker` with `Clock.now()` in its operation reads the Clock of the with, as the one that binds
+-- it does: the Noisy around the with logs, and the Fixed at the place of the call is not asked.
 def dByName : Decls := withDyns [("ticker", Rule11.tickerByName)]
 #guard Rule11.byNameOnly dByName
-#guard !sameIn dByName "Noisy" (openR "ticker" (.int 0)) readR (withEff "Fixed")
-#guard sameIn allDecls "Noisy" (openR "ticker" (.int 0)) readR (withEff "Fixed")
+def progTicker : Expr := withEff "Noisy" (openR "ticker" (.int 0) (withEff "Fixed" readR))
+#guard eventsOf dByName progTicker == some [.eff "Log" "info"]
+#guard eventsOf allDecls progTicker == some [.eff "Log" "info"]
+#guard around.all fun w => sameIn dByName "Noisy" (openR "ticker" (.int 0)) readR w
 
--- So does a dyn handler that captures a resource of such a handler, though it uses nothing by
--- name itself: the rule is needed of every handler on the way.
+-- So does a dyn handler that captures a resource of such a handler,
 def bare : Name × ScopedDecl := ("bare", Rule11.bare [.eff "Clock"])
 def dBareByName : Decls := withDyns [bare, ("ticker", Rule11.tickerByName)]
 #guard Rule11.byNameOnly dBareByName && !Rule5.rejected (withDyns [bare])
-#guard !sameIn dBareByName "Noisy" (openR "bare" (.int 0)) readR (withEff "Fixed")
-#guard sameIn (withDyns [bare]) "Noisy" (openR "bare" (.int 0)) readR (withEff "Fixed")
+#guard around.all fun w => sameIn dBareByName "Noisy" (openR "bare" (.int 0)) readR w
 
--- And one that binds the Clock of the with, when that Clock is a handler whose operation uses Log
--- by name: the lines go to the Log of the place that calls `read`.
+-- and one that binds the Clock of the with, when that Clock is a handler whose operation uses Log
+-- by name: the lines go to the Log around the with that opened the Clock.
 def noisyByName : ScopedDecl :=
   ({ eff := "Clock", requires := [.eff "Log"],
      ops := [⟨"now", "u", seq "t" (info (.int 0)) (.int 1)⟩] } : Static).decl
 def dNoisy : Decls := withDyns [("NoisyByName", noisyByName)]
 #guard Rule11.byNameOnly dNoisy
-#guard !sameIn dNoisy "NoisyByName" (openR "ticker" (.int 0)) readR (withEff "FileLog")
-#guard sameIn dNoisy "Noisy" (openR "ticker" (.int 0)) readR (withEff "FileLog")
+#guard around.all fun w => sameIn dNoisy "NoisyByName" (openR "ticker" (.int 0)) readR w
+#guard eventsOf dNoisy (withEff "FileLog" (withEff "NoisyByName"
+    (openR "ticker" (.int 0) (withEff "Stamped" readR)))) == some [.eff "Io" "host_write"]
 
 -- What the with requires is the same for the two forms.
 #guard rOf dByName (openR "ticker" (.int 0) readR) == rOf allDecls (openR "ticker" (.int 0) readR)
