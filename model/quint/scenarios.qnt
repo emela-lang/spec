@@ -211,3 +211,57 @@ module taskFailureOverBody {
       .then(turnWith(-1))
       .expect(s.gs[0].res.id == 2)
 }
+
+module joinInterrupts {
+  import tasks(
+    V = Set("r_join_interrupts"), MAXT = 5, MAXG = 3, MAXD = 5, OPS = 20, PROVIDE = false,
+    KINDS = Set("with", "escape", "attempt", "group", "start", "join", "host", "fail", "panic")
+  ).* from "./tasks"
+
+  /// F1. After a join without a value, u goes back to normal processing and is interrupted again.
+  run joinThenWaitTest =
+    init
+      .then(openTasks).then(openTasks)
+      .then(startIn(0)).then(startIn(1))                         // t = task 1, u = task 2
+      .then(openWith).then(end).then(hostWith(-1))               // the body waits in a release
+      .then(turnWith(-1)).then(hostWith(-1))                     // t waits
+      .then(turnWith(-1)).then(openEscape).then(openTasks).then(startIn(2)).then(hostWith(-1))
+      .then(turnWith(-1)).then(hostWith(-1))                     // task 3, of the group in u, waits
+      .then(completeOf(1)).then(completeOf(2)).then(completeOf(3))
+      .then(turnWith(-1)).then(raiseFail).then(unwind)           // t fails
+      .then(turnWith(-1)).then(joinOf(1, -1))                    // u joins t
+      .expect(s.ts[2].ctl.k == "intr")
+      .then(unwind)                                              // and leaves its group
+      .then(turnWith(-1)).then(raiseFail).then(unwind)           // whose task fails
+      .then(turnWith(-1)).then(unwind)
+      .expect(s.cur == 2 and s.ts[2].ctl.k == "go")              // the escape received the error
+      .then(hostWith(-1))
+      .expect(s.ts[2].ctl.k == "intr" and safeProposed)
+}
+
+module joinUnwinds {
+  import tasks(
+    V = Set("r_join_unwinds"), MAXT = 5, MAXG = 3, MAXD = 5, OPS = 20, PROVIDE = false,
+    KINDS = Set("with", "escape", "attempt", "group", "start", "join", "host", "fail", "panic")
+  ).* from "./tasks"
+
+  /// F1. The same steps when the join only unwinds: u waits again, and goes on.
+  run joinThenWaitTest =
+    init
+      .then(openTasks).then(openTasks)
+      .then(startIn(0)).then(startIn(1))                         // t = task 1, u = task 2
+      .then(openWith).then(end).then(hostWith(-1))               // the body waits in a release
+      .then(turnWith(-1)).then(hostWith(-1))                     // t waits
+      .then(turnWith(-1)).then(openEscape).then(openTasks).then(startIn(2)).then(hostWith(-1))
+      .then(turnWith(-1)).then(hostWith(-1))                     // task 3, of the group in u, waits
+      .then(completeOf(1)).then(completeOf(2)).then(completeOf(3))
+      .then(turnWith(-1)).then(raiseFail).then(unwind)           // t fails
+      .then(turnWith(-1)).then(joinOf(1, -1))                    // u joins t
+      .expect(s.ts[2].ctl.k == "intr")
+      .then(unwind)                                              // and leaves its group
+      .then(turnWith(-1)).then(raiseFail).then(unwind)           // whose task fails
+      .then(turnWith(-1)).then(unwind)
+      .expect(s.cur == 2 and s.ts[2].ctl.k == "go")              // the escape received the error
+      .then(hostWith(-1))
+      .expect(s.ts[2].st == "wait" and not(s.ts[2].intr))
+}

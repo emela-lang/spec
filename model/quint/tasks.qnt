@@ -278,12 +278,24 @@ module tasks {
                  intr: k.intr and not(i < 0 and on("m_interrupted_once")) })
   }
 
+  /// The group whose closing left task `u` without a value is on the stack of `t`: a group that has
+  /// failed, and that is the group of `u` or encloses it.
+  pure def closedOnStack(x: State, t: int, u: int): bool = {
+    val fr = x.ts[t].fr
+    val own = fr.indices().filter(k => fr[k].k == "group" and fr[k].g == x.ts[u].g)
+    own.exists(k => failedFrames(x, t).exists(i => i <= k))
+  }
+
   /// A join of a task that ended without a value. While a release holds an interruption off, the
-  /// caller unwinds as interrupted ([task.cause]). Otherwise the text has no rule: the caller
-  /// waits until it is interrupted, or (`r_join_unwinds`) unwinds as interrupted too.
+  /// caller unwinds as interrupted ([task.cause]). Otherwise the text has no rule, and the caller
+  /// waits until it is interrupted.
+  /// `r_join_unwinds`: the caller unwinds as interrupted, but is not interrupted after that.
+  /// `r_join_interrupts`: the interruption by the group that closed takes effect here. When the
+  /// with of that group is outside the caller, the caller is interrupted as a whole.
   pure def joinNoValue(x: State, t: int, u: int): State =
-    if (arrived(x, t) != Set() or on("r_join_unwinds"))
-      setT(x, t, { ...x.ts[t], st: "run", w: "none", wt: -1, ans: "no", ctl: INTR })
+    if (arrived(x, t) != Set() or on("r_join_unwinds") or on("r_join_interrupts"))
+      setT(x, t, { ...x.ts[t], st: "run", w: "none", wt: -1, ans: "no", ctl: INTR,
+                   intr: x.ts[t].intr or (on("r_join_interrupts") and not(closedOnStack(x, t, u))) })
     else waitFor(x, t, "join", u)
 
   // ---------------------------------------------------------------------------------------------
@@ -398,7 +410,7 @@ module tasks {
     val popped = lb < la
     val f = if (la > 0) ka.fr[la - 1] else { k: "none", g: -1, rel: false, saved: VAL }
     { ...b,
-      hit: if (began and kb.ctl.k == "intr" and ka.intr) b.hit.union(Set(t)) else b.hit,
+      hit: if (began and kb.ctl.k == "intr" and (ka.intr or arrived(a, t) == Set())) b.hit.union(Set(t)) else b.hit,
       owing: a.owing + (if (op == "with") 1 else 0)
                      - (if (popped and f.k == "with" and f.rel) 1 else 0),
       first: if (ka.st != "end" and kb.st == "end" and kb.ctl.k == "raise"
@@ -614,17 +626,29 @@ module tasks {
     (s.ts[t].intr or s.ts[t].ctl.k == "intr" and s.ts[t].st == "end") implies
       (s.ts[t].g >= 0 and closed(s.ts[t].g)))
 
+  /// 12, for `r_join_interrupts`: the group of the task, or a group outside it, has closed. The task
+  /// would be interrupted in any case.
+  val interruptedOnlyInsideClosed = s.ts.indices().forall(t =>
+    (s.ts[t].intr or s.ts[t].ctl.k == "intr" and s.ts[t].st == "end") implies
+      (s.ts[t].g >= 0 and
+        (closed(s.ts[t].g) or s.gs[s.ts[t].g].outer.exists(g => closed(g)))))
+
   /// 13. The with of a group without failures ends as its body did.
   val resultIsBody = s.gs.indices().forall(g =>
     (s.gs[g].st == "done" and failedFirst(g) == Set()) implies
       (s.gs[g].res.k == s.gs[g].body.k and s.gs[g].res.id == s.gs[g].body.id))
 
   /// What holds in the base model.
-  val safe = and {
+  val safe = safeButInterrupted and interruptedOnlyByGroup
+
+  /// What holds when a join of a task without a value interrupts the caller.
+  val safeProposed = safeButInterrupted and interruptedOnlyInsideClosed and noHang
+
+  val safeButInterrupted = and {
     noTaskOutlivesItsWith, tasksOfClosedGroupUnwind, bodyOfFailedGroupUnwinds,
     firstFailureIsResult, releaseNotInterrupted, answerNotLost, noStartAfterClose,
     interruptionContinues, interruptionNotReceived, interruptedBeforeRunning, everyWithReleased,
-    releaseDoesNotFail, interruptedOnlyByGroup, resultIsBody,
+    releaseDoesNotFail, resultIsBody,
   }
 
   // Sentences of the specification that do not hold in the base model (README, "Findings").

@@ -34,7 +34,8 @@ cd model/quint
 ./check.sh         # the invariants, the broken rules and the other readings
 ./check.sh find    # the sentences that do not hold
 ./check.sh big     # the largest sizes
-for m in scenarios provide readyFirst taskFailureOverBody; do
+for m in scenarios provide readyFirst taskFailureOverBody \
+    joinInterrupts joinUnwinds; do
   npx @informalsystems/quint@0.35.1 test scenarios.qnt --main $m
 done
 ```
@@ -144,8 +145,22 @@ with a = Tasks() {
 joins the task of the inner group. The release holds the failure off, the task of the inner group
 waits for a join that has no value, and the release waits for that task. By `[dyn.suspend]` the
 with of the outer group ends with the defect `deadlock`, although a task of it failed with an
-error. If the join of F1 unwinds the caller as interrupted (`r_join_unwinds`), the hang is gone in
-the sizes checked, and "a task is interrupted only when its whole group unwinds" no longer holds.
+error.
+
+Two rules for the join of F1 were tried. Both remove the hang in the sizes checked, and under both
+"a task is interrupted only when its whole group unwinds" no longer holds.
+
+- `r_join_unwinds`: the caller unwinds as interrupted, but is not interrupted after that. If an
+  escape on the way receives the error of an inner group, the caller goes on as if nothing had
+  happened (module `joinUnwinds`).
+- `r_join_interrupts`: the interruption by the group that closed takes effect at the join, and
+  continues as any other does (module `joinInterrupts`). When the with of that group is outside the
+  caller, the whole caller is interrupted. When the caller is the body of that group, it is not: the
+  failure goes up to the with of the group, and not further. `safeProposed` holds: every invariant
+  above, `noHang`, and `interruptedOnlyInsideClosed` in place of `interruptedOnlyByGroup`, which says
+  that a task is interrupted only when its group or a group around it has closed. Checked with 8
+  operations of all kinds, 4 tasks, 3 groups and 4 frames (4,404,580 states), and with 9 operations
+  of the kinds group, start, join and fail, 5 tasks and 3 groups (224,993 states).
 
 **F3. `[dyn.with]`: "A release does not run, or is cut off, only in these cases"**
 (`releaseNotCut`). `[task.cause]` has one more case. While a release holds an interruption off, a

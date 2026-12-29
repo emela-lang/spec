@@ -35,6 +35,10 @@ fails| r_release_holds_all        | 6 | 3 | 2 | 3 | false | bodyOfFailedGroupUnw
 fails| r_failure_enters_release   | 6 | 3 | 2 | 3 | false | releaseNotInterrupted    | $ALL
 fails| r_join_unwinds             | 9 | 4 | 2 | 3 | false | interruptedOnlyByGroup   | with group start join fail
 ok   | r_join_unwinds             | 9 | 4 | 2 | 3 | false | noHang                   | with group start join fail
+ok   | r_join_interrupts          | 6 | 4 | 3 | 4 | false | safeProposed             | $ALL
+ok   | r_join_interrupts          | 9 | 4 | 2 | 3 | false | safeProposed             | with group start join fail
+ok   | r_join_interrupts          | 9 | 5 | 3 | 3 | false | safeProposed             | group start join fail
+ok   | r_join_interrupts          | 7 | 4 | 2 | 4 | true  | safeProposed             | group start join host fail
 ok   | r_fail_dropped_outside     | 9 | 3 | 2 | 2 | false | outsideNotReplacedByFail | escape group start host fail
 ok   | r_ready_first              | 6 | 4 | 2 | 3 | false | safe                     | $ALL
 ok   | r_task_failure_over_body   | 6 | 4 | 2 | 3 | false | safe                     | $ALL
@@ -52,6 +56,7 @@ fails|                            | 7 | 3 | 2 | 4 | true  | noHang              
 BIG="
 ok   |                            | 8 | 4 | 3 | 4 | false | safe                     | $ALL
 ok   |                            | 6 | 3 | 2 | 4 | true  | safe                     | $ALL
+ok   | r_join_interrupts          | 8 | 4 | 3 | 4 | false | safeProposed             | $ALL
 "
 case $1 in
   find) TABLE=$FIND; shift ;;
