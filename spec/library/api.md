@@ -116,7 +116,7 @@ impl (`[trait.builtin]`): `impl Result[A: Eq, E: Eq]: Eq`, `impl Result[A: Ord, 
 | `ends_with` | `ends_with(s: String, suffix: String) -> Bool` | intrinsic | Whether it ends with `suffix` |
 | `split` | `split(s: String, sep: String) -> List[String]` | intrinsic | Splits at `sep`. By grapheme cluster if `sep` is empty |
 | `chars` | `chars(s: String) -> List[String]` | intrinsic | A list of the grapheme clusters |
-| `join` | `join(parts: List[String], sep: String) -> String` | Emela | `@deprecated`, remains for one minor version. `List.join(parts, sep)` |
+| `join` | `join(parts: List[String], sep: String) -> String` | Emela | `@deprecated`, remains until the version in `[open.next]`. `List.join(parts, sep)` |
 | `trim` | `trim(s: String) -> String` | intrinsic | Removes leading and trailing White_Space |
 | `code_points` | `code_points(s: String) -> List[Int]` | intrinsic | A list of the code point values |
 | `from_code_point` | `from_code_point(n: Int) -> Option[String]` | intrinsic | `None` if not a scalar value |
@@ -578,7 +578,7 @@ The mutable state of `[effect.state]`. The handler State is built in.
 |---|---|---|---|
 | `State` (effect) | `effect State[S] { fn get() -> S; fn set(value: S) -> (); fn update(f: fn(S) -> S) -> () }` | Emela | Reads and writes a state of type `S` |
 | `State` (handler) | `@intrinsic handler State[S](initial: S): State[S]` | intrinsic | Opens a state whose initial value is `initial`. Its release does nothing |
-| `run` | `run[S, A, E, R](initial: S, body: fn() -> A fails E uses { State[S], R }) -> (A, S) fails E uses { R }` | Emela | `@deprecated`, remains for one minor version. Opens `State(initial)` without a name, runs `body`, and returns the value and the final state. On failure, the state is discarded |
+| `run` | `run[S, A, E, R](initial: S, body: fn() -> A fails E uses { State[S], R }) -> (A, S) fails E uses { R }` | Emela | `@deprecated`, remains until the version in `[open.next]`. Opens `State(initial)` without a name, runs `body`, and returns the value and the final state. On failure, the state is discarded |
 
 ```emel
 import Std.State.{State}
@@ -904,7 +904,7 @@ The client effect, its errors, and the entry adapter for HTTP services. Requests
 | `Outgoing` | `@external type Outgoing` | The response for the host to send |
 | `serve` | `serve[E, F](app: fn(Request) -> Response fails E uses { Spawn[F, { Async }], Async, ProcessHost }, incoming: Incoming) -> Outgoing uses { Async, ProcessHost }` | An entry adapter (`[ext.entry]`). `@entry(Http.serve)` makes the fn the entry of an HTTP service (`[lib.http-service]`) |
 
-- `request`, `add_header`, `header`, `headers`, `encode_query`, `require_ok`, and `response` remain for one minor version with `@deprecated`, pointing to their new places (`Request.new`, `Request.add_header`, `Response.header`, `Response.header_values`, `Request.encode_query`, `Response.require_ok`, `Response.new`).
+- `request`, `add_header`, `header`, `headers`, `encode_query`, `require_ok`, and `response` remain with `@deprecated` until the version in `[open.next]`, pointing to their new places (`Request.new`, `Request.add_header`, `Response.header`, `Response.header_values`, `Request.encode_query`, `Response.require_ok`, `Response.new`).
 - The message of ConnectionFailed is the text of the host's exception. If cause information is available, the cause's code and text, joined by a space, are appended after `: ` (`fetch failed: ECONNREFUSED connect ECONNREFUSED 127.0.0.1:1234`). The text depends on the host.
 - A failure while reading the response body is also ConnectionFailed.
 - The default content-type (`text/plain;charset=UTF-8`) is added only when a body is sent. It is not added to GET and HEAD, which are sent without a body.
