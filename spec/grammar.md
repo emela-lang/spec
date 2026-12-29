@@ -145,6 +145,7 @@ error_set  = "{" "}" | error_item { "|" error_item }
 error_item = type_ref | upper_name                            (* an error tag or a set type parameter; they can be mixed *)
 effect_set = "{" [ effect_item { "," effect_item } ] "}" | type_ref | upper_name
 effect_item = type_ref [ "[" type { "," type } "]" ] | upper_name   (* an effect (type arguments allowed) or a set type parameter; they can be mixed *)
+            | "use"                                                  (* experimental received-capabilities; 9.4 *)
 ```
 
 ## 17.5 Expressions `[grammar.expr]`
