@@ -1,0 +1,29 @@
+name: Model
+
+# Builds the Lean 4 model of the rules of effects and handlers in model/ (model/README.md). The
+# build runs its tests (`#guard`) and checks its proofs, and model/Emela/Axioms.lean fails it when
+# a theorem depends on anything but the three axioms of Lean's library, an open proof (`sorry`)
+# included.
+
+on:
+  pull_request:
+    paths: [model/**, .github/workflows/model.yml]
+  push:
+    branches: [main]
+    paths: [model/**, .github/workflows/model.yml]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: model
+          test: false
+          lint: false

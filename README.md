@@ -14,6 +14,7 @@ The specification of Emela (the language, the standard library, the targets and 
 | `proposals/vetoed/<slug>.md` | Proposals adopted by the Core team and then vetoed |
 | `proposals/drafts/` | Local drafts. Not committed (`.gitignore`) |
 | `tools/spec` | The tool that looks up the specification and checks proposals (`spec`, below) |
+| `model/` | A Lean 4 model of the rules of effects and handlers, with tests and a proof of soundness (`model/README.md`). Evidence for reviews; it is not the specification |
 | `TEMPLATE.md` | The template of a proposal |
 
 The tool is an Emela program: `emela run tools/spec -- <command>`, for example `show effect.handler`, `refs effect.handler`, `proposals effect.handler`, `check` and `ready <slug>`. Without arguments it lists its commands.
