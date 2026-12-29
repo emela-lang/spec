@@ -378,7 +378,7 @@ fn greets() {
 }
 ```
 
-- `State.run(initial, body)` is deprecated (`@deprecated`), and remains for one minor version (`[open.next]`). It is a function of `Std.State` written with the handler: it opens `State(initial)` without a name, runs body, and returns the pair of the value of body and the final state. State[S] is removed from the R of body, so from outside it looks pure. Its signature is:
+- `State.run(initial, body)` is deprecated (`@deprecated`), and remains until the version in `[open.next]`. It is a function of `Std.State` written with the handler: it opens `State(initial)` without a name, runs body, and returns the pair of the value of body and the final state. State[S] is removed from the R of body, so from outside it looks pure. Its signature is:
 
 ```emel
 pub fn run[S, A, E, R](

@@ -43,6 +43,7 @@ This section defines the contents of the responses that `emela lsp` (`[cmd.lsp]`
   - Creations and changes of files that are not `.emel`, `Pome.toml`, or `Pome.lock`. A deletion of any path is not ignored, because deleting a directory can arrive as one event for the directory.
 - A file deleted from disk drops out of the check, so its diagnostics are cleared with an empty array by the rule below.
 - The `code` of a diagnostic is the string of the diagnostic code (`E1007` and so on), and `source` is `emela`. Each note is appended to the end of the message as `\nnote: …`. Labels go into `relatedInformation`.
+- W2103 has the tag `DiagnosticTag.Deprecated`.
 - `version` is set to the last received version for an open document, and is not set for files that are not open.
 - A diagnostic without a determined position is attached at the start (0:0) of the following location.
   - Project resolution errors (E2006 pointing outside the source root and so on): the start of the opened document.
@@ -84,7 +85,7 @@ capabilities: x, y
 ```
 - Among the things containing the cursor position, the innermost (the one with the shortest range) is chosen. The end position of a range is not included.
 - For a document that cannot be type checked, the server returns `null`.
-- If the definition has `@deprecated`, `Deprecated: ` followed by its argument is shown after the code block, before the documentation comment.
+- If the definition has `@deprecated`, `Deprecated: ` followed by its argument is shown as a Markdown paragraph after the code block, without a horizontal rule between them. The documentation comment follows it after its horizontal rule. For a variant without `@deprecated` of a deprecated enum, the argument is that of the enum, and for a function of a deprecated trait, that of the trait.
 - If the definition has a `##` documentation comment (`[lex.comment]`), it is shown as Markdown after the code block, separated by a horizontal rule (`[lsp.doc]`).
   - It is shown whether the definition is public or not.
   - For types and traits, and for methods that the type checker has not yet given a type, the code block shows the form of the declaration.
@@ -183,7 +184,7 @@ capabilities: x, y
 
 - The candidates returned depend on the context determined from the text before the cursor, as follows.
   - Inside a comment (`#` or `##`, from the character after `#` to the end of the line) or inside the text of a string literal (`"` or `"""`): nothing. Inside an interpolation `#{ }` of a string, the contexts below apply as in code.
-  - Right after `@`, with only a partially typed name: the attribute names `external`, `export`, `entry`, `test` and `deprecated` (`[kw.annotation]`). In the bundled sources, `intrinsic` follows them; elsewhere it is not shown, since writing it there is a compile error (E2201).
+  - Right after `@`, with only a partially typed name: the attribute names `external`, `export`, `entry`, `test`, `deprecated`, `key`, `tag` and `borrowed` (`[kw.annotation]`). In the bundled sources, `intrinsic` follows them; elsewhere it is not shown, since writing it there is a compile error (E2201).
   - In the first argument of `@external(` and `@export(`, with only a partially typed name: the language names `js`, `wasm` and `c` (`[ext.decl]`, `[ext.export]`).
   - Before `{` on an `import` line: the next segment after the module name (`Log` for `import Util.`). Names of functions and types, and the module itself, are not shown.
   - Inside `import A.{`: the pub definitions of module A (including enum variants).
@@ -202,7 +203,7 @@ capabilities: x, y
 - Signature help has the form `name(label: type, …) -> return fails E uses { R }`, and is shown for the innermost call whose parentheses contain the cursor. For an unclosed call, the end position of the range is also treated as inside the parentheses. The argument at the cursor is the argument with that label if the partially typed argument starts with `label:`, and otherwise is determined by the number of commas outside nested brackets (commas inside strings are not counted). If the label of the partially typed argument is not among the remaining arguments, no argument is marked as active.
 - For a call on the right side of a pipe (`x |> f(a)`), both signature help and label completion exclude the first argument, which the left side fills (`[fn.pipe]`).
 - For a call on the right side of a pipe where the first argument is written by name (`xs |> List.fold(xs: ys)`), no argument is marked as active. When the right side is not a call (`x |> log.info`), no signature help is shown.
-- A candidate whose definition has `@deprecated` has the tag `CompletionItemTag.Deprecated`.
+- A candidate has the tag `CompletionItemTag.Deprecated` if its definition has `@deprecated`, or if it is a variant of a deprecated enum or a function of a deprecated trait.
 - The `documentation` of completion and signature help shows the doc of the definition (`[lsp.doc]`) as Markdown `MarkupContent`. The doc of a function is not split per argument. Completion of a named argument of a constructor shows the doc of the corresponding field.
 
 ## Rename `[lsp.rename]`

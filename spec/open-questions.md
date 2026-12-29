@@ -75,4 +75,4 @@ This is the list of points that are not yet agreed on. To decide one, write a pr
 - [ ] 0.30: `use E` written as an expression becomes a compile error (8.2)
 - [ ] 0.30: the label item `L`, the named label item `x = L by P` and `default` are removed; the item `L by P` becomes `X by S`, where X can be an effect and S a capability; and `use L` becomes a compile error (8.9)
 - [ ] The minor version after the one that adds `Io`: `uses {}` on an external function that is not a `suspend fn` becomes a compile error (E5002, 12.1)
-- [ ] The minor version after the one that adds the built-in handler State: `State.run` is removed (8.8)
+- [ ] 0.31 at the earliest, so that W2103 is reported for at least one minor version before: `State.run` (8.8), `String.join` (`[api.string]`), and `request`, `add_header`, `header`, `headers`, `encode_query`, `require_ok` and `response` of `Std.Http` (`[api.std.http]`) are removed
