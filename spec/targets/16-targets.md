@@ -64,7 +64,7 @@ Informative.
 | Item | JS | WASM | C |
 |---|---|---|---|
 | Pure functions | Ordinary functions | Ordinary functions | Ordinary functions |
-| fn operations | Pass the handler as an argument and call it directly | Same | Same |
+| fn operations | Pass the handler as an argument and call it directly (experimental `dyn-handler`: also pass the caller's evidence table for call-site by-name resolution, `[effect.dyn-handler]`) | Same | Same |
 | Functions that reach a suspend fn | Converted to generators | Converted to state machines. Replaced once Stack Switching becomes available | Converted to state machines (emitted from the same low-level IR as WASM) |
 | Functions with a polymorphic R (`R(f)` of `List.map`) | The original function is kept as non-suspending output, and a separate "suspending copy" (`List.map$suspend8`) is emitted for calls that pass a suspending function (specialization) | Monomorphized together with generics | Same |
 | Function values | Take the evidence table as their last argument whatever their R, so a value with a smaller R is called the same way as one with a larger R, also inside a list or a tuple. A function whose R needs no table is passed as a value through an entry that takes the table and ignores it; a direct call passes no table | Same | Same |
