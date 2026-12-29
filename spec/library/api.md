@@ -865,6 +865,7 @@ fn main() {
 - Only Yield stops `next`. The other effects of the body (R) are requirements of the handler.
 - A failure of a task inside the body while the generator is stopped reaches the body when the next `next` continues it (`[task.group]`).
 - After the body has ended, `next` returns the same `Done(a)`, or ends with the same error or defect, each time.
+- When the body was interrupted at a join or a `next` that has no value (`[task.cause]`), and the generator is not being closed, `next` has nothing to return. Each `next` that waits, and each later one, then interrupts its caller, by the rules of `join` in `[task.cause]`.
 - Closing a generator interrupts the body and the tasks inside it (`[task.interrupt]`), and waits until they have unwound: a stopped one at its `yield`, and one that still runs after an interrupted `next` where it waits. A body that no `next` started never runs. A failure of a task that has not reached the body follows the rules of a group interrupted from outside (`[task.group]`).
 - A release cannot use a capability of Yield (E4016, `[effect.handler]`). A release can still reach a `yield` through an operation of another effect whose handler has the capability. While the body runs to its end, that `yield` gives its value to `next` as any other. While the generator is being closed, no `next` comes, and the `yield` waits as code that nothing continues.
 

@@ -119,7 +119,7 @@ pub handler Background[E, R]: Spawn[E, R] {
 - A task started after the with was interrupted from outside (while the body unwinds) is interrupted before it starts running.
 - A task that ends with a failure (Fail or Die) does not stop its siblings or the body. `on_failure` is called with its cause, in that task, after the task has unwound. The release waits for `on_failure` too.
 - The E of `on_failure` is empty. Its R is provided as the R of the tasks. A defect in `on_failure` is treated as a defect in a release (14.4): it becomes the result of the with if the body ended with a value or an error, and a note otherwise.
-- `on_failure` is not called for a task interrupted because the with was interrupted.
+- `on_failure` is not called for a task interrupted because the with was interrupted, or at a join or a `next` that has no value (11.5).
 
 ## 11.4 Combinators `[task.combinators]`
 
@@ -163,10 +163,10 @@ users = Task.map(ids, |id| fetch(id))
 
 ## 11.5 Interruption `[task.interrupt]`
 
-- What is no longer continued is closed: it is interrupted. A task of a group is interrupted when the body of its group ends, and when a sibling in its group fails. So are a generator whose with ends (`[api.std.generator]`) and the code inside an exhausted with (`[dyn.suspend]`). A task of a background is interrupted only when the with of the background is interrupted from outside, including a task started after that interruption (11.3). There is no function that interrupts a task. To stop one task, start it in a group of its own and end the with of that group, or close a Queue (11.9) as a stop signal.
+- What is no longer continued is closed: it is interrupted. A task of a group is interrupted when the body of its group ends, and when a sibling in its group fails. So are a generator whose with ends (`[api.std.generator]`) and the code inside an exhausted with (`[dyn.suspend]`). A task of a background is interrupted only when the with of the background is interrupted from outside, including a task started after that interruption (11.3), or at a join or a `next` as follows. A task that calls `join` on a task that failed or was interrupted (11.6), or `next` of a generator whose body was interrupted (`[api.std.generator]`), is interrupted at that call. There is no function that interrupts another task. To stop one task, start it in a group of its own and end the with of that group, or close a Queue (11.9) as a stop signal.
 - An interruption takes effect when the target task reaches its next suspension point. A wait that has already been answered returns its result first: a value taken from a Queue, an accepted offer and the permits of a Semaphore are not lost.
 - An interrupted task unwinds from that point. For the withs along the way, the releases of the handlers run from the inside out.
-- A task is not interrupted while a release is running, except by local exhaustion (`[dyn.with]`). The interruption takes effect after the running release finishes. The release of a background passes the interruption on to its tasks (11.3).
+- A task is not interrupted while a release is running, except by local exhaustion (`[dyn.with]`) and at a join or a `next` that has no value (11.6). The interruption takes effect after the running release finishes. The release of a background passes the interruption on to its tasks (11.3).
 - An interruption that has arrived continues as unwinding until it reaches the frame that catches it (the release of a group or a background, or the top level of the program). Even if the task returns to normal processing along the way, for example because escape receives the failure of an inner group, it is interrupted again at the next suspension point.
 
 ## 11.6 Causes of failure `[task.cause]`
@@ -199,7 +199,10 @@ pub fn raise[A, E](c: Cause[E]) -> A fails E # Fail fails, Die is a defect
 | `Cause.raise` | As above | Raises a received cause again |
 
 - Only the task that calls join waits. Other tasks keep running in the meantime. Nothing marks the caller (8.2). The value of a finished task is remembered, and from the second time on it is returned immediately.
-- A task's Fail and Die go to its group (11.2), and a task is interrupted only when its whole group unwinds, so join returns a value whenever the calling task is not itself unwinding. While a release holds off an interruption (11.5), join on a task that failed or was interrupted unwinds the calling task as interrupted (the type of join has no E).
+- A task's Fail and Die go to its group (11.2). `join` on a task that failed or was interrupted has no value to return. The group of that task, or a group around it, has then closed, and the calling task is inside the with of the closed group too, so it is no longer continued (11.5). The interruption by the closed group therefore takes effect at the join, also when it has not arrived at the calling task yet, and also while a release is running.
+  - When the with of the closed group is outside the calling task, the calling task is interrupted (11.5).
+  - When the calling task runs the body of the closed group, what takes effect is the failure delivered to that body (11.2), which goes up to the with of that group and not further.
+  - In a release, the join ends that release. The interruption then takes effect as one that was held off does (11.5).
 - To keep a task's error from reaching its group, wrap it with attempt inside the task, or start it in a background (11.3).
 
 ```emel
