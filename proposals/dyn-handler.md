@@ -27,7 +27,6 @@ touches:
   - type.effect-bound
   - trait.decl
   - dyn.with
-  - target.impl-hint
   - grammar.decl
   - grammar.expr
   - fmt.decl
@@ -36,7 +35,7 @@ touches:
   - lsp.completion
   - lsp.code-action
   - diag.list
-requires: []
+requires: [bind-by-name-provider, remove-labels]
 related:
   - handler-member
   - handler-member-gaps
@@ -49,7 +48,6 @@ related:
   - fn-delegation-by
   - item-parentheses
   - state-handler
-  - remove-labels
   - experimental-features
   - ensure
 ---
@@ -62,7 +60,8 @@ related:
   - **Static `handler`**: has no parameters, fields, `init`, or `release`, and is opened without parentheses in `with`, `layer`, and on the right of `by`.
   - **Dynamic `dyn handler`**: takes parameters (even when empty), runs setup code, may have a `release`, and is opened with parentheses (`dyn handler H(params) -> E [fails ...]`).
 - Every *provide position* of a `dyn handler` body ends with `provide { ... }` (containing the operations, member implementations, and an optional `release { ... }` block) or an expression of type `Never`. The body of the `with` runs at the `provide`, followed by the `release` block and then the releases of the inner `with` expressions that enclose the `provide`. `release` keeps empty `E` (E4007); receiving an `Outcome` and allowing `release` to fail are left to separate proposals.
-- Operations, nested members, and `release` inside `provide { ... }` lexically capture the parameters, local bindings, and capabilities from enclosing `with` expressions. Operations resolve effects used by name at the call site rather than at the opening `with`, eliminating implicit capture while keeping `requires(H)` satisfied at the `with`.
+- Operations, nested members, and `release` inside `provide { ... }` lexically capture the parameters, local bindings, and capabilities from enclosing `with` expressions. They are closures: everything they depend on is bound when the handler is opened, and they cannot use an effect by name (E4301). A dependency of a provider is bound before `provide` (`with log = Logger { provide { ... } }`) and captured; the host effects need no binding, because their only provider is the host. So `requires(H)` is what the setup and `release` need, together with the host effects, and is satisfied at the `with`.
+- Existing `handler` declarations keep their behavior: an effect used by name in an operation still reaches the provider at the opening `with`. Such uses get a warning (W4003), and become an error only when the deprecated forms of `handler` are removed.
 - Introduced as the experimental feature `dyn-handler` (`[intro.experimental]`). Once stable, handler fields, `init`, `release` on `handler`, `Self(...)`, handler value types, parenthesis-form `handler` members, and handler member expressions inside `init` are deprecated and then removed, replacing `init-provide` (emela-lang/spec#36) and `handler-implicit-init` (emela-lang/spec#38).
 
 ## Motivation
@@ -82,7 +81,7 @@ Adding `provide Self(...)` inside `init` (emela-lang/spec#36) solves wrapping th
 2. **Multi-level nested resources cannot access outer runtime state**: `[effect.handler]` forbids an inner handler from reading the `self` of its outer handler. When multiple parent instances coexist at run time — such as `FileSystemSandbox.Create(id)` creating a sandbox directory `dir` whose `Files.Open(path)` needs `dir` — the parent state cannot be passed through an ambient effect requirement.
 3. **Branching implementations are rigid**: An inner handler is one static declaration per provider, so choosing different behavior per argument requires packing variants into fields and matching on every operation call (`handler-member`, Alternatives).
 4. **Stateless providers and lifecycle-bearing providers share one `handler` syntax**: For the same `effect Server`, one host environment supplies a single ambient server without open/close lifecycle (a stateless provider), while another opens and closes multiple server instances on distinct ports (a dynamic provider). Merging both under `handler` forced parenthesis rules that depend on inspecting whether a handler declares `init`, fields, or `release` (`[effect.with]`, E4104, E4108).
-5. **By-name effect resolution in operations is an exception to `[effect.use]`**: Operations currently capture the opening `with`'s handlers implicitly, unlike functions and effect aliases, which resolve by name at the call site. Moving that implicit capture to `provide` (emela-lang/spec#36) deepens the exception. With lexical capture of named `with` items and `X by S` (`[effect.label]`), hiding a dependency is explicit and needs no implicit capture.
+5. **By-name effects in operations are captured implicitly, an exception to `[effect.use]`**: `log <- Logger` in a function or a closure reaches the provider where it is called, but in an operation it reaches the provider at the `with` that opened the handler. The caller of the operation cannot be asked to provide it, because the declaration of an operation has no `uses` clause (E1211, `[effect.decl]`). Moving that implicit capture to `provide` (emela-lang/spec#36) deepens the exception. A named item `log = Logger` (`[effect.with]`) and `X by S` (`[effect.label]`) state the capture explicitly, so an operation can follow the rules of a closure.
 
 Inverting the nesting — placing `provide { ... }` inside a `dyn handler` setup block — removes fields, `init`, `Self(...)`, handler value types, and inner handler declarations in one stroke while making multi-level nesting, branching, and state encapsulation fall out of ordinary lexical scoping.
 
@@ -224,14 +223,16 @@ dyn handler InMemoryFiles() -> Files {
 }
 
 # Wrapping a capability with by-delegation (no fields, no self.inner)
+# Logger is a dependency of this provider, so it is bound before `provide`
 dyn handler LoggingRepo(inner: use Repo) -> Repo {
-  provide {
-    fn query by inner.query
-    fn execute by inner.execute
-    fn get(id) {
-      log <- Logger
-      log.info("get #{id}")
-      inner.get(id)
+  with log = Logger {
+    provide {
+      fn query by inner.query
+      fn execute by inner.execute
+      fn get(id) {
+        log.info("get #{id}")
+        inner.get(id)
+      }
     }
   }
 }
@@ -358,13 +359,19 @@ In a `with` of several items, the `body` of an item in steps 3 to 6 is the remai
 - Defects in `release` follow `[dyn.defect]` unchanged.
 - Receiving `Outcome` (`release(outcome)`) and relaxing E4007 to allow failable cleanup are left to separate future proposals.
 
-#### 6. By-name effect resolution in operations
+#### 6. Effects used by name in operations
 
-- Effects used by name inside operation bodies (of static `handler`s and inside `provide { ... }`) and member bodies are resolved at the **call site** to the innermost provider of that effect at the time of the call, matching ordinary `fn`s and effect aliases (`[effect.use]`).
-- `requires(H)` is still satisfied at the `with` that opens the handler (`[type.rules]`). Because capabilities cannot leave the `with` that created them (`[effect.escape]`), a provider for every required effect is statically guaranteed to exist at every call site.
-- An unnamed `with` inside a `dyn handler` that encloses `provide` (for example `with Retry3 { provide { ... } }`) provides its effects by name to the setup code and to `release`, NOT to the operation bodies inside `provide` — the same rule as a local `fn` inside a `with` (`[effect.with]`). To fix or hide a dependency for operations, bind it with a named `with` item (`with retry = Retry3 { provide { ... } }`) and capture it lexically; when calling a function that expects that effect by name, supply the captured capability with `with RetryPolicy by retry { ... }` (`[effect.label]`).
-- As a result, a static `handler` captures no runtime environment at `with`.
-- **Warning on self-effect use by name (W4003)**: Using an effect `E` implemented by the handler itself by name inside an operation or member body is NOT an error, because it works validly when the handler is bound to a name without providing `E` by name (`with p = Prefixed`), when plugged into a different label (`with SystemConsole, AuditLog by Prefixed`), or when an inner `with` overrides `E`. However, providing it as `E` by name (directly with `with Prefixed`, or indirectly via `with Console by p`) causes unintended self-recursion. The compiler therefore emits warning W4003 at the declaration where the operation or member uses `E` by name, with a help pointing to passing the wrapped provider as a `use` parameter of a `dyn handler`, or using a label, when wrapping is intended. (If `bind-by-name-provider`, emela-lang/spec#37, is adopted, a `dyn handler` will also be able to capture the outer by-name provider directly before `provide` via `with inner = Console { provide { ... } }` without changing the caller's wiring.)
+An operation inside `provide { ... }` is a closure. What it takes from outside is what it captures: bound values and capabilities. The caller of an operation cannot be asked for an effect, because the declaration of an operation has no `uses` clause (E1211, `[effect.decl]`), so an operation cannot use an effect by name.
+
+- The body of an operation inside `provide { ... }` MUST NOT use an effect by name (E4301), directly (`log <- Logger`) or through a function that has the effect in its `uses`. This does not apply to the effects that a `with` inside the body provides.
+- The same holds for a member implementation inside `provide { ... }`, static or `dyn`, as a whole: its setup, its operations and its `release`. The one who opens the member cannot be asked for an effect either, because the declaration of a member has no `uses` clause. The same also holds for a `dyn handler` member implemented directly in a static `handler`.
+- The host effects (`Io`, `Async`), the host kinds and the `External` of the module are bound without being written. The host is their only provider, for the whole run, and no `with` can replace it (`[effect.host]`), so the provider at the opening `with` and the one at the call are always the same. They cannot be bound with a name (`x = Io` is E4402). The host effects and host kinds of an operation are in `requires(H)`, as if the setup had bound them: the `with` that opens the handler needs them, and the caller of the operation does not. The `External` of the module is bound even earlier, by the declaration of the handler in that module, and is not in `requires(H)` (`[effect.external]`).
+- The setup and `release` of a top-level `dyn handler` MAY use effects by name. They run at a fixed place, the `with` that opens the handler. The unnamed `with` items that enclose them provide their effects, and `requires(H)` has the others.
+- A dependency of a provider is therefore bound in the setup, and captured: `with log = Logger { provide { ... } }` binds the capability that provides `Logger` where the handler is opened. An unnamed `with` that encloses `provide` provides its effects to the setup and to `release`, not to the operations (the rule of a local `fn` inside a `with`, `[effect.with]`); give the item a name to use it in the operations. To call a function that uses the effect by name, provide the captured capability to the call: `with Logger by log { audit(id) }` (`[effect.label]`).
+- As a result, no provider that an operation needs depends on where the operation is called. A `with` in the body of the opening `with` that provides the same effect again does not change what the operations reach.
+- Wrapping a provider of the effect that the handler implements follows the same rule: `with inner = Console { provide { ... } }`, or a parameter `inner: use Console`.
+
+**Existing `handler` declarations.** The operations of a `handler`, with or without fields, `init` and `release`, and of its inner handlers and static `handler` members, keep the current rule: an effect used by name reaches the provider at the `with` that opens the handler, and is in `requires(H)`. In a module that enables `dyn-handler`, W4003 is reported at each such use of an effect that an operation inside `provide` could not use. The two rules exist side by side until the deprecated forms of `handler` are removed (Compatibility). From then on, the operations of a static `handler` follow the rule of operations inside `provide`.
 
 #### 7. Suspension (`suspend`) and `Immediate`
 
@@ -386,16 +393,17 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
 ### Typing rules
 
 - **`requires`**:
-  - For a static `handler`, `requires(H)` is the union of the `R`s of all its operation and member bodies, minus the module's `External` (`[effect.external]`) and the capability of `self`.
+  - For a static `handler`, `requires(H)` is as today: the union of the `R`s of all its operation and member bodies, minus the module's `External` (`[effect.external]`) and the capability of `self`. An effect in it other than a host effect is reported as W4003 at its use.
   - For a top-level `dyn handler`, `requires(H)` is the union, over all its `provide`s, of:
     - the `R` of the setup up to each `provide` (minus effects provided by name by `with` items enclosing that expression),
     - the `R` of each `release` block (minus effects provided by name by `with` items enclosing that `provide`),
-    - the `R` of each operation and nested member body inside `provide`,
+    - the host effects and host kinds in the `R` of each operation and nested member body inside `provide` (their `R` has nothing else, see the next item),
     minus:
     - the module's `External`,
     - the capability sets of the `dyn handler`'s parameters (recorded as `captures(H)` at each opening item, `[type.rules]`),
     - the capability of `self`,
     - the capabilities created by named `with` items enclosing that `provide`.
+  - The `R` of an operation body inside `provide`, and of the setup, the operations and the `release` of a member implementation inside `provide`, MUST contain only host effects and host kinds, once the following are removed: the module's `External`, the capability of `self`, the capability sets of the parameters of the operation, of the member and of the `dyn handler`, and the capabilities that the body captures. Anything else is E4301. The same holds for a `dyn handler` member implemented directly in a static `handler`.
   - Requirements of nested static `handler` and `dyn handler` members (to any nesting depth) are collected into `requires(H)` of the outermost top-level `handler` or `dyn handler`, so replacing a provider never changes the caller's `R` (`[effect.decl]`).
 - **`External` removal (`[effect.external]`)**: The `External` of module `M` is removed from the `R` of the bodies of top-level `handler`s and `dyn handler`s declared in `M` (including setup, `provide` operations, `release`, and nested static `handler` and `dyn handler` members), and is NOT removed from the types of anonymous functions and local `fn`s written inside them.
 - **Errors `E`**:
@@ -416,7 +424,8 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
 - E4018 (new, experimental `dyn-handler`): `provide` outside a `dyn handler` body or outside a provide position of it (`[effect.dyn-handler]`)
 - E4019 (new, experimental `dyn-handler`): a provide position of a `dyn handler` body is neither `provide` nor of type `Never` (for a `loop` expression, help says to bind its value and write `provide` after it)
 - E4020 (new, experimental `dyn-handler`): more than one `release` block in the same `provide { ... }` block
-- W4003 (new, experimental `dyn-handler`): an operation or member body of a handler (or `provide`) uses an effect provided by the handler itself by name; help suggests passing the wrapped provider as a `use` parameter of a `dyn handler`, or using a label, when wrapping is intended
+- W4003 (new, experimental `dyn-handler`): an operation of a `handler`, or of an inner handler or a static member of it, uses an effect by name, other than a host effect; the help suggests a `dyn handler` that binds the effect before `provide`
+- E4301: extended to an operation or a member body inside `provide` that uses an effect by name, other than a host effect; the help is ``= help: bind it before `provide`: `with x = Logger { provide { ... } }` ``, and for an effect that comes from a call of a function, also ``= help: provide it to the call: `with Logger by x { ... }` ``
 - E1109: `dyn handler`, `provide`, or a static `handler` member written in a module that does not enable `dyn-handler`, with the experimental feature note and help
 - E4007: `release` inside `provide { ... }` can fail (existing code)
 - E4011: extended for mismatch between static `handler` member and `dyn handler` member (`dyn handler` member parameter count mismatch uses E3101 and written type mismatch uses E3001, matching `fn` operations)
@@ -430,27 +439,32 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
 
 ## Compatibility
 
-- Released first as the experimental feature `dyn-handler` (`[intro.experimental]`). While experimental, existing `handler` declarations (with fields, `init`, `release`, `Self(...)`, and inner handlers) and handler member expressions inside `init` keep working without warnings, even in modules that enable `dyn-handler`.
+- Released first as the experimental feature `dyn-handler` (`[intro.experimental]`). While experimental, existing `handler` declarations (with fields, `init`, `release`, `Self(...)`, and inner handlers) and handler member expressions inside `init` keep working with the same behavior, even in modules that enable `dyn-handler`. The only new diagnostic on them is the warning W4003, in modules that enable `dyn-handler`.
 - `dyn` is a contextual keyword only immediately before `handler`, and `release` is already a contextual keyword, so neither breaks existing identifiers. `provide` is reserved only in modules that enable `dyn-handler` while experimental, and becomes globally reserved on stabilization. Neither `dyn` nor `provide` is used as an identifier in any `.emel` file of `emela-lang/emela`.
-- **Call-site resolution of by-name effects in operations**: Changing operation bodies from `with`-site capture to call-site resolution changes the behavior of programs where an inner `with` overrides a handler's requirement (`with NameA { with Greet { with NameB { g.greet() } } }` evaluates to `"B"` instead of `"A"`). While experimental, call-site resolution applies only to handlers declared in modules that enable `dyn-handler`; modules that do not enable it are unaffected. On stabilization (a minor release), it applies to all handlers. Existing self-wrapping handlers (such as `Prefixed: Console`) are caught by W4003 at their declaration and rewritten as `dyn handler`s that take the wrapped capability as a `use` parameter (or with a label, or via `with inner = Console` once `bind-by-name-provider`, emela-lang/spec#37, is adopted).
+- **By-name effects in operations**: The behavior of existing `handler` declarations does not change, in any phase. The new rule applies to a new form (`dyn handler`), so no program changes its meaning by enabling the feature.
+  - While experimental: W4003 at each use in a `handler`, only in modules that enable `dyn-handler`, where the rewrite is available.
+  - On stabilization: W4003 in all modules, for as long as the deprecated forms of `handler` are accepted.
+  - When those forms are removed: the use is a compile error (E4301).
+- How much code this concerns: on 2026-12-29, 8 of the 22 handlers with a body in the standard library (`TestConsole`, `TestClock` and the other `Test*` handlers, which record into `State`) and 58 of 119 handlers in 12 published libraries and applications use an effect other than a host effect by name in an operation. Of these, 8 and 24 are static `handler`s, which become `dyn handler`s and get parentheses at their opening sites; the others have fields, `init` or `release`, and are rewritten in any case. The other `handler`s of a static form are unaffected.
 - On stabilization, existing `handler`s with fields/`init`/`release`, parenthesis-form `handler` members, and handler member expressions in `init` are deprecated with warnings for one minor version and removed in the next minor version, together with `[data.type]` field/update rules for handlers with fields, `[trait.decl]` `Self(...)` handler values, and nominal handler value types (`[lsp.hover]`).
 - Mechanical rewrites (LSP quick fix candidates):
   - `handler H(f: T): E { init(a) { S; Self(f: e) } release { R } fn op(...) { B } }` -> `dyn handler H(a) -> E { S; f = e; provide { fn op(...) { B[self.f := f] } release { R[self.f := f] } } }` (when `init` returns `Self(...)` across branches, bind the branch result or place `provide` in each branch; a fieldless `handler H: E { release { R } fn op(...) { B } }` without `init` rewrites to `dyn handler H() -> E { provide { fn op(...) { B } release { R } } }`).
   - `handler M(a): E` in `effect` and its inner handler -> `dyn handler M(a) -> E` and `dyn handler M(a) { ... }`.
   - `r = E.M(a)` inside `init` -> `with r = E.M(a) { ... }` enclosing `provide`. Removing handler member expressions in `init` also eliminates the lifetime bugs emela#1071 and emela#946 structurally.
-  - Stateless `handler` declarations (no fields, `init`, or `release`) require no change.
+  - An effect `X` that the operations use by name -> `with x = X` around the setup and `provide`, `x <- X` in the operations removed, and `with X by x { ... }` around a call of a function that uses `X` by name. A static `handler` that does this becomes a `dyn handler` without parameters, so its opening sites change from `with H` to `with H()`.
+  - Other static `handler` declarations (no fields, `init`, or `release`, and no effect used by name in the operations) require no change.
 - If adopted, this proposal replaces `init-provide` (emela-lang/spec#36) and `handler-implicit-init` (emela-lang/spec#38).
 
 ## Implementation
 
 - **No general continuations required**: Because every `provide` is in a provide position, a `dyn handler` body lowers to `acquire(args) -> (handler_instance, finish)`. Inner `with` items enclosing `provide` are opened in `acquire` and released in `finish`, after the `provide`'s `release` block. The same lowering works on the JS, WASM, and native targets.
 - **Lambda lifting of `provide`**: Each `provide { ... }` is lambda-lifted at compile time into an anonymous handler (vtable + captured-environment record). Its run-time representation matches existing handler instances. Multiple `provide`s across branches return distinct vtables; nested `dyn handler` and static `handler` members inherit needed bindings from outer environments.
-- **Call-site resolution (`Callee::Op`)**: Operation calls pass the caller's evidence table to operation bodies (`emela-core`'s `Callee::Op` currently passes none because effects were fixed at `with`). Static `handler`s then capture no environment at `with` (`[target.impl-hint]`).
+- **Operations need no evidence from the caller**: Every capability that an operation inside `provide` uses is in its captured environment, so `emela-core`'s `Callee::Op` keeps passing none. A static `handler` keeps capturing the evidence at `with` until the by-name uses in its operations become an error; from then on it captures no environment (`[target.impl-hint]`).
 - **Crates to change**:
   - `emela-syntax`, `emela-fmt`: `dyn handler`, `provide { ... }`, `release { ... }` inside `provide`, static `handler` members, and formatting (`[fmt.decl]`, `[fmt.block]`).
   - `emela-resolve`: top-level and member `dyn handler` and static `handler` member resolution, lexical capture inside `provide`, `self` scoping.
-  - `emela-types`: provide-position checking, nested `requires` collection, E4405 exception for `with`s enclosing `provide`, E4407 restricted to handler bodies / `provide`, optional top-level `fails` and W3003/W3203, `[type.fn]` empty-by-default function types in `dyn handler` parameters, E4303 across all `provide` paths and `release` blocks, W4003 self-effect warning, and removing handler-field special cases.
-  - `emela-core` and codegen backends (JS, WASM, native): lambda lifting of `provide`, `acquire` / `finish` lowering, passing the caller's evidence table on `Callee::Op`.
+  - `emela-types`: provide-position checking, nested `requires` collection, E4405 exception for `with`s enclosing `provide`, E4407 restricted to handler bodies / `provide`, optional top-level `fails` and W3003/W3203, the closed `R` of operations inside `provide` (E4301), `[type.fn]` empty-by-default function types in `dyn handler` parameters, E4303 across all `provide` paths and `release` blocks, W4003 on `handler`, and removing handler-field special cases.
+  - `emela-core` and codegen backends (JS, WASM, native): lambda lifting of `provide`, `acquire` / `finish` lowering.
   - `emela-driver`, `emela-ide`: new diagnostics, hover (`[lsp.hover]`), completion (`[lsp.completion]`), and quick fixes (`[lsp.code-action]`).
 
 ## Alternatives
@@ -463,7 +477,10 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
 - **Treating omitted `fails`/`uses` in function types inside `dyn handler` parameters as hidden set variables (as on `fn` parameters)**: Would introduce hidden set type parameters on user handlers in tension with E4009, and calling such a function inside `provide` operations or `release` would immediately trigger E3201, E4303, or E4007 unless `fails {} uses {}` were written every time. Treating them as empty (matching declarations and current handler fields) is sound, matches existing `TestServer`/`TestCommand` patterns, and can be relaxed later without breaking code.
 - **Naming the two forms `capability` and `resource`**: Collides with Emela's established term "capability" for values of type `use E` (`[glossary]`, `[effect.use]`), and labels pure configuration handlers such as `FixedClock(at:)` as resources. `handler` / `dyn handler` preserves every stateless `handler` declaration unchanged and gives a clean 2x2 symmetry with static and dynamic `effect` members.
 - **Returning first-class uninitialized resource values (`alloc { ... }` as an expression)**: Reintroduces an uninitialized-handler type, leak rules when dropped without `with`, and a mismatch with `escape` on the creating expression (`handler-member`, Alternatives).
-- **Emitting W4003 only on unnamed `with` items instead of declarations**: With `X by c` (`[effect.label]`), a capability bound by `with p = Prefixed` can be passed to another function and served by name via `with Console by p`, where the opening site no longer knows statically that `p` came from `Prefixed`. Warning at the declaration catches both direct and indirect re-provision.
+- **Resolving by-name effects in operations at the call site**: Matches `fn`, but the declaration of an operation cannot tell the caller what to provide, so the check has to be made at the opening `with` while the provider is chosen at the call. A capability of a private `with` item can then reach an operation whose effect nobody provides (the counterexample of the review of this proposal). It also changes existing programs without a diagnostic: `TestConsole` would write into a `State[List[String]]` that the code under test opens for itself, and a handler that wraps the outer provider of its own effect would call itself.
+- **Letting an enclosing `with` provide its effects to the operations by name**: Sound as well, and needs no names. It keeps the implicit capture of (Motivation 5): the same `log <- Logger` would be captured when a `with` inside the `dyn handler` provides `Logger`, and resolved at the call otherwise.
+- **A `uses` clause on operations in an `effect`**: Would let an operation use an effect of its caller by name, since each call would add it to its `R`. It does not replace the binding before `provide`: `Console` cannot declare the `State` that only `TestConsole` needs, because every user of `Console` would have to provide it. It can be added later without breaking code, because it only accepts more programs. Left to a separate proposal.
+- **Making by-name effects in the operations of existing `handler`s an error at once**: Breaks about half of the handlers of published code in one release. Keeping the behavior with a warning lets each handler be rewritten separately.
 - **Whole-member delegation (`handler Clock by SystemClock`)**: Left to a separate proposal, matching `fn-delegation-by`, which kept delegation at the operation level first.
 - **Only allowing inner handlers to read outer `self`**: Addresses multi-level nesting only, leaving fields, `Self(...)`, branching, and `init-provide` / `handler-implicit-init` unsolved.
 
