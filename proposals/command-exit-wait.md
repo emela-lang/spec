@@ -61,7 +61,7 @@ This was found by reading. A process that does not end by SIGKILL could not be m
 ## Alternatives
 
 - **No limit, as the text says now.** A process that hangs at Ctrl-C is worse than a program that ends a little later than it.
-- **The same limit for an interrupted fiber.** `run` would then end while the program may still run, and nothing would tell the caller. A failure cannot tell it either: an interruption is not a value (`[task.cause]`).
+- **The same limit for an interrupted fiber.** `run` would then end while the program may still run, and nothing would tell the caller. A failure cannot tell it either: an interruption is not a value (`[task.cause]`). The cost of having no limit is that such a `Task.timeout` does not return while the kernel keeps the program from ending. That is rare, and the other fibers and Ctrl-C still work meanwhile. With a limit, no caller could rely on the program having ended.
 - **Fix the time (2 seconds).** No program should depend on it. `std-command` left the time between SIGTERM and SIGKILL open for the same reason.
 
 ## Prior art
@@ -69,7 +69,5 @@ This was found by reading. A process that does not end by SIGKILL could not be m
 Service managers send a signal, wait for a set time, send SIGKILL, and go on after a second set time with the unit marked as failed (`TimeoutStopSec` of systemd).
 
 ## Open questions
-
-- Does an interrupted fiber wait without a limit (recommended, so that `Task.timeout` keeps its meaning), or does it have one too?
 
 ## Decision
