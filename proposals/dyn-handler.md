@@ -478,10 +478,30 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
 - Mechanical rewrites (LSP quick fix candidates):
   - `handler H(f: T): E { init(a) { S; Self(f: e) } release { R } fn op(...) { B } }` -> `dyn handler H(a) -> E { S; f = e; provide { fn op(...) { B[self.f := f] } release { R[self.f := f] } } }` (when `init` returns `Self(...)` across branches, bind the branch result or place `provide` in each branch; a fieldless `handler H: E { release { R } fn op(...) { B } }` without `init` rewrites to `dyn handler H() -> E { provide { fn op(...) { B } release { R } } }`).
   - `handler M(a): E` in `effect` and its inner handler -> `dyn handler M(a) -> E` and `dyn handler M(a) { ... }`. An effect that the inner handler uses by name, in its `init`, an operation or its `release`, is bound by the outer handler, as the item on an effect `X` used by name describes.
-  - `r = E.M(a)` inside `init` -> `with r = E.M(a) { ... }` enclosing `provide`. Removing handler member expressions in `init` also eliminates the lifetime bugs emela#1071 and emela#946 structurally.
+  - `r = E.M(a)` inside `init` -> `with r = E.M(a) { ... }` enclosing `provide`. Removing handler member expressions in `init` also eliminates the lifetime bugs emela#1071 and emela#946 structurally. The rewrite to a `with` applies when the handlers to open are fixed in the source, one `with` item for each.
   - An effect `X` that the operations or the inner handlers use by name -> `with x = X` around the setup and `provide` of the top-level handler, `x <- X` in the operations and the members removed, and `with X by x { ... }` around a call of a function that uses `X` by name and around a `with` that opens a handler that requires `X`. A static `handler` that does this becomes a `dyn handler` without parameters, so its opening sites change from `with H` to `with H()`. The parentheses are required from the start: `with H` is E4108.
   - If `generic-effects-by-capability` (emela-lang/spec#57) is adopted, an effect with type parameters cannot be bound by its name (`with s = State[Int]`), and the handler takes the capability as a parameter instead: `dyn handler TestConsole(out: use State[List[String]], err: use State[List[String]]) -> Console`. The `Test*` handlers of std then change once, to the arguments that emela-lang/spec#57 gives them, and are written as `dyn handler`s with the same parameters.
   - Other static `handler` declarations (no fields, `init`, or `release`, and no effect used by name in the operations or the inner handlers) require no change.
+- **Handlers opened in `init` whose number is decided at run time** have no mechanical rewrite. Today an `init` can open them in an anonymous function and keep them in a field: `files = paths.map(|p| Files.Open(p))`, then `Self(files:)` with `files: List[use Reader]`. In a `dyn handler`, a handler member is opened only as an item of a `with`, `layer` or on the right of `by`, and the body of an anonymous function, a local `fn` or a `loop` is not a provide position, so a handler opened there is released before the `provide`. The rewrite is a `dyn handler` that opens itself, with one `with` for each handler to open:
+
+  ```emel
+  dyn handler Loaded(paths: List[String], files: List[use Reader]) -> Config {
+    paths match {
+      [] -> provide {
+        fn text() { files.reverse().map(|f| f.read()).join(",") }
+      }
+      [p, ..rest] -> {
+        with f = Files.Open(p) {
+          with c = Loaded(rest, [f, ..files]) {
+            provide { fn text by c.text }
+          }
+        }
+      }
+    }
+  }
+  ```
+
+  All of them stay open until the `with` that opens `Loaded(paths, [])` ends, and are released in the reverse order of opening, after the `release` of the innermost `provide`, as today. If opening one of them fails, the ones already open are released. The costs are a parameter for the handlers opened so far, and a delegation of every operation at each level. A form that opens such handlers directly is the subject of emela-lang/spec#11 and is not part of this proposal.
 - If adopted, this proposal replaces `init-provide` (emela-lang/spec#36) and `handler-implicit-init` (emela-lang/spec#38).
 
 ## Implementation
