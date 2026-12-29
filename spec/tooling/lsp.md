@@ -222,7 +222,7 @@ capabilities: x, y
   - If the return type is omitted, `-> T` is added, together with `fails E` if the inferred E is not empty. Nothing is added to a fn that writes the return type and omits fails (because E is fixed to the written fails clause, `[error.fails]`).
   - If the `uses` clause is omitted, `uses { R }` is added if the inferred R is not empty. It goes after the fails clause or the return type.
   - Hidden sets of the parameters are excluded from E and R: those of function types (`E(f)`), and those of capability types and capability-bound types (`c: use Logger`, `t: Task[A]`, `[type.rules]`). When a hidden set appears in the return type, the return type and fails are not added.
-  - A clause that cannot be written in this file is not added. Such a clause contains a definition that cannot be written unqualified (types and errors of other modules not listed in an import), a capability, an undetermined or broken type, or a tuple with one element.
+  - A clause is not added when it contains a definition that cannot be written unqualified in this file (types and errors of other modules not listed in an import), a capability, a capability type (`use E`), an undetermined or broken type, or a tuple with one element.
   - The title has the form ``Add inferred `-> Int fails NotFound` ``.
 - `quickfix` fixes a diagnostic, and lists the target diagnostic in `diagnostics`.
   - The target diagnostic is chosen from the result of checking at the time of the request, by diagnostic code, file, and range of the primary location. It does not depend on `context.diagnostics`. Diagnostics without a code are not handled.
