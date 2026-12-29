@@ -104,7 +104,7 @@ The names in a module are split into three namespaces (types, constructors, and 
 
 | Namespace | Contents |
 |---|---|
-| Types | type, enum, error, effect, handler, layer, trait |
+| Types | type, enum, error, effect, handler, layer, trait, and the names given by `@opens` (Experimental `opens`), which are `pub` when their fn is |
 | Constructors | type constructors, enum variants, errors, handlers with fields |
 | Values | fn, const |
 

@@ -51,6 +51,7 @@ item         = fn_decl | type_decl | enum_decl | error_decl | const_decl
 
 annotation   = "@" lower_name [ "(" annot_arg { "," annot_arg } ")" ]
 annot_arg    = lower_name | literal | lower_name ":" literal | qualified
+             | type_name                                       (* experimental opens: the argument of `@opens` *)
 qualified    = type_name { "." type_name } "." lower_name
 
 fn_decl      = [ "pure" ] [ "suspend" ] "fn" lower_name [ type_params ]
