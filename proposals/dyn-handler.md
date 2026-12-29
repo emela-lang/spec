@@ -370,7 +370,7 @@ The *setup* of a `dyn handler` is its whole body except the `provide` expression
 3. Run the body of the `with` (`body`).
 4. Run the `release` block inside that `provide`, if any.
 5. Release the inner `with` items that enclose the `provide`, from the inside out (`[dyn.with]`).
-6. The result of `body` (a value, an error, a defect, or an interruption) is the result of the `with`, unless step 4 or 5 ends with a defect (`[dyn.defect]`).
+6. The result of `body` (a value, an error, a defect, or an interruption) is the result of the `with`, unless step 4 or 5 ends with a defect (`[dyn.defect]`), or a task of a group whose `with` encloses the `provide` has failed (section 9).
 
 In a `with` of several items, the `body` of an item in steps 3 to 6 is the remaining items initialized after it together with the `with` body.
 
@@ -392,7 +392,7 @@ An operation inside `provide { ... }` is a closure. What it takes from outside i
 - The host effects (`Io`, `Async`), the host kinds and the `External` of the module are bound without being written. The host is their only provider, for the whole run, and no `with` can replace it (`[effect.host]`), so the provider at the opening `with` and the one at the call are always the same. They cannot be bound with a name (`x = Io` is E4402). The host effects and host kinds of an operation are in `requires(H)`, as if the setup had bound them: the `with` that opens the handler needs them, and the caller of the operation does not. The `External` of the module is bound even earlier, by the declaration of the handler in that module, and is not in `requires(H)` (`[effect.external]`).
 - The setup and `release` of a top-level `dyn handler` MAY use effects by name. They run at a fixed place, the `with` that opens the handler. The unnamed `with` items that enclose them provide their effects, and `requires(H)` has the others.
 - A dependency of a provider is therefore bound in the setup, and captured: `with log = Logger { provide { ... } }` binds the capability that provides `Logger` where the handler is opened. An unnamed `with` that encloses `provide` provides its effects to the setup and to `release`, not to the operations (the rule of a local `fn` inside a `with`, `[effect.with]`); give the item a name to use it in the operations. To call a function that uses the effect by name, or to open a handler that requires it, provide the captured capability to that call or `with`: `with Logger by log { audit(id) }` (`[effect.label]`).
-- As a result, no provider that an operation needs depends on where the operation is called. A `with` in the body of the opening `with` that provides the same effect again does not change what the operations reach.
+- As a result, no provider that an operation needs depends on where the operation is called. A `with` in the body of the opening `with` that provides the same effect again does not change what the operations reach. This rests on the rule for existing `handler` declarations below as well: an operation can capture a capability that such a `handler` provides, and the effects that the operations of that `handler` use by name reach the providers at the `with` that opened it. If they were resolved at the call, what the capturing operation does would depend on where it is called.
 - Wrapping a provider of the effect that the handler implements follows the same rule: `with inner = Console { provide { ... } }`, or a parameter `inner: use Console`.
 
 **Existing `handler` declarations.** The operations of a `handler`, with or without fields, `init` and `release`, and its inner handlers (their `init`, operations and `release`) and static `handler` members keep the current rule: an effect used by name reaches the provider at the `with` that opens the handler, and is in `requires(H)`. For an inner handler this is the `with` that opens the outer handler, not the one that opens the member. In a module that enables `dyn-handler`, W4003 is reported at each such use of an effect that an operation inside `provide` could not use. The `init` and `release` of the top-level `handler` itself get no warning, because the setup and `release` of a top-level `dyn handler` can use effects by name too. The two rules exist side by side until the deprecated forms of `handler` are removed (Compatibility). From then on, the operations of a static `handler` follow the rule of operations inside `provide`.
@@ -413,7 +413,31 @@ An operation inside `provide { ... }` is a closure. What it takes from outside i
 
 #### 9. `Tasks` enclosing `provide`
 
-When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body of the group is the body of the outer `with` that opened the `dyn handler`. A failure of a task interrupts that outer body without being caught by an `escape` inside it, and becomes the failure of the group `with` and thus of the item that opened the `dyn handler`.
+When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body of the group is the body of the outer `with` that opened the `dyn handler`. The rules of `[task.group]` apply to it as they are:
+
+- A failure of a task (an error or a defect) unwinds that outer body from its next suspension point. Neither an `escape` nor an `Exit.attempt` inside the outer body receives it. It becomes the failure of the group `with`, and thus of the item that opened the `dyn handler`.
+- This holds also when the outer body reaches no suspension point after the task failed, and ends with a value: the item ends with the failure, not with the value.
+- After a task has failed, the group is closed, and a `start` on it is a defect (`tasks were used after they closed`). When an operation of the `dyn handler` calls `start`, and the outer body calls that operation before its next suspension point, the defect is raised at that call. It does not hide the failure of the task: the item ends with that failure, and a defect that reaches the group is a note of it. An `Exit.attempt` around the call receives the defect, and the item ends with the failure of the task all the same, whether the outer body reaches another suspension point, where it unwinds, or ends with a value before that. When the failure of one task is not to stop the others and the outer body, the `dyn handler` uses `Task.Background`, on which a `start` is never a defect (`[task.background]`), or wraps the function of each task with `Exit.attempt`.
+- The `release` inside the `provide` runs before the release of the group (steps 4 and 5 of section 4), so the tasks may still run, and it can wait for one with `join`. When that task has failed, or was interrupted because another task failed, the `join` returns no value and ends the `release` there (`[task.cause]`), so what is written after it does not run. What is written before it runs while the task may still be working. So what a task uses is opened in a `with` that encloses the `with` of the group. It is released after all the tasks have unwound, whether they failed or not:
+
+  ```emel
+  dyn handler AuditFile(path: String) -> Audit {
+    with sink = FileSink(path), lines = Queue(capacity: 16) {
+      with tasks = Tasks() {
+        writer = tasks.start(|| drain(lines, sink))
+        provide {
+          fn record(line) { lines.offer(line) escape { QueueClosed -> () } }
+          release {
+            lines.close()
+            writer.join()
+          }
+        }
+      }
+    }
+  }
+  ```
+
+  `drain` writes what it takes from `lines` to `sink`, until `lines` is closed and empty. The `release` lets `writer` write the lines that are left. If `writer` has failed, the `join` ends the `release`, and `sink` is closed all the same.
 
 ### Typing rules
 
