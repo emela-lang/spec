@@ -219,6 +219,8 @@ tasks.start(|| {
 
 Parallel execution on multiple threads is outside the scope of the first version. In the future, parallel primitives limited to pure functions, and messaging between workers with separate heaps, will be considered. Threads and locks will not be exposed in the language.
 
+Experimental (`transferable`). `[trait.transferable]` defines a bound for data that can be copied between separate heaps. It leaves the execution of tasks unchanged. The language provides no worker launch or message operation with this feature.
+
 ## 11.8 Semaphore `[task.semaphore]`
 
 A Semaphore limits how many tasks run a piece of code at the same time. It has a fixed number of permits. Permits are resources opened with a handler member: its init takes them and its release gives them back.

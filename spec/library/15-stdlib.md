@@ -10,7 +10,7 @@ The Prelude is visible from every module without an import. It contains only pur
 |---|---|
 | Types | Int Int64 Float Bool String Never List Option Ordering |
 | Constructors | True False Some None Less Equal Greater |
-| Traits | Eq Ord Show |
+| Traits | Eq Ord Show. Experimental (`transferable`). `Transferable` (`[trait.transferable]`) |
 | Functions | panic todo dbg inspect |
 
 Other functions are called qualified by their module name, as in `List.map`.

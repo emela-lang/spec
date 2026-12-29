@@ -163,6 +163,7 @@ trait Encode {
 | Immediate | The effects do not suspend (9.5) | Not allowed (determined automatically) |
 | Pure | The set has no effect, only host kinds (9.5) | Not allowed (determined automatically) |
 | Capability | The type is a capability type `use E` (8.2) | Not allowed (determined automatically) |
+| Transferable | Experimental (`transferable`). The type admits copying between separate heaps (`[trait.transferable]`) | Not allowed (determined automatically) |
 
 - Capability has no functions. It is satisfied only by `use E`, where E is an effect, with its type arguments. A type that contains a capability type (`List[use Db]`, `(use Db, Int)`) and a function type do not satisfy it.
 - Capability is satisfied by capability types, not by capability-bound types (9.4). `[C: Capability]` is decided at each call with the set of the capability passed.
@@ -225,3 +226,36 @@ dbg (15.1) is the only exception: it does not require Show and shows a value of 
 ## 10.7 What traits do not have `[trait.not]`
 
 There are no associated types, traits over higher-kinded types, run-time dynamic dispatch, traits corresponding to operators, or user-defined automatically determined traits.
+
+## 10.8 Transferable data `[trait.transferable]`
+
+Experimental (`transferable`). `Transferable` is a built-in trait without functions. A bound `[A: Transferable]` requires that a value of `A` can be copied to another heap without retaining a reference into the source heap. Checking a bound performs no copy.
+
+```emel
+import Std.Bytes.{Bytes}
+
+type Frame(sequence: Int, data: Bytes)
+
+fn keep[A: Transferable](x: A) -> A {
+  x
+}
+
+fn forward(frame: Frame) -> Frame {
+  keep(frame)
+}
+```
+
+The following rules determine whether a type satisfies `Transferable`.
+
+- `()`, `Bool`, `Int`, `Int64`, `UInt8`, `UInt`, `UInt64`, `Float`, `String`, `Never` and `Bytes` of `Std.Bytes` satisfy it.
+- A tuple satisfies it when every element type does. `List[A]` and `Array[A]` of `Std.Array` satisfy it when `A` does.
+- An ordinary type parameter satisfies it when its bounds imply `Transferable`, including through supertraits (`[trait.call]`).
+- A non-opaque data declaration (`type`, `enum` or `error`) with Emela constructors and no `uses` clause qualifies when every field of every constructor satisfies it, assuming that the ordinary type parameters of the declaration satisfy it. An application of a qualifying declaration satisfies it when every type argument satisfies it. This includes `Option[A]` and applies to a single error value.
+- For mutually recursive declarations, assume that the declarations being checked qualify and check all their fields under that assumption. Check the arguments of **every** application, including one that refers back to a declaration being checked. Thus `Tree[Int]` with variants `Leaf(A)` and `Branch(List[Tree[A]])` satisfies the bound. A variant with a function field prevents the entire enum from satisfying it, even at a reference that supplies a different variant.
+- No other type satisfies it. In particular a function value, even one with empty E and R, a capability, a capability-bound type and a host type (`[ext.host-type]`) cannot be transferred. An opaque or intrinsic type needs an explicit rule above. An error set or an effect set is not a value type.
+
+The compiler checks the instantiated type at a reference, including a reference used as a value (`[trait.call]`). A failed bound is a compile error (E3302). An impl of `Transferable` is a compile error (E3312), as are `derive Transferable` (E3302) and a `Transferable` bound on a set type parameter (E4408).
+
+Check the bound before generalizing the group of definitions (`[type.inference]`). If a type variable needed for this check remains undetermined, report E3302 at the reference. This includes a requirement inherited through a supertrait. For example, `fn alias() { keep }` fails at `keep`. Both `fn alias() -> fn(Int) -> Int { keep }` and `fn alias[A: Transferable]() -> fn(A) -> A { keep }` supply enough information.
+
+`Transferable` constrains values independently of the effects used to produce them (`[type.effect-bound]`). A computation may use a capability to obtain a `Bytes`. Only the resulting value is checked when it is passed to `keep`.

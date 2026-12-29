@@ -104,6 +104,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | pure fn (an external function declared with `pure`, `[ext.decl]`). Not the same as a pure function, whose E and R are empty (`[type.judgment]`): the compiler checks that, and trusts a pure fn. Nor the same as the constraint Pure on effect sets (`[type.effect-bound]`) | pure fn |
 | host | ホスト |
 | boundary type | 境界を越えられる型 |
+| transferable type (a type that satisfies `Transferable`, `[trait.transferable]`) | 転送可能な型 |
 | entry adapter | 入口アダプタ |
 | single-file mode | 単独ファイル |
 | source root, test root | ソースのルート、テストのルート |
