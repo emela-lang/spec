@@ -1,6 +1,6 @@
 # The Emela specification
 
-The specification of Emela (the language, the standard library, the targets and the tools) and the proposals that change it. `spec/` here is the specification itself; every change to it is made in a pull request to this repository. A change that alters meaning comes with a proposal, and two members of the Core team adopt it by approving the pull request. Anyone can write one, from a branch or from a fork, and every step is the same for a person and for an LLM.
+The specification of Emela (the language, the standard library, the targets and the tools) and the proposals that change it. `spec/` here is the specification itself; every change to it is made in a pull request to this repository. A change that alters meaning comes with a proposal, and two members of the Core team, or the language's author alone, adopt it by approving the pull request. Anyone can write one, from a branch or from a fork, and every step is the same for a person and for an LLM.
 
 [emela-lang/emela](https://github.com/emela-lang/emela) (the compiler and the tools) has a copy of `spec/` that emela-bot updates from here (see "The copy in emela-lang/emela").
 
@@ -40,9 +40,9 @@ Discussion may be in Japanese: the local draft, the pull request description, re
 
 ```text
 local draft ──> draft pull request: proposals/<slug>.md + spec/
-                   └── ready for review ──> 2 approvals from Core ──> merged (accepted)
-                                                                        ├── spec/ copied to emela-lang/emela
-                                                                        └── implementation issue in emela-lang/emela
+                   └── ready for review ──> 2 approvals from Core (or 1 from the language's author) ──> merged (accepted)
+                                                                                                            ├── spec/ copied to emela-lang/emela
+                                                                                                            └── implementation issue in emela-lang/emela
 ```
 
 ### 1. Local draft
@@ -65,16 +65,17 @@ local draft ──> draft pull request: proposals/<slug>.md + spec/
 
 Mark the pull request ready for review when the proposal has no open questions left and is in English. CI then checks it (`spec ready`: `status: draft`, no open questions, no Japanese text, and `spec check`). A draft pull request skips this check.
 
-The pull request is merged when two members of the [Core team](https://github.com/orgs/emela-lang/teams/core) other than its author have approved its head commit. The ruleset of `main` enforces this:
+The pull request is merged when two members of the [Core team](https://github.com/orgs/emela-lang/teams/core) other than its author have approved its head commit, or when the language's author (Allianaab2m) has. The ruleset of `main` enforces this:
 
 - Only approvals from members of the Core team count: write access to this repository is given only to the Core team (and emela-bot). Anyone may review and approve; other approvals are welcome and do not count toward the two.
+- The ruleset asks for two approvals. When the language's author approves, the `Owner approval` workflow adds an approval by emela-bot as the second, and dismisses it when that approval no longer stands. The language's author cannot approve a pull request of their own, which takes the approvals of two other members of the Core team.
 - A new commit dismisses the approvals given before it. A reviewer who suggests a change, even a typo fix, comments without approving, and approves once the change is pushed.
 - A review that requests changes blocks the merge until it is resolved. A Core member who thinks the proposal should be revised, not rejected, requests changes.
 - Every review conversation is resolved before the merge.
 
 Merging a pull request that adds a proposal adopts it. Any Core member may merge once the conditions hold.
 
-The language's author (Allianaab2m) may merge a pull request without waiting for these conditions, by bypassing the ruleset; for a proposal, this adopts it alone, and "Decision" records that it was adopted without two approvals. The bypass is meant for pull requests that maintain this repository (workflows, the template, this file, the tool), for changes that need no proposal, and for urgent cases. A proposal normally waits for the approvals.
+The language's author may merge a pull request without waiting for these conditions, by bypassing the ruleset; for a proposal, this adopts it alone, and "Decision" records that it was adopted without the approvals. The bypass is meant for pull requests that maintain this repository (workflows, the template, this file, the tool), for changes that need no proposal, and for urgent cases. A proposal normally waits for the approvals.
 
 ### 4. Rejection and withdrawal
 

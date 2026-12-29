@@ -1,0 +1,92 @@
+name: Owner approval
+
+# The approval of the language's author is enough to merge a pull request (README.md, "Review and
+# adoption"). The ruleset of main asks for two approvals, so emela-bot adds the second one when the
+# author has approved the head commit, and dismisses it when the author's approval no longer stands.
+#
+# Runs after `Owner review`. That workflow runs in the context of the pull request, so nothing it
+# produces is trusted: the pull requests are found by the head commit, and the reviews are read from
+# the API. No code of the pull request is checked out.
+#
+# `workflow_dispatch` runs it again for a pull request; the author's approval is needed all the same.
+
+on:
+  workflow_run:
+    workflows: [Owner review]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The number of the pull request
+        required: true
+
+concurrency:
+  group: owner-approval-${{ inputs.pr || github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  AUTHOR: Allianaab2m
+
+jobs:
+  owner-approval:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: "Mint token (GitHub App: emela-bot)"
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: emela-lang
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Follow the author's review
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BOT: ${{ steps.app-token.outputs.app-slug }}[bot]
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          head_of() { gh api "repos/$REPO/pulls/$1" --jq .head.sha; }
+          dismiss() {
+            gh api -X PUT "repos/$REPO/pulls/$1/reviews/$2/dismissals" \
+              -f message="The approval of $AUTHOR does not stand for the head commit." --silent
+            echo "#$1: dismissed the approval of $BOT"
+          }
+          follow() {
+            local pr="$1" head reviews owner ours id
+            head="$(head_of "$pr")"
+            reviews="$(gh api --paginate "repos/$REPO/pulls/$pr/reviews" --jq '.[] | @json' | jq -s .)"
+            # The author's last review that is not only a comment approves the head commit.
+            owner="$(jq -r --arg login "$AUTHOR" --arg head "$head" '
+              map(select(.user.login == $login and .state != "COMMENTED" and .state != "PENDING")) | last
+              | . != null and .state == "APPROVED" and .commit_id == $head' <<< "$reviews")"
+            ours="$(jq -r --arg login "$BOT" --arg head "$head" '
+              any(.[]; .user.login == $login and .state == "APPROVED" and .commit_id == $head)' <<< "$reviews")"
+            # Approvals of the bot that have nothing to stand on.
+            for id in $(jq -r --arg login "$BOT" --arg head "$head" --argjson owner "$owner" '
+              .[] | select(.user.login == $login and .state == "APPROVED")
+                  | select(($owner | not) or .commit_id != $head) | .id' <<< "$reviews"); do
+              dismiss "$pr" "$id"
+            done
+            if [ "$owner" != true ]; then echo "#$pr: $AUTHOR has not approved $head"; return; fi
+            if [ "$ours" = true ]; then echo "#$pr: already approved"; return; fi
+            id="$(gh api -X POST "repos/$REPO/pulls/$pr/reviews" -f commit_id="$head" -f event=APPROVE \
+              -f body="Approved on behalf of $AUTHOR, whose approval is enough to merge." --jq .id)"
+            echo "#$pr: approved $head"
+            # A push during the steps above is not covered by the author's approval.
+            if [ "$(head_of "$pr")" != "$head" ]; then dismiss "$pr" "$id"; fi
+          }
+          if [ -n "$PR" ]; then
+            prs="$PR"
+          else
+            prs="$(gh api --paginate "repos/$REPO/pulls?state=open&base=main&per_page=100" --jq '.[] | @json' \
+              | jq -r --arg sha "$SHA" 'select(.head.sha == $sha) | .number')"
+          fi
+          if [ -z "$prs" ]; then echo "no open pull request has the head $SHA"; fi
+          for pr in $prs; do follow "$pr"; done
