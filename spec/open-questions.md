@@ -56,7 +56,7 @@ This is the list of points that are not yet agreed on. To decide one, write a pr
 | 48 | ~~`Duration.to_string` gives the form `1500ms`. Whether to use forms like `1.5s` or `1h2m3s`~~ Decided (2026-11-24): `to_string` keeps the form `1500ms`. `Duration.parse` reads it as a form with units, and `Duration.to_iso8601` writes the ISO 8601 form | `[api.std.duration]` |
 | 49 | Random has two operations, `int()` and `float()`. When to add a ranged `between(min, max)` and a pseudo-random generator that takes a seed | `[lib.layers]`, `[api.std.random]` |
 | 50 | Env has only the `get` operation. Whether to add an operation that returns all variables | `[api.std.env]` |
-| 51 | `header` and `headers` of Http compare names case-insensitively within the ASCII range only. String does not yet have Unicode case conversion | `[api.std.http.request]`, `[api.std.http.response]`, `[api.string]` |
+| 51 | `header` and `header_values` of Http compare names case-insensitively within the ASCII range only. String does not yet have Unicode case conversion | `[api.std.http.request]`, `[api.std.http.response]`, `[api.string]` |
 | 52 | An empty body for GET and HEAD is sent as no body. Writing a non-empty body results in ConnectionFailed. Whether to reject it while the request is built | `[api.std.http]` |
 | 53 | The text of the message of FileSystemFailure differs by target. The native target uses the descriptions of the C library (`EIO: Input/output error, open 'a.txt'`). Whether to make it the same across targets. On the native target, the descriptive text MAY also differ between operating systems | `[api.std.file-system]` |
 | 54 | `Path.join(a, b)` returns b if b starts with `/`. Whether to simply concatenate a and b instead | `[api.std.path]` |

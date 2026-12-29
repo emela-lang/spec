@@ -101,8 +101,8 @@ The T, E, and R of each expression are determined as follows. Unless stated othe
 | `e escape { Ti -> ei }` | The common type of the type of e and the types of the arms (Never disappears in the join) | (Ee ∖ {Ti}) ∪ Egi ∪ Eei (Ti are the tags whose arm accepts every value. They are not removed from set variables. gi are the guards of the arms. When there is an arm `_`, the E is Egi ∪ Eei. 7.3) | Re ∪ Rgi ∪ Rei |
 | `use X` | `use X`, a capability of the name X (0.29 only, 8.2) | {} | { X } |
 | `with H { e }` | The type of e | Ee ∪ (E of init) ∪ (E of the arguments of init) | (Re ∖ provides(H) ∖ the capabilities of the items) ∪ requires(H) ∪ captures(H) ∪ (R of the arguments of init), where provides(H) is the effects of the items without a name (a named item provides nothing by name, 8.3) |
-| `with x = E.M(a) { e }` | The type of e | Ee ∪ Ea ∪ (E of the init of M) | Re ∪ { E } ∪ captures(E.M(a)) ∪ Ra |
-| `with x = c.M(a) { e }` | The type of e | Ee ∪ Ea ∪ (E of the init of M) | Re ∪ { c } ∪ captures(c.M(a)) ∪ Ra |
+| `with x = E.M(a) { e }` | The type of e | Ee ∪ Ea ∪ (E of the init of M) | (Re ∖ { x }) ∪ { E } ∪ captures(E.M(a)) ∪ Ra |
+| `with x = c.M(a) { e }` | The type of e | Ee ∪ Ea ∪ (E of the init of M) | (Re ∖ { x }) ∪ { c } ∪ captures(c.M(a)) ∪ Ra |
 | `with x = E { e }` | The type of e | Ee | (Re ∖ { x }) ∪ { E } |
 | `with E.M(a) { e }` | The type of e | Ee ∪ Ea ∪ (E of the init of M) | (Re ∖ effects(M)) ∪ { E } ∪ captures(E.M(a)) ∪ Ra |
 | `with c.M(a) { e }` | The type of e | Ee ∪ Ea ∪ (E of the init of M) | (Re ∖ effects(M)) ∪ { c } ∪ captures(c.M(a)) ∪ Ra |
@@ -156,7 +156,7 @@ Effect sets can be written as type parameters, and constraints can be put on the
 
 ```emel
 @external(js, "./dom.mjs", "onClick")
-fn on_click[R: Immediate](id: String, handler: fn() -> () uses { R }) -> ()
+fn on_click[R: Immediate](id: String, callback: fn() -> () uses { R }) -> ()
 ```
 
 Immediate is a built-in constraint that means "does not suspend, and completes on the spot when called". The compiler determines it automatically from declarations, and users never write implementations of it.
@@ -166,7 +166,7 @@ Immediate is a built-in constraint that means "does not suspend, and completes o
 
 Only the places where suspension would cause problems (such as callbacks passed to external functions) require this constraint. Instead of marking call sites, type checking forbids suspension there.
 
-- Immediate can be put only on type parameters written in a uses clause (effect sets). Putting it on an ordinary type parameter or an error set type parameter is a compile error (E4304). Trait constraints cannot be put on effect set type parameters (in 0.20, this produces a "not supported yet" diagnostic).
+- Immediate can be put only on type parameters written in a uses clause (effect sets). Putting it on an ordinary type parameter or an error set type parameter is a compile error (E4304). Trait constraints cannot be put on effect set type parameters: this is a compile error with no code (`not supported yet: trait bounds on effect sets`).
 - An `R: Immediate` constraint is checked against the instantiated set where the definition (a fn or a constructor) is referenced (E4302). The diagnostic is reported at the reference (the name of the callee), and the missing elements in the same reference are combined into one diagnostic. It is not checked in type annotations (`Ticker[Clock]`), because values can be made only by constructors.
 - A hidden effect set in a parameter type has no Immediate constraint, so it cannot be passed to an `R: Immediate` parameter. When the constraint is needed, write `: Immediate` on a named type parameter.
 - A hidden effect set in a parameter type of an external function has the Immediate constraint. A uses clause written in a function type of a parameter of an external function declaration is a compile error unless it is Immediate.
