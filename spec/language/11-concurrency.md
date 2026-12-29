@@ -66,10 +66,11 @@ fn crawl[E, R](tasks: use Tasks[E, { Http, R }], url: String) -> () {
 
 - R is provided outside the with of the group: by the withs that enclose it, and by items written before the group in the same with (8.3). A task cannot use a capability made inside the body of the group, or by an item written after the group in the same with: the R of f then contains a capability that the R of the group cannot contain, because the type arguments of an item are fixed outside its body (`[effect.with]`, `[effect.escape]`).
 - The E of the group is added to the E of the with, and its R to the R of the with.
-- When the body ends with a value, the tasks left are interrupted, and the release of the group waits until all of them have unwound (including their releases). The value of the with is the value of the body.
-- When a task ends with a failure (Fail or Die), its siblings are interrupted, and the failure is delivered to the body at its next suspension point: the body fails there with that cause, and unwinds. The with ends with that failure after all tasks have unwound. When two or more tasks fail, the first failure becomes the result, and later failures are added to the display as notes (`note: another task also failed: <cause>`) (the same as a defect in a release in 14.4).
-- If a task ends with a defect while the body is unwinding because of an interruption from outside, that defect becomes the result (the same direction as a defect in a release in 14.4).
-- The group closes when its body ends or a task fails. A start on a closed group is a defect (`tasks were used after they closed`), and goes into the notes when it happens during the unwinding caused by a task's failure.
+- When the body ends, however it ends, the tasks left are interrupted, and the release of the group waits until all of them have unwound (including their releases).
+- When a task ends with a failure (Fail or Die), its siblings are interrupted, and the failure is delivered to the body at its next suspension point: the body unwinds from there up to the with of the group. Escape and `attempt` in the body do not receive it.
+- The first failure in the group, of its body or of a task, is the result of the with, however the body ended: with a value, with a later failure, or because of an interruption from outside. The later failures are added to the display as notes (`note: another task also failed: <cause>`). This rule, and not that of a defect in a release (14.4), decides between the failures of a group. When nothing failed, the with ends as its body did.
+- A failure of a task whose with was interrupted from outside can thus replace the interruption as the result of that with. The interruption continues all the same (11.5).
+- The group closes when its body ends or a task fails. A start on a closed group is a defect (`tasks were used after they closed`).
 - `Task[A]` is a capability-bound type of Tasks (9.4). The task returned by `tasks.start` records tasks, so it cannot leave the with of the group, and a task that captures a Task of its own group has the group in its R, which is E4405 as above.
 - The function `join` calls the operation `join` of the capability that the type of its argument records, and its R is that capability. Calling the operation through a capability (`tasks.join(t)`) is a compile error (E4409).
 - There are no tasks that outlive the with that started them. Long-running work is started in a group or a background whose with encloses the work that depends on it.
@@ -118,8 +119,8 @@ pub handler Background[E, R]: Spawn[E, R] {
 - When the with is interrupted from outside, its tasks are interrupted too. An interruption that arrives while the release waits is held off for the release (11.5), and is passed on to the tasks: they are interrupted, and the release ends after they have unwound.
 - A task started after the with was interrupted from outside (while the body unwinds) is interrupted before it starts running.
 - A task that ends with a failure (Fail or Die) does not stop its siblings or the body. `on_failure` is called with its cause, in that task, after the task has unwound. The release waits for `on_failure` too.
-- The E of `on_failure` is empty. Its R is provided as the R of the tasks. A defect in `on_failure` is treated as a defect in a release (14.4): it becomes the result of the with if the body ended with a value or an error, and a note otherwise.
-- `on_failure` is not called for a task interrupted because the with was interrupted, or at a join or a `next` that has no value (11.5).
+- The E of `on_failure` is empty. Its R is provided as the R of the tasks. A defect in `on_failure` is a defect in the release of the background (14.4).
+- `on_failure` is not called for a task that ends as interrupted. It is called for an error, also when the task was interrupted before it failed. When a task ends with a defect after an interruption has taken effect in it, that is a defect in the release of the background (14.4), and `on_failure` is not called either.
 
 ## 11.4 Combinators `[task.combinators]`
 
@@ -216,7 +217,7 @@ tasks.start(|| {
 ```
 
 - attempt is a boundary where a defect can be turned into a value (7.5). Outside attempt, a defect passes through escape as before.
-- attempt does not receive an interruption of its own task. If it did, a task could swallow the interruption and keep running. attempt during unwinding does not receive Die either (to keep the defect of a release in the result).
+- attempt does not receive an interruption of its own task, nor the failure of a task that is delivered to the body it is in (11.2). If it did, a task could swallow the interruption and keep running. attempt during unwinding does not receive Die either (to keep the defect of a release in the result).
 
 ## 11.7 Parallelism `[task.parallel]`
 
