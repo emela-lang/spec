@@ -29,3 +29,4 @@ import Emela.Sound
 import Emela.WfLemmas
 import Emela.Host
 import Emela.Axioms
+import Emela.Tail.Axioms
