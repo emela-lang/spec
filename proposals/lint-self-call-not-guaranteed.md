@@ -86,7 +86,7 @@ fn nested(depth: Int, f: fn() -> Int) -> Int {
 }
 ```
 
-Binding the result says that something can run after the call, and the call no longer looks like a tail call. No attribute or setting is added.
+Binding the result says that something can run after the call, and the call no longer looks like a tail call. No attribute or setting is added. The binding can look redundant, so a later lint about redundant bindings must not report one that has this effect.
 
 ### Typing rules
 
@@ -117,10 +117,12 @@ The prototype reports nothing in the bundled core, Std and Rootstock (49 modules
 
 | Alternative | Why not |
 |---|---|
+| A warning of `emela check`, also shown by `emela build` and `emela run` | The program is correct for small inputs, and every recursion that nests on purpose would be reported on every build. The cost of a lint is that a writer who does not run `emela lint` and does not see the reports of the language server learns of the problem only when the stack is exhausted. |
 | Make every such call a compile error | It is a correct program, and a recursion of small depth is fine. A loop expression is how a writer asks for the error. |
 | Report only a `with` whose handlers have a release | The body of a `with` is not a tail position for any handler (`[fn.loop]`), and adding a release to a handler would then add warnings to its users. |
 | Report every self call that is not a tail call | `1 + length(rest)` and a recursion over a tree do not look like loops, and the reports about them would hide the others. |
-| An attribute that turns the lint off for a function | Binding the result does it without new syntax, at the call that it is about. |
+| An attribute that turns the lint off for a function | Binding the result does it without new syntax, at the call that it is about. An attribute would be a way to turn off lints in general, which is a decision of its own, and it can still be added when other lints need it. |
+| Report a call inside an impl or a handler to the function that it implements | `[fn.loop]` does not say whether such a call is a call to the function itself. With 0.30.0-dev it consumes stack on JS even in tail position, so moving the `with` outside the recursion, as the help says, would not remove the problem. Whether the guarantee covers it is decided first, separately; this lint can then be extended. |
 | Point the label at the outermost `escape` or `with` | E3111 points at the innermost. Once that is moved out, the next one is reported. |
 | Report tail calls between mutually recursive functions in the same proposal | `[fn.loop]` has a separate sentence for them, and they need a definition of their own (emela-lang/emela#265). |
 
@@ -129,9 +131,5 @@ The prototype reports nothing in the bundled core, Std and Rootstock (49 modules
 An annotation or a call form that makes the compiler check for a tail call is common in languages that eliminate them: `@tailrec` in Scala, `tailrec` in Kotlin, and `[@tailcall]` in OCaml. The counterpart here is the loop expression. This lint is for the recursions on which nothing is written.
 
 ## Open questions
-
-- Is it a lint, or a warning of `emela check`? Recommended: a lint. `[fn.loop]` says "the linter", and the program is correct for small inputs. The case for a warning is that the failure is a crash at run time, and that `emela build` and `emela run` would then show it; every recursion that nests on purpose would be reported on every build.
-- Is binding the result enough as the way to say that a recursion is meant to nest? Recommended: yes. Without it `emela lint` can never exit with 0 for such a program, since a lint cannot be turned off. The cost is a binding that looks redundant, which another lint must not remove.
-- Is a call to a trait function inside its own impl a call to the function itself? `[fn.loop]` does not say. Recommended: leave it out of this lint, as proposed, and decide it for the guarantee first. With 0.30.0-dev, such a call in tail position consumes stack on JS, with no `escape` or `with` around it. emela-lang/spec#118, which is open, raises the same question for `self.op(..)` inside the implementation of `op`.
 
 ## Decision
