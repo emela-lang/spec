@@ -144,7 +144,7 @@ type_arg   = type
 
 error_set  = "{" "}" | error_item { "|" error_item }
 error_item = type_ref | upper_name                            (* an error tag or a set type parameter; they can be mixed *)
-effect_set = "{" [ effect_item { "," effect_item } ] "}" | type_ref | upper_name
+effect_set = "{" [ effect_item { "," effect_item } ] "}" | effect_item
 effect_item = type_ref [ "[" type_arg { "," type_arg } "]" ] | upper_name   (* an effect (type arguments allowed) or a set type parameter; they can be mixed *)
 ```
 
