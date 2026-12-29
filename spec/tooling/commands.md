@@ -205,7 +205,7 @@ Inputs:
 
 Output of `emit`:
 
-- `emit` reports the diagnostics that `emela build` (with `--tests`, `emela test`) with the same options reports before it starts another program. They MAY include errors that `check` does not report.
+- `emit` reports the diagnostics that `emela build` (with `--tests`, `emela test`) with the same options reports before it starts another program. They can include errors that `check` does not report.
 - `emit` writes the files that `emela build` with the same `--target` and `--out-dir` writes before it starts another program. The defaults of both options are those of `build`. For a library-only project it writes nothing, as `build` does.
 - `--require-main` reports an entry without `main` as `emela run` does (E2009).
 - `--tests` writes the program that `emela test` writes instead, to the output directory of `[cmd.test.out-dir]` by default, on any target. `--filter <text>` selects the tests whose names contain the text (`[test.command]`). The program writes its results as in `[cmd.test.events]`.

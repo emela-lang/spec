@@ -55,6 +55,8 @@ Only the functions reachable from the entry point are checked. Unreachable ones 
 - An external function that takes or returns a callback is E5201. The message is ``external function `f` takes a callback, which target `native` does not support yet`` (`returns a callback` when it returns one).
 - An external function without `@external(c, ...)` (the language of the native target, `[ext.decl]`) is E5001 if it is reachable from the entry point. One that is emitted without being reachable is a defect (``external function `f` is not available on this target``) when called (`[ext.decl]`).
 - HTTP services (`[lib.http-service]`). `@entry(Http.serve)` is a compile error when the target is `native` (E5203).
+- An external function, or an exported fn, that takes or returns a type that contains an Array is E5204 (`[ext.boundary]`).
+- An exported fn that may suspend is E5202, and one that takes or returns a function is a compile error with no code (`[target.native.export]`).
 
 ## 16.7.5 Event loop `[target.native.event-loop]`
 
