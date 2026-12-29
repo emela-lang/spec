@@ -84,6 +84,7 @@ capabilities: x, y
 ```
 - Among the things containing the cursor position, the innermost (the one with the shortest range) is chosen. The end position of a range is not included.
 - For a document that cannot be type checked, the server returns `null`.
+- If the definition has `@deprecated`, `Deprecated: ` followed by its argument is shown after the code block, before the documentation comment.
 - If the definition has a `##` documentation comment (`[lex.comment]`), it is shown as Markdown after the code block, separated by a horizontal rule (`[lsp.doc]`).
   - It is shown whether the definition is public or not.
   - For types and traits, and for methods that the type checker has not yet given a type, the code block shows the form of the declaration.
@@ -201,6 +202,7 @@ capabilities: x, y
 - Signature help has the form `name(label: type, …) -> return fails E uses { R }`, and is shown for the innermost call whose parentheses contain the cursor. For an unclosed call, the end position of the range is also treated as inside the parentheses. The argument at the cursor is the argument with that label if the partially typed argument starts with `label:`, and otherwise is determined by the number of commas outside nested brackets (commas inside strings are not counted). If the label of the partially typed argument is not among the remaining arguments, no argument is marked as active.
 - For a call on the right side of a pipe (`x |> f(a)`), both signature help and label completion exclude the first argument, which the left side fills (`[fn.pipe]`).
 - For a call on the right side of a pipe where the first argument is written by name (`xs |> List.fold(xs: ys)`), no argument is marked as active. When the right side is not a call (`x |> log.info`), no signature help is shown.
+- A candidate whose definition has `@deprecated` has the tag `CompletionItemTag.Deprecated`.
 - The `documentation` of completion and signature help shows the doc of the definition (`[lsp.doc]`) as Markdown `MarkupContent`. The doc of a function is not split per argument. Completion of a named argument of a constructor shows the doc of the corresponding field.
 
 ## Rename `[lsp.rename]`

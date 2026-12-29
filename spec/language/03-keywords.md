@@ -47,7 +47,7 @@ Until 0.30, `finally`, `continue`, `null`, `nil`, `typeof`, `ensure` and `instea
 
 ## 3.5 Attributes `[kw.annotation]`
 
-An attribute has the form `@name(arguments)` and is placed immediately before a declaration. Only attributes built into the compiler can be used. Users cannot define new attributes.
+An attribute has the form `@name(arguments)` and is placed immediately before a declaration. Only the attributes in the table below and `@borrowed` (`[ext.boundary]`) can be used. Any other name is a compile error (E1305). Users cannot define new attributes.
 
 | Attribute | Target | Meaning |
 |---|---|---|
@@ -55,9 +55,17 @@ An attribute has the form `@name(arguments)` and is placed immediately before a 
 | `@export(...)` | Top-level fn with a body | Exposes the fn to the host under a name, for each target (`[ext.export]`). An `@export` fn whose first parameter has a function type is an entry adapter and is not exposed by itself |
 | `@entry(...)` | Top-level fn of the entry module | Exposes the fn through an entry adapter (`[ext.entry]`) |
 | `@test` | fn | The function is a test function (chapter 13) |
-| `@deprecated(...)` | Any declaration | Warns at each use site |
+| `@deprecated("message")` | Top-level declarations except impl, fields, and variants | Each use of the declaration is reported as W2103 |
 | `@intrinsic` | fn without a body, effect, handler without a body, and type without fields (only at the top level of the bundled sources) | On a fn, the fn is a built-in function implemented by the compiler. The signature is written in Emela syntax, and the implementation is looked up by name in the compiler's table of built-in functions. A fn with this attribute satisfies the `@external` constraints in 17.3. On an effect, the effect becomes a built-in effect (8.1, 11.2, 11.3). On a type without fields, the type is a built-in type whose values the runtime represents (Bytes, `[api.std.bytes]`), looked up by name in the compiler's table of built-in types; it satisfies the `@external` constraint of 17.3 too. On a handler without a body, the handler is a built-in handler whose init, release and operations the runtime implements (`Tasks`, `Queue`, 11.2, 11.9); the fields after its name are the parameters of its init, and an init without a block only declares its parameters. Outside the bundled sources it cannot be used (E2201), and an effect with it is checked as a user effect. Attaching it to a fn with a body, to any other declaration, or to a fn inside a trait, impl, or handler is a compile error (E2202) |
 | `@key("name")` | Fields of types and of named contents of variants | The key of the field in a derived Encode, Decode and Shaped (`[trait.derive]`), instead of the name of the field |
 | `@tag("name")` | Variants of enums | The tag of the variant in a derived Encode, Decode and Shaped, instead of the name of the variant |
+
+The argument of `@deprecated` is one string literal without interpolation, which says what to use instead. Any other argument list, `@deprecated` in any other position where an attribute can be written, and a second `@deprecated` on one declaration are compile errors (E1301). On an impl it is E1207, and on a local fn E1212.
+
+A name that refers to a deprecated declaration is reported as W2103, whether it is written in an expression, a pattern, a type, or a clause. For a deprecated enum, so is a name that refers to one of its variants. A field that is read, constructed, updated or matched by its name is a use of the field. The warning does not change the meaning of the program. It is not reported:
+
+- in an import. The uses of the imported name are reported.
+- inside a declaration that is itself deprecated.
+- inside dependency Pomes, core and std.
 
 The argument of `@key` and `@tag` is one string literal. `@key` on anything but a field, `@tag` on anything but a variant, either of them twice on one field or variant, or any other argument is a compile error (E3310). The fields of an error declaration are fields of a type (7.1). Two fields of one type or of one variant with the same key, or two variants of one enum with the same tag, is a compile error (E3309). The attributes have no effect on code that is not derived: a field is still accessed and constructed by its name.
