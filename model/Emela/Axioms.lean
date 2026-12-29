@@ -1,5 +1,4 @@
 import Emela.Host
-import Emela.Rule17
 
 /-!
 # The axioms the theorems depend on
@@ -40,6 +39,3 @@ add `sorryAx` to the list, and the build would fail here.
 
 /-- info: 'Emela.interrupted_waits' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Emela.interrupted_waits
-
-/-- info: 'Emela.Rule17.strict_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms Emela.Rule17.strict_sound

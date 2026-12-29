@@ -478,7 +478,7 @@ def argOnly (uses : RSet) : Bool :=
 
 def checkScoped (d : Decls) (x : Name × ScopedDecl) : Except String Unit := do
   must (argOnly x.2.uses) s!"{x.1}: a scoped fn uses effects and its argument only"
-  must (!x.2.static || (x.2.paramTy.isUnit && x.2.body.isStatic))
+  must (!x.2.static || (x.2.paramTy.isUnit && x.2.body.isStaticTop))
     s!"{x.1}: a static handler has no parameter, no setup and no release"
   must (!reserved x.2.iface) s!"{x.1}: no handler implements a host effect, a host kind or External"
   must (isExternal x.2.ext && !isHost x.2.ext && x.2.ext != "release")
@@ -507,11 +507,142 @@ def checkExtern (x : Name × ExternDecl) : Except String Unit := do
   must (isExternal x.2.ext && !isHost x.2.ext && x.2.ext != "release")
     s!"{x.1}: the External of its module"
 
-/-- Checks the declarations themselves. `infer` trusts `requires` and `uses`; this is where they
-are checked against the bodies. -/
-def Decls.wf (d : Decls) : Except String Unit := do
+/-- Checks the declarations themselves, without the rule for names in operations (below).
+`infer` trusts `requires` and `uses`; this is where they are checked against the bodies. -/
+def Decls.wfBase (d : Decls) : Except String Unit := do
   checkAll d.effects checkEffect
   checkAll d.scopedFns (checkScoped d)
   checkAll d.externs checkExtern
+
+/-! ## An operation uses no effect by name (emela-lang/spec#111)
+
+The body of an operation inside a `provide` does not use an effect by name, and neither does a
+member implementation as a whole: its setup, its operations and its release. What they need of
+the program is bound in the setup of the top-level dyn handler, and captured
+(`with log = Log { provide { ... } }`). The host effects, the host kinds and the External of the
+module are bound without being written. The setup and the release of a top-level dyn handler may
+use effects by name: they run at the with that opens it.
+
+A static handler follows the same rule here. `handler H: E` whose operations use `Log` is written
+with the binding that `spec/` gives it (`[effect.decl]`: an effect that an operation uses is
+satisfied at the with that opens the handler): `with log = Log` in front of its `provide`.
+
+What a with of a member provides by name around its `provide` (`with X by c`) is given to the
+setup and to the release of the member, not to its operations.
+-/
+
+/-- What the R of an operation or of a member may have: a capability, an error, and by name only
+what `own` accepts: the host effects and host kinds, and the External of the module. -/
+def okElem (own : Name → Bool) : Elem → Bool
+  | .eff x => own x
+  | _ => true
+
+def okR (own : Name → Bool) (r : RSet) : Bool := r.all (okElem own)
+
+/-- The same, where the withs around provide the effects `loc` by name. -/
+def okIn (own : Name → Bool) (loc : List Name) (r : RSet) : Bool :=
+  r.all fun el => okElem own el || match el with
+    | .eff x => loc.contains x
+    | _ => false
+
+/-- Whether every operation of `iface` that `ops` implements has only that in its R, where `Γ` is
+what is bound around the `provide`. -/
+def opsOk (d : Decls) (own : Name → Bool) (iface : Name) (Γ : Ctx) (ops : List OpImpl) : Bool :=
+  match d.effects.lookup iface with
+  | none => false
+  | some ed => ed.ops.all fun sig =>
+      match ops.find? (·.op == sig.name) with
+      | none => false
+      | some oi =>
+        match infer d ((oi.param, sig.param) :: ("self", .res iface [.free Γ.length]) :: Γ)
+            oi.body with
+        | .ok (_, r) => okR own r
+        | .error _ => false
+
+/-- The same for a release block, which is given what the withs around the `provide` provide by
+name (`loc`). An operation is not. -/
+def finOk (d : Decls) (own : Name → Bool) (iface : Name) (loc : List Name) (Γ : Ctx) (fin : Expr) : Bool :=
+  match infer d (("self", .res iface [.free Γ.length]) :: Γ) fin with
+  | .ok (_, r) => okIn own loc r
+  | .error _ => false
+
+mutual
+
+/-- The body of a member: its setup, its operations, its release and its own members use nothing
+by name, but what a with of the member itself provides (`loc`). `with x = E` in it uses E by
+name. -/
+def memOk (d : Decls) (own : Name → Bool) (iface : Name) : List Name → Ctx → Setup → Bool
+  | loc, Γ, .provide ops fin opens =>
+    opsOk d own iface Γ ops && finOk d own iface loc Γ fin &&
+      opensOk d own ((d.effects.lookup iface).map (·.opens) |>.getD []) Γ opens
+  | loc, Γ, .let_ x e rest =>
+    match infer d Γ e with
+    | .ok (t, r) => okIn own loc r && memOk d own iface loc ((x, t) :: Γ) rest
+    | .error _ => false
+  | loc, Γ, .withRes x acq arg rest =>
+    match infer d Γ arg with
+    | .ok (ta, ra) =>
+      match acquired d Γ acq ta with
+      | .ok (ifc, racq) =>
+        okIn own loc ra && okIn own loc racq && memOk d own iface loc ((x, .res ifc [.free Γ.length]) :: Γ) rest
+      | .error _ => false
+    | .error _ => false
+  | _, _, .fail _ => true
+  | _, _, .panic => true
+  | loc, Γ, .branch c a b =>
+    match infer d Γ c with
+    | .ok (_, r) => okIn own loc r && memOk d own iface loc Γ a && memOk d own iface loc Γ b
+    | .error _ => false
+  | loc, Γ, .withBy e _ rest => memOk d own iface (e :: loc) Γ rest
+  | _, _, .withBind _ _ _ => false
+
+/-- Every member of a `provide`. -/
+def opensOk (d : Decls) (own : Name → Bool) (sigs : List OpenSig) : Ctx → Opens → Bool
+  | _, .nil => true
+  | Γ, .cons op p body rest =>
+    (match sigs.find? (·.name == op) with
+      | some sig => memOk d own sig.iface [] ((p, paramTy Γ.length sig.param) :: Γ) body
+      | none => false) && opensOk d own sigs Γ rest
+
+end
+
+/-- The body of a top-level dyn handler: its setup and its release are free, and the operations
+and the members of its `provide` use nothing by name. -/
+def topOk (d : Decls) (own : Name → Bool) (iface : Name) : Ctx → Setup → Bool
+  | Γ, .provide ops _ opens =>
+    opsOk d own iface Γ ops && opensOk d own ((d.effects.lookup iface).map (·.opens) |>.getD []) Γ opens
+  | Γ, .let_ x e rest =>
+    match infer d Γ e with
+    | .ok (t, _) => topOk d own iface ((x, t) :: Γ) rest
+    | .error _ => false
+  | Γ, .withRes x acq arg rest =>
+    match infer d Γ arg with
+    | .ok (ta, _) =>
+      match acquired d Γ acq ta with
+      | .ok (ifc, _) => topOk d own iface ((x, .res ifc [.free Γ.length]) :: Γ) rest
+      | .error _ => false
+    | .error _ => false
+  | _, .fail _ => true
+  | _, .panic => true
+  | Γ, .branch _ a b => topOk d own iface Γ a && topOk d own iface Γ b
+  | Γ, .withBy _ _ rest => topOk d own iface Γ rest
+  | Γ, .withBind x e rest => topOk d own iface ((x, .res e [.free Γ.length]) :: Γ) rest
+
+/-- A top-level declaration under the rule. -/
+def strictDecl (d : Decls) (sd : ScopedDecl) : Bool :=
+  -- The External of the module is bound by the declaration of the handler in that module. A
+  -- static handler may state that it requires the External of another module (`[effect.external]`);
+  -- an operation inside a `provide` of a dyn handler has no way to.
+  let own := fun x => isHost x || (if sd.static then isExternal x else x == sd.ext)
+  topOk d own sd.iface [(sd.param, paramTy 0 sd.paramTy)] sd.body
+
+def checkStrict (d : Decls) (x : Name × ScopedDecl) : Except String Unit :=
+  must (strictDecl d x.2)
+    s!"{x.1}: an operation or a member uses an effect by name (E4301)"
+
+/-- Checks the declarations. -/
+def Decls.wf (d : Decls) : Except String Unit := do
+  d.wfBase
+  checkAll d.scopedFns (checkStrict d)
 
 end Emela

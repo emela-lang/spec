@@ -124,13 +124,13 @@ def declsMeddler : Decls := withMod [("Meddler", meddler [.eff "Io", .eff "Exter
 /-- and it is opened where a body of a handler of the second module is running.
     # module other
     dyn handler host(init: Int) -> ReadFile uses { Io } {
-      with Meddler { provide { fn read(n) { Log.info(n); n } } }
+      with m = Meddler { provide { fn read(n) { m.info(n); n } } }
     } -/
 def host : ScopedDecl :=
   { param := "init", paramTy := .int, iface := "ReadFile", uses := [.eff "Io"],
     ext := "External.other",
-    body := Rule11.unnamed "m" "Log" (.fn "Meddler") .unit
-      (prov [⟨"read", "n", seq "u" (info (.var "n")) (.var "n")⟩]) }
+    body := .withRes "m" (.fn "Meddler") .unit
+      (prov [⟨"read", "n", seq "u" (infoOn "m" (.var "n")) (.var "n")⟩]) }
 
 def declsHost : Decls :=
   withMod [("Meddler", meddler [.eff "Io", .eff "External.other"]), ("host", host)]

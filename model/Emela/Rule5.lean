@@ -40,9 +40,11 @@ def memo (x : Name) (body : Expr) : Expr := .withRes (some x) (.fn "memo") (.int
 #guard hasR (memo "x" (read (.var "x") (.int 1))) [.eff "Clock"]
 #guard events (memo "x" (read (.var "x") (.int 1))) == some [.eff "Clock" "now"]
 
--- Every resource is released, the inner ones too.
+-- Every resource is released, the inner ones too. The store has the two files given from
+-- outside, `memo`, its `cell` and its `buffer`, and the Clock of the host that `buffer` holds as
+-- a value.
 #guard (match run decls Γ (memo "x" (read (.var "x") (.int 1))) with
-  | .ok (_, store) => store.size == 5 && store.all (fun c => c.given == some none || c.released)
+  | .ok (_, store) => store.size == 6 && store.all (fun c => c.given == some none || c.released)
   | .error _ => false)
 
 -- Rule 3 is as before for the resource provided.

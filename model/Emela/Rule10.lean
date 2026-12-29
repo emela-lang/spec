@@ -41,11 +41,12 @@ def readN : Expr := .effOp "ReadFile" "read" (.int 1)
 #guard events (Rule8.bind "c" "Clock" (withEff "Fixed" (by_ "Clock" "c" now)))
   == some [.eff "Clock" "now"]
 
--- spec#111, W4003: a handler that uses its own effect by name works when it is bound to a name,
--- and answers itself, without end, when it is then given by name.
+-- A handler that uses its own effect by name reaches the provider of the with that opens it,
+-- bound to a name or given by name afterwards: it does not answer itself.
 #guard events (withEff "Fixed" (.withRes (some "p") (.fn "Loud") .unit (Rule8.nowOf (.var "p"))))
   == some [.eff "Log" "info"]
-#guard runsOut (withEff "Fixed" (.withRes (some "p") (.fn "Loud") .unit (by_ "Clock" "p" now)))
+#guard events (withEff "Fixed" (.withRes (some "p") (.fn "Loud") .unit (by_ "Clock" "p" now)))
+  == some [.eff "Log" "info"]
 
 -- The resource is in R: a function that would give it by name later holds it.
 def lateBy : Expr :=

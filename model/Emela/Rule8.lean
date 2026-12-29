@@ -67,11 +67,12 @@ def hold : Expr := .lam "p" (.res "ReadFile" []) (.lam "n" .int (read (.var "p")
 #guard events (bind "fs" "Files" (Rule6.openOf "fs" "f" Rule6.readF))
   == some [.eff "Files" "open"]
 
--- A handler that wraps the one outside, without answering itself (spec#111, W4003): the caller
--- binds the provider and gives it. `Loud`, which uses its own effect by name, never ends.
+-- A handler that wraps the one outside: the caller binds the provider and gives it. `Loud`,
+-- which uses its own effect by name, reaches the same provider: the one of the with that opens
+-- it.
 #guard events (withEff "Fixed" (bind "c" "Clock"
   (.withRes none (.fn "loudOver") (.var "c") now))) == some [.eff "Log" "info"]
-#guard runsOut (withEff "Fixed" (withEff "Loud" now))
+#guard events (withEff "Fixed" (withEff "Loud" now)) == some [.eff "Log" "info"]
 
 /-! ## The identity ends with the with -/
 

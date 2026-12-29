@@ -65,11 +65,11 @@ def wrap (x : Name) (src : Expr) (body : Expr) : Expr :=
 -- The inner one cannot leave its with, even into the with of the one it uses.
 #guard rejects (cell "x" 0 (.app (buffer "z" (.var "x") (.lam "n" .int (read (.var "z") (.var "n")))) (.int 2)))
 
--- An operation of a resource runs with the providers of the place that called it: the read is
--- logged through Stamped, which is opened around the call. The `finally` block runs with the
--- providers around the with of the resource, where there is no Stamped.
+-- An operation of a resource does not see the providers of the place that called it: the read is
+-- logged through the Log of the with that opened MemFiles, not through Stamped, which is opened
+-- around the call. So is the release.
 #guard events (withEff "MemFiles" (openFile "x" (withEff "Stamped" (read (.var "x") (.int 1)))))
-  == some [.eff "Clock" "now", .eff "Log" "info"]
+  == some [.eff "Log" "info", .eff "Log" "info"]
 #guard hasR (withEff "MemFiles" (openFile "x" (withEff "Stamped" (read (.var "x") (.int 1)))))
   [.eff "Clock", .eff "Log"]
 

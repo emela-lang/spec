@@ -45,13 +45,13 @@ The rules, and the proposals they come from:
 | `Rule8` | `with x = E` (#37), and an effect alias as an argument (#100) |
 | `Rule9` | Failure and release (#111) |
 | `Rule10` | `with E by x` (#74), and a `provide` in each branch (#111) |
-| `Rule11` | A with without a name around a `provide` (#111) |
+| `Rule11` | An operation or a member uses no effect by name, and a with around a `provide` (#111, section 6 of "Meaning") |
 | `Rule12` | `Io`, `Async`, host kinds and the entry (`[effect.host]`) |
 | `Rule13` | External (`[effect.external]`) |
 | `Rule14` | Errors and defects: `fails`, the E of opening a dyn handler, E4007 |
 | `Rule15` | Interruption: where it arrives, and that a release is not interrupted |
 | `Rule16` | Callbacks that the host keeps (`[ext.boundary]`) |
-| `Rule17` | An operation inside a `provide` uses no effect by name (#111, section 6 of "Meaning") |
+| `Rule17` | What an operation does does not depend on where it is called (#111, section 6 of "Meaning") |
 
 ## What is proved
 
@@ -66,21 +66,26 @@ for every amount of fuel and every moment at which an interruption arrives:
 | `sound_main`, `main_inside` | For a `main`, whose R has only what the host gives: the same, and no external function is called outside the handlers of its module |
 | `fails_sound`, `no_fail` | When the run ends with an error, the error is in the E of the program. No error leaves a release |
 | `interrupted_waits` | A computation without `Async` in its R does not end interrupted |
-| `Rule17.strict_sound` | `sound_program` for declarations under the rule of `Rule17` |
 
 The proof is by induction on the fuel of the interpreter. Its invariant says, for every provider on
 the stack of a running body, that the provider is live and has what it needs.
 
 ## Where the model differs
 
-- A name in an operation: the model resolves an effect used by name in an operation at the
-  place that calls the operation, after the withs around the `provide`. `spec/` resolves it at the
-  with that opens the handler (`[effect.decl]`), and #111 does not let an operation inside a
-  `provide` use one. `Rule17` adds the rule of #111 as a condition on top of the checker, and
-  shows that under it the two places cannot be told apart. The checker itself still accepts more
-  than #111 does.
-- Static handlers are dyn handlers without a parameter, setup and release. Fields, `init` and
+- The place that calls an operation: the checker follows section 6 of #111, so an operation that
+  checks uses no effect by name. The interpreter does not rely on that. It still runs an operation
+  with the providers of the place of the call, after the withs around the `provide`. `Rule17`
+  tests that no declaration of the tests that checks is affected by them. This is tested, not
+  proved.
+- Static handlers are dyn handlers without a parameter and a release, whose body is a `provide`
+  with bindings in front. `spec/` lets an operation of a `handler` use an effect by name, and
+  resolves it at the with that opens the handler (`[effect.decl]`). The model writes that as
+  `with x = E` in front of the `provide`, and the operation uses `x`. Fields, `init` and
   `Self(...)` are not modelled.
+- A dyn handler member written directly in a static handler: in #111, using an effect by name in
+  it is E4301. The model does not tell the dyn members of a static handler from the static ones.
+  All of them can use the bindings in front of the `provide`, so the model accepts such a member
+  where #111 does not.
 - Callbacks (`Rule16`) are modelled as `spec/` has them. #124 proposes to remove them.
 
 ## What is not modelled

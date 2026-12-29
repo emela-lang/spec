@@ -197,8 +197,8 @@ theorem checkImpl_ok {d : Decls} {who : String} {iface p : Name} {pt : Ty} {allo
   · exact hi
 
 /-- Declarations that `Decls.wf` accepts are what the proof of `sound` assumes. -/
-theorem Decls.wf_ok {d : Decls} (h : d.wf = .ok ()) : DeclsOk d := by
-  unfold Decls.wf at h
+theorem Decls.wfBase_ok {d : Decls} (h : d.wfBase = .ok ()) : DeclsOk d := by
+  unfold Decls.wfBase at h
   obtain ⟨_, he, h⟩ := bind_ok h
   obtain ⟨_, hs, hxs⟩ := bind_ok h
   refine { effOps := ?_, effOpens := ?_, opensPlain := ?_, scopedPlain := ?_, effPlain := ?_,
@@ -297,6 +297,12 @@ theorem Decls.wf_ok {d : Decls} (h : d.wf = .ok ()) : DeclsOk d := by
     obtain ⟨_, _, h2⟩ := bind_ok h2
     obtain ⟨_, _, h2⟩ := bind_ok h2
     exact checkImpl_ok h2
+
+/-- Declarations that `Decls.wf` accepts are what the proof of `sound` assumes. -/
+theorem Decls.wf_ok {d : Decls} (h : d.wf = .ok ()) : DeclsOk d := by
+  unfold Decls.wf at h
+  obtain ⟨_, hb, _⟩ := bind_ok h
+  exact Decls.wfBase_ok hb
 
 /-- Rules 1 to 3 are sound for a program.
 

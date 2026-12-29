@@ -13,22 +13,31 @@ def seq (x : Name) (e body : Expr) : Expr := .let_ x e body
 def now : Expr := .effOp "Clock" "now" .unit
 def info (e : Expr) : Expr := .effOp "Log" "info" e
 def read (r arg : Expr) : Expr := .resOp r "read" arg
+/-- `c.now()` and `c.info(e)`, on a capability bound to a name. -/
+def nowOn (c : Name) : Expr := .resOp (.var c) "now" .unit
+def infoOn (c : Name) (e : Expr) : Expr := .resOp (.var c) "info" e
 
 /-- `provide { ops; release { fin }; members }` -/
 def prov (ops : List OpImpl) (fin : Expr := .unit) (opens : Opens := .nil) : Setup :=
   .provide ops fin opens
 
 /-- `handler H: eff { ops; members }`: a static handler. It is a dyn handler with no parameter, no
-setup and no release; `requires` is what its bodies use. -/
+setup and no release; `requires` is what its bodies use.
+
+An effect that an operation of a handler uses by name is satisfied at the with that opens the
+handler (`[effect.decl]`). `binds` says so: `(log, Log)` binds `log` to what provides `Log` at
+that with, and the bodies are written with `log`. So `handler Noisy: Clock { fn now() {
+Log.info(0); 1 } }` is `binds := [("log", "Log")]` with `log.info(0)` in the operation. -/
 structure Static where
   eff : Name
   requires : RSet := []
+  binds : List (Name × Name) := []
   ops : List OpImpl := []
   opens : Opens := .nil
 
 def Static.decl (h : Static) : ScopedDecl :=
   { param := "_", paramTy := .unit, iface := h.eff, uses := h.requires, static := true,
-    body := .provide h.ops .unit h.opens }
+    body := h.binds.foldr (fun b rest => .withBind b.1 b.2 rest) (.provide h.ops .unit h.opens) }
 
 /-- `with H { body }`: opens the static handler `H` without a name, so that the body is given its
 effect under the name of the effect. -/
@@ -45,20 +54,21 @@ def handlers : List (Name × Static) := [
                     ops := [⟨"now", "u", seq "t" (.ext "host_sleep" (.int 1))
                               (.ext "host_now" .unit)⟩] }),
   -- Another handler of Clock, which logs.
-  ("Noisy", { eff := "Clock", requires := [.eff "Log"],
-              ops := [⟨"now", "u", seq "t" (info (.int 0)) (.int 1)⟩] }),
+  ("Noisy", { eff := "Clock", requires := [.eff "Log"], binds := [("log", "Log")],
+              ops := [⟨"now", "u", seq "t" (infoOn "log" (.int 0)) (.int 1)⟩] }),
   -- Requires another effect.
-  ("Stamped", { eff := "Log", requires := [.eff "Clock"],
-                ops := [⟨"info", "n", seq "t" now .unit⟩] }),
-  -- Uses its own effect by name. An operation runs with the providers of the place that called
-  -- it, so this handler answers itself and never ends (spec#111 warns of it: W4003).
+  ("Stamped", { eff := "Log", requires := [.eff "Clock"], binds := [("clock", "Clock")],
+                ops := [⟨"info", "n", seq "t" (nowOn "clock") .unit⟩] }),
+  -- Uses its own effect by name: `handler Loud: Clock { fn now() { Log.info(0); Clock.now() } }`.
+  -- The Clock it reaches is the one of the with that opens it, the Clock behind it.
   ("Loud", { eff := "Clock", requires := [.eff "Clock", .eff "Log"],
-             ops := [⟨"now", "u", seq "t" (info (.int 0)) now⟩] }),
+             binds := [("clock", "Clock"), ("log", "Log")],
+             ops := [⟨"now", "u", seq "t" (infoOn "log" (.int 0)) (nowOn "clock")⟩] }),
   -- Files kept in memory. Reading and closing are logged.
-  ("MemFiles", { eff := "Files", requires := [.eff "Log"],
+  ("MemFiles", { eff := "Files", requires := [.eff "Log"], binds := [("log", "Log")],
                  opens := .cons "open" "path"
-                   (prov [⟨"read", "n", seq "t" (info (.var "n")) (.var "path")⟩]
-                     (info (.int 0))) .nil }),
+                   (prov [⟨"read", "n", seq "t" (infoOn "log" (.var "n")) (.var "path")⟩]
+                     (infoOn "log" (.int 0))) .nil }),
   -- A file in front of another file.
   ("Plain", { eff := "Wrap",
               opens := .cons "wrap" "src"
@@ -67,24 +77,27 @@ def handlers : List (Name × Static) := [
   -- A sandbox: `create` sets it up and provides Files, whose member `open` sees the bindings
   -- of the sandbox (`id`, `t`). Two levels of dyn handlers.
   --   dyn handler create(id) {
-  --     t = Clock.now()
+  --     t = clock.now()
   --     provide {
   --       dyn handler open(path) {
-  --         provide { fn read(n) { Log.info(path); t }  release { Log.info(path) } }
+  --         provide { fn read(n) { log.info(path); t }  release { log.info(path) } }
   --       }
-  --       release { Log.info(id) }
+  --       release { log.info(id) }
   --     }
   --   }
+  -- `clock` and `log` are what provides Clock and Log where the sandbox handler is opened.
   -- A handler with a static handler member:
   --   handler Sys: Platform { handler Time { fn now() { Log.info(0); 7 } } }
-  ("Sys", { eff := "Platform", requires := [.eff "Log"],
-            opens := .cons "Time" "u" (prov [⟨"now", "v", seq "t" (info (.int 0)) (.int 7)⟩]) .nil }),
+  ("Sys", { eff := "Platform", requires := [.eff "Log"], binds := [("log", "Log")],
+            opens := .cons "Time" "u"
+              (prov [⟨"now", "v", seq "t" (infoOn "log" (.int 0)) (.int 7)⟩]) .nil }),
   ("MemSandbox", { eff := "Sandbox", requires := [.eff "Clock", .eff "Log"],
+                   binds := [("clock", "Clock"), ("log", "Log")],
                    opens := .cons "create" "id"
-                     (.let_ "t" now (prov [] (info (.var "id"))
+                     (.let_ "t" (nowOn "clock") (prov [] (infoOn "log" (.var "id"))
                        (.cons "open" "path"
-                         (prov [⟨"read", "n", seq "u" (info (.var "path")) (.var "t")⟩]
-                           (info (.var "path"))) .nil))) .nil })]
+                         (prov [⟨"read", "n", seq "u" (infoOn "log" (.var "path")) (.var "t")⟩]
+                           (infoOn "log" (.var "path"))) .nil))) .nil })]
 
 def decls : Decls where
   effects := [
@@ -118,11 +131,16 @@ def decls : Decls where
     -- A resource that needs nothing.
     ("cell", { param := "init", paramTy := .int, iface := "ReadFile",
                body := prov [⟨"read", "n", .var "init"⟩] }),
-    -- A resource in front of another, that also uses an effect.
+    -- A resource in front of another, that also uses an effect: the setup binds what provides
+    -- it, and the operation captures that.
+    --   dyn handler buffer(src: use ReadFile) -> ReadFile {
+    --     with clock = Clock { provide { fn read(n) { src.read(clock.now()) }  release { src.read(0) } } }
+    --   }
     ("buffer", { param := "src", paramTy := .res "ReadFile" [], iface := "ReadFile",
                  uses := [.res (.bound 0), .eff "Clock"],
-                 body := prov [⟨"read", "n", read (.var "src") now⟩]
-                   (read (.var "src") (.int 0)) }),
+                 body := .withBind "clock" "Clock"
+                   (prov [⟨"read", "n", read (.var "src") (nowOn "clock")⟩]
+                     (read (.var "src") (.int 0))) }),
     -- Setup code before the `provide`: `t` is a binding, not a field.
     --   dyn handler stamped(start: Int) -> ReadFile { t = Clock.now(); provide { fn read(n) { t } } }
     ("stamped", { param := "start", paramTy := .int, iface := "ReadFile", uses := [.eff "Clock"],
@@ -162,22 +180,23 @@ def decls : Decls where
                       (read (.var "src") (.int 0))) .nil) }),
     -- A Clock in front of a Clock that it is given: it logs and asks the one behind.
     --   dyn handler loudOver(inner: use Clock) -> Clock {
-    --     provide { fn now() { Log.info(0); inner.now() } }
+    --     with log = Log { provide { fn now() { log.info(0); inner.now() } } }
     --   }
     ("loudOver", { param := "inner", paramTy := .res "Clock" [], iface := "Clock",
                    uses := [.res (.bound 0), .eff "Log"],
-                   body := prov [⟨"now", "u", seq "t" (info (.int 0))
-                                   (.resOp (.var "inner") "now" .unit)⟩] }),
+                   body := .withBind "log" "Log"
+                     (prov [⟨"now", "u", seq "t" (infoOn "log" (.int 0))
+                             (.resOp (.var "inner") "now" .unit)⟩]) }),
     -- The same, without a parameter: the setup binds what provides Clock where the dyn handler
     -- is opened (spec#37, in the place that spec#111 names for it).
     --   dyn handler loudIn() -> Clock {
-    --     with inner = Clock { provide { fn now() { Log.info(0); inner.now() } } }
+    --     with inner = Clock, log = Log { provide { fn now() { log.info(0); inner.now() } } }
     --   }
     ("loudIn", { param := "_", paramTy := .unit, iface := "Clock",
                  uses := [.eff "Clock", .eff "Log"],
-                 body := .withBind "inner" "Clock"
-                   (prov [⟨"now", "u", seq "t" (info (.int 0))
-                           (.resOp (.var "inner") "now" .unit)⟩]) }),
+                 body := .withBind "inner" "Clock" (.withBind "log" "Log"
+                   (prov [⟨"now", "u", seq "t" (infoOn "log" (.int 0))
+                           (.resOp (.var "inner") "now" .unit)⟩])) }),
     -- A file that reads the ReadFile provided where it is opened, and releases through it.
     --   dyn handler mirror() -> ReadFile {
     --     with src = ReadFile { provide { fn read(n) { src.read(n) }  release { src.read(0) } } }
@@ -241,22 +260,25 @@ def decls : Decls where
                    (prov [⟨"read", "m", .var "n"⟩] (info (.int 0)))
                    (.withRes "inner" (.fn "cell") (.var "n")
                      (prov [⟨"read", "m", read (.var "inner") (.var "m")⟩])) }),
-    -- spec#111, "By-name effect resolution in operations": a with around the `provide` gives its
-    -- effect by name to the setup and to the release, not to the operations. Written here with a
-    -- name and `Clock by c`.
+    -- spec#111, "Effects used by name in operations": a with around the `provide` gives its
+    -- effect by name to the setup and to the release, and an operation uses no effect by name.
+    -- Written here with a name and `Clock by c`. The operation reads the Clock of the place that
+    -- opens the dyn handler, bound before the with.
     --   dyn handler timed(init: Int) -> ReadFile {
-    --     with c = Fixed {
-    --       t = with Clock by c { Clock.now() }
-    --       provide {
-    --         fn read(n) { Clock.now() }                       # the Clock of the place that calls
-    --         release { with Clock by c { Clock.now() } }
+    --     with outer = Clock {
+    --       with c = Fixed {
+    --         t = with Clock by c { Clock.now() }
+    --         provide {
+    --           fn read(n) { outer.now() }
+    --           release { with Clock by c { Clock.now() } }
+    --         }
     --       }
     --     }
     --   }
     ("timed", { param := "init", paramTy := .int, iface := "ReadFile", uses := [.eff "Clock"],
-                body := .withRes "c" (.fn "Fixed") .unit
+                body := .withBind "outer" "Clock" (.withRes "c" (.fn "Fixed") .unit
                   (.let_ "t" (.withBy "Clock" "c" now)
-                    (prov [⟨"read", "n", now⟩] (.withBy "Clock" "c" now))) }),
+                    (prov [⟨"read", "n", nowOn "outer"⟩] (.withBy "Clock" "c" now)))) }),
     -- The same without an operation that uses Clock: the dyn handler requires nothing.
     ("timedQuiet", { param := "init", paramTy := .int, iface := "ReadFile",
                      body := .withRes "c" (.fn "Fixed") .unit
@@ -315,11 +337,21 @@ def decls : Decls where
                       (.cons "ReadOnly" "u" (prov [⟨"read", "n", read (.var "c") (.var "n")⟩])
                         .nil))) }),
     -- Files in front of a given file: the member has a with of its own around its `provide`.
+    -- What that with requires is bound by the dyn handler, and the member provides it from there.
+    --   dyn handler shelf(src: use ReadFile) -> Files {
+    --     with clock = Clock {
+    --       provide {
+    --         dyn handler open(path) {
+    --           with Clock by clock { with b = buffer(src) { provide { fn read(n) { b.read(n) } } } }
+    --         }
+    --       }
+    --     }
+    --   }
     ("shelf", { param := "src", paramTy := .res "ReadFile" [], iface := "Files",
                 uses := [.res (.bound 0), .eff "Clock"],
-                body := prov [] .unit (.cons "open" "path"
-                  (.withRes "b" (.fn "buffer") (.var "src")
-                    (prov [⟨"read", "n", read (.var "b") (.var "n")⟩])) .nil) })]
+                body := .withBind "clock" "Clock" (prov [] .unit (.cons "open" "path"
+                  (.withBy "Clock" "clock" (.withRes "b" (.fn "buffer") (.var "src")
+                    (prov [⟨"read", "n", read (.var "b") (.var "n")⟩]))) .nil)) })]
 
 #guard (match decls.wf with | .ok _ => true | .error _ => false)
 

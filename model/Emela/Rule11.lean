@@ -1,28 +1,29 @@
 import Emela.Rule10
 
 /-!
-# A with without a name around a `provide` (emela-lang/spec#111, as decided on 2026-12-29)
+# Effects used by name in a dyn handler (emela-lang/spec#111, "Effects used by name in operations")
 
-A with inside a dyn handler that encloses the `provide` and has no name provides its effect by
-name to everything written inside it: the rest of the setup, and the operations, the members and
-the release of the `provide`. A resource runs with what its dyn handler provided around its
-`provide` in front of what the place that runs it provides. What the dyn handler does not provide
-itself, an operation gets where it is called.
+An operation inside a `provide` uses no effect by name, and neither does a member implementation:
+its setup, its operations, its release. What they need of the program is bound in the setup of
+the top-level dyn handler and captured (`with clock = Clock { provide { ... } }`). `Decls.wf`
+rejects the rest (E4301).
 
+The setup and the release of a top-level dyn handler use effects by name. They run at the with
+that opens the dyn handler, with what the withs around them in the body provide by name in front.
 So what an item around the `provide` requires is not required of the dyn handler when a with
-around the item provides it: the operations of the item are called from inside that with.
+around the item provides it.
 
-spec#111 as it was written gave the effect to the setup and the release only ("the same rule as a
-local fn"). With that, the dyn handler `wrapped` below required nothing, and `svc.read`, called
-from an operation, looked for a Clock where the operation was called: a program with an empty R
-reached the host.
+The first version of the proposal let an operation use an effect by name, and looked for it where
+the operation was called. With that, a dyn handler that opened `Fixed` around an item that used
+Clock in an operation required nothing, and the operation looked for a Clock at the place of the
+call: a program with an empty R reached the host. An operation that captures cannot do that.
 -/
 
 namespace Emela.Rule11
 open Sample
 
 /-- `with acq(arg) { rest }` around a `provide`, without a name: acquired under a name that
-nothing else uses, and given by name to everything inside. -/
+nothing else uses, and given by name to what is inside. -/
 def unnamed (x e : Name) (acq : Acq) (arg : Expr) (rest : Setup) : Setup :=
   .withRes x acq arg (.withBy e x rest)
 
@@ -31,18 +32,84 @@ def eventsOf (d : Decls) (e : Expr) : Option (List Event) := (run d Γ e).toOpti
 def withDyns (ds : List (Name × ScopedDecl)) : Decls :=
   { decls with scopedFns := ds ++ decls.scopedFns }
 
-/-- A file whose operation uses Clock by name. It requires Clock.
+/-- Whether the declarations are rejected for a name in an operation or in a member, and for
+nothing else. -/
+def byNameOnly (d : Decls) : Bool :=
+  Rule5.rejected d && (match d.wfBase with | .ok _ => true | .error _ => false)
+
+/-! ## An operation captures -/
+
+/-- An operation that uses Clock by name: E4301.
     dyn handler ticker(init: Int) -> ReadFile { provide { fn read(n) { Clock.now() } } } -/
-def ticker : ScopedDecl :=
+def tickerByName : ScopedDecl :=
   { param := "init", paramTy := .int, iface := "ReadFile", uses := [.eff "Clock"],
     body := prov [⟨"read", "n", now⟩] }
 
-/-- A file that logs when it is opened, read and released: its setup, its operation and its
-release all use Log by name. -/
+/-- The setup binds what provides Clock where the dyn handler is opened.
+    dyn handler ticker(init: Int) -> ReadFile {
+      with clock = Clock { provide { fn read(n) { clock.now() } } }
+    } -/
+def ticker : ScopedDecl :=
+  { param := "init", paramTy := .int, iface := "ReadFile", uses := [.eff "Clock"],
+    body := .withBind "clock" "Clock" (prov [⟨"read", "n", nowOn "clock"⟩]) }
+
+#guard byNameOnly (withDyns [("ticker", tickerByName)])
+#guard !Rule5.rejected (withDyns [("ticker", ticker)])
+
+/-- A file that logs when it is opened, read and released. The setup and the release use Log by
+name, the operation captures it.
+    dyn handler chatty(init: Int) -> ReadFile {
+      Log.info(0)
+      with log = Log { provide { fn read(n) { log.info(1); n }  release { Log.info(2) } } }
+    } -/
 def chatty : ScopedDecl :=
+  { param := "init", paramTy := .int, iface := "ReadFile", uses := [.eff "Log"],
+    body := .let_ "t" (info (.int 0)) (.withBind "log" "Log"
+      (prov [⟨"read", "n", seq "u" (infoOn "log" (.int 1)) (.var "n")⟩] (info (.int 2)))) }
+
+/-- The same with `Log.info(1)` in the operation: E4301. -/
+def chattyByName : ScopedDecl :=
   { param := "init", paramTy := .int, iface := "ReadFile", uses := [.eff "Log"],
     body := .let_ "t" (info (.int 0)) (prov [⟨"read", "n", seq "u" (info (.int 1)) (.var "n")⟩]
       (info (.int 2))) }
+
+#guard byNameOnly (withDyns [("chatty", chattyByName)])
+#guard !Rule5.rejected (withDyns [("chatty", chatty)])
+
+-- A function that uses the effect in its body is no way around: its type has the effect, and
+-- calling it puts the effect in the R of the operation.
+def viaFunction : ScopedDecl :=
+  { param := "init", paramTy := .int, iface := "ReadFile", uses := [.eff "Clock"],
+    body := prov [⟨"read", "n", .app (.lam "k" .int now) (.var "n")⟩] }
+#guard byNameOnly (withDyns [("viaFunction", viaFunction)])
+
+-- Nor is opening a handler that requires it.
+def viaHandler : ScopedDecl :=
+  { param := "init", paramTy := .int, iface := "ReadFile", uses := [.eff "Clock"],
+    body := prov [⟨"read", "n", .withRes (some "t") (.fn "ticker") (.int 0)
+      (read (.var "t") (.var "n"))⟩] }
+#guard byNameOnly (withDyns [("viaHandler", viaHandler), ("ticker", ticker)])
+
+-- A with inside the body of the operation provides to what is inside it.
+def localWith : ScopedDecl :=
+  { param := "init", paramTy := .int, iface := "ReadFile",
+    body := prov [⟨"read", "n", withEff "Fixed" now⟩] }
+#guard !Rule5.rejected (withDyns [("localWith", localWith)])
+
+-- A captured capability is provided to a call that uses the effect by name (`with Clock by c`).
+def givenBy : ScopedDecl :=
+  { param := "init", paramTy := .int, iface := "ReadFile", uses := [.eff "Clock"],
+    body := .withBind "c" "Clock" (prov [⟨"read", "n", .withBy "Clock" "c" now⟩]) }
+#guard !Rule5.rejected (withDyns [("givenBy", givenBy)])
+
+-- The host effects are bound without being written: an operation calls an external function,
+-- and the dyn handler requires `Io`.
+def hostOp : ScopedDecl :=
+  { param := "init", paramTy := .int, iface := "ReadFile", uses := [.eff "Io"],
+    body := prov [⟨"read", "n", .ext "host_now" .unit⟩] }
+#guard !Rule5.rejected (withDyns [("hostOp", hostOp)])
+#guard rOf (withDyns [("hostOp", hostOp)])
+  (.withRes (some "r") (.fn "hostOp") (.int 0) (read (.var "r") (.int 1))) == some [.eff "Io"]
 
 /-! ## An item around the `provide`, whose requirement the dyn handler provides -/
 
@@ -68,7 +135,7 @@ def prog : Expr := .withRes (some "r") (.fn "wrapped") (.int 0) (read (.var "r")
 #guard !Rule5.rejected (decls111 [])
 #guard rOf (decls111 []) prog == some []
 
--- Nothing reaches the host: the Clock that the dyn handler opened answers `svc.read`,
+-- Nothing reaches the host: `ticker` bound the Clock that the dyn handler opened,
 #guard eventsOf (decls111 []) prog == some []
 -- also when the program has a handler of Clock of its own around it.
 #guard eventsOf (decls111 []) (withEff "Noisy" prog) == some []
@@ -86,9 +153,13 @@ def declsBare (uses : RSet) : Decls := withDyns [("wrapped", bare uses), ("ticke
 #guard Rule5.rejected (declsBare [])
 #guard !Rule5.rejected (declsBare [.eff "Clock"])
 #guard Rule5.breaks (declsBare []) prog
--- What it does not provide itself, the operation gets where it is called.
+-- What it does not provide itself, it requires of the with that opens it: there, Noisy.
 #guard eventsOf (declsBare [.eff "Clock"]) (withEff "Noisy" prog) == some [.eff "Log" "info"]
 #guard rOf (declsBare [.eff "Clock"]) prog == some [.eff "Clock"]
+-- A Clock opened around the call of the operation changes nothing: the operation captured.
+#guard eventsOf (declsBare [.eff "Clock"])
+  (withEff "Noisy" (.withRes (some "r") (.fn "wrapped") (.int 0)
+    (withEff "Fixed" (read (.var "r") (.int 1))))) == some [.eff "Log" "info"]
 
 /-! ## The setup and the release of the item see it too -/
 
@@ -120,15 +191,15 @@ def progQuiet : Expr := .withRes (some "r") (.fn "quiet") (.int 0) (read (.var "
 
 /-! ## The code of the dyn handler itself -/
 
-/-- The setup, the operation, the release and the members use the Clock that the dyn handler
-opened.
+/-- The setup and the release use the Clock that the dyn handler opened by name. The operation
+and the members capture it: the with has a name.
     dyn handler ownClock(init: Int) -> Dir {
-      with Fixed {
+      with c = Fixed, Clock by c {
         t = Clock.now()
         provide {
-          fn count(n) { Clock.now() }
-          dyn handler open(path) { u = Clock.now(); provide { fn read(m) { Clock.now() } } }
-          handler ReadOnly { fn read(m) { Clock.now() } }
+          fn count(n) { c.now() }
+          dyn handler open(path) { u = c.now(); provide { fn read(m) { c.now() } } }
+          handler ReadOnly { fn read(m) { c.now() } }
           release { Clock.now() }
         }
       }
@@ -136,9 +207,9 @@ opened.
 def ownClock : ScopedDecl :=
   { param := "init", paramTy := .int, iface := "Dir",
     body := unnamed "c" "Clock" (.fn "Fixed") .unit
-      (.let_ "t" now (prov [⟨"count", "n", now⟩] now
-        (.cons "open" "path" (.let_ "u" now (prov [⟨"read", "m", now⟩]))
-          (.cons "ReadOnly" "u" (prov [⟨"read", "m", now⟩]) .nil)))) }
+      (.let_ "t" now (prov [⟨"count", "n", nowOn "c"⟩] now
+        (.cons "open" "path" (.let_ "u" (nowOn "c") (prov [⟨"read", "m", nowOn "c"⟩]))
+          (.cons "ReadOnly" "u" (prov [⟨"read", "m", nowOn "c"⟩]) .nil)))) }
 
 def declsOwn : Decls := withDyns [("ownClock", ownClock)]
 
@@ -154,6 +225,46 @@ def progOwn : Expr :=
 #guard rOf declsOwn progOwn == some []
 #guard eventsOf declsOwn progOwn == some []
 #guard eventsOf declsOwn (withEff "Noisy" progOwn) == some []
+
+-- The with gives its effect by name to the setup and to the release, not to the operations and
+-- not to the members: each of these is E4301.
+/-- A dyn handler of Dir with `Fixed` around this `provide`. -/
+def ownWith (p : Setup) : ScopedDecl :=
+  { param := "init", paramTy := .int, iface := "Dir", body := unnamed "c" "Clock" (.fn "Fixed") .unit p }
+
+def ownOp : ScopedDecl :=
+  ownWith
+      (prov [⟨"count", "n", now⟩] .unit
+        (.cons "open" "path" (prov [⟨"read", "m", nowOn "c"⟩])
+          (.cons "ReadOnly" "u" (prov [⟨"read", "m", nowOn "c"⟩]) .nil)))
+def ownMemberSetup : ScopedDecl :=
+  ownWith
+      (prov [⟨"count", "n", nowOn "c"⟩] .unit
+        (.cons "open" "path" (.let_ "u" now (prov [⟨"read", "m", nowOn "c"⟩]))
+          (.cons "ReadOnly" "u" (prov [⟨"read", "m", nowOn "c"⟩]) .nil)))
+def ownMemberOp : ScopedDecl :=
+  ownWith
+      (prov [⟨"count", "n", nowOn "c"⟩] .unit
+        (.cons "open" "path" (prov [⟨"read", "m", nowOn "c"⟩])
+          (.cons "ReadOnly" "u" (prov [⟨"read", "m", now⟩]) .nil)))
+def ownMemberRelease : ScopedDecl :=
+  ownWith
+      (prov [⟨"count", "n", nowOn "c"⟩] .unit
+        (.cons "open" "path" (prov [⟨"read", "m", nowOn "c"⟩] now)
+          (.cons "ReadOnly" "u" (prov [⟨"read", "m", nowOn "c"⟩]) .nil)))
+#guard byNameOnly (withDyns [("ownClock", ownOp)])
+#guard byNameOnly (withDyns [("ownClock", ownMemberSetup)])
+#guard byNameOnly (withDyns [("ownClock", ownMemberOp)])
+#guard byNameOnly (withDyns [("ownClock", ownMemberRelease)])
+
+-- A member cannot bind the effect in its own setup either: `with x = Clock` there uses Clock by
+-- name.
+def ownMemberBind : ScopedDecl :=
+  { param := "init", paramTy := .int, iface := "Dir", uses := [.eff "Clock"],
+    body := prov [⟨"count", "n", .var "n"⟩] .unit
+      (.cons "open" "path" (.withBind "x" "Clock" (prov [⟨"read", "m", nowOn "x"⟩]))
+        (.cons "ReadOnly" "u" (prov [⟨"read", "m", .var "m"⟩]) .nil)) }
+#guard byNameOnly (withDyns [("ownClock", ownMemberBind)])
 
 /-! ## What the setup binds to a name, and a with further inside -/
 
@@ -183,47 +294,25 @@ def twoInside : ScopedDecl :=
   (.withRes (some "r") (.fn "twoInside") (.int 0) (read (.var "r") (.int 1)))
   == some [.eff "Log" "info"]
 
-/-! ## A dyn handler that requires an effect and opens it too: the warning -/
-
-/-- The setup before the with uses the Clock outside, and the operation its own.
+/-- The setup before the with uses the Clock outside, and the operation the one that the dyn
+handler opened: each is written with the Clock it means.
     dyn handler mixed(init: Int) -> ReadFile {
       t = Clock.now()
-      with Fixed { provide { fn read(n) { Clock.now() } } }
+      with c = Fixed { provide { fn read(n) { c.now() } } }
     } -/
 def mixed : ScopedDecl :=
   { param := "init", paramTy := .int, iface := "ReadFile", uses := [.eff "Clock"],
     body := .let_ "t" now
-      (unnamed "c" "Clock" (.fn "Fixed") .unit (prov [⟨"read", "n", now⟩])) }
+      (.withRes "c" (.fn "Fixed") .unit (prov [⟨"read", "n", nowOn "c"⟩])) }
 
 /-- `with r = mixed(0) { r.read(1) }` -/
 def progMixed : Expr := .withRes (some "r") (.fn "mixed") (.int 0) (read (.var "r") (.int 1))
 
 #guard !Rule5.rejected (withDyns [("mixed", mixed)])
--- With Noisy around, the setup logs through it and the operation does not: two Clocks.
+-- With Noisy around, the setup logs through it and the operation does not.
 #guard eventsOf (withDyns [("mixed", mixed)]) (withEff "Noisy" progMixed)
   == some [.eff "Log" "info"]
 #guard !Rule5.breaks (withDyns [("mixed", mixed)]) (withEff "Noisy" progMixed)
-
-/-- The effects that a body provides by name around its `provide`. -/
-def providesInside : Setup → List Name
-  | .provide .. => []
-  | .let_ _ _ rest => providesInside rest
-  | .withRes _ _ _ rest => providesInside rest
-  | .withBind _ _ rest => providesInside rest
-  | .fail _ => []
-  | .panic => []
-  | .branch _ a b => providesInside a ++ providesInside b
-  | .withBy e _ rest => e :: providesInside rest
-
-/-- Whether a dyn handler requires an effect that it also provides around its `provide`: what
-the warning is for (without its exception for an effect bound to a name). -/
-def usesTwo (sd : ScopedDecl) : Bool :=
-  (providesInside sd.body).any fun e => sd.uses.contains (.eff e)
-
-#guard usesTwo mixed
-#guard !usesTwo (wrapped [])
-#guard !usesTwo ownClock
-#guard !usesTwo quiet
 
 /-! ## Declarations that the check rejects -/
 
@@ -231,7 +320,8 @@ def usesTwo (sd : ScopedDecl) : Bool :=
 -- does not state.
 def borrowed : ScopedDecl :=
   { param := "src", paramTy := .res "ReadFile" [], iface := "ReadFile",
-    body := .withBy "ReadFile" "src" (prov [⟨"read", "n", .effOp "ReadFile" "read" (.var "n")⟩]) }
+    body := .withBy "ReadFile" "src"
+      (prov [⟨"read", "n", .var "n"⟩] (.effOp "ReadFile" "read" (.int 0))) }
 #guard Rule5.rejected (withDyns [("borrowed", borrowed)])
 #guard !Rule5.rejected (withDyns [("borrowed", { borrowed with uses := [.res (.bound 0)] })])
 
@@ -239,14 +329,16 @@ def borrowed : ScopedDecl :=
 def wrongName : ScopedDecl :=
   { param := "init", paramTy := .int, iface := "ReadFile",
     body := unnamed "c" "Clock" (.fn "Fixed") .unit
-      (prov [⟨"read", "n", seq "t" (info (.int 0)) (.var "n")⟩]) }
+      (.let_ "t" (info (.int 0)) (prov [⟨"read", "n", .var "n"⟩])) }
 #guard Rule5.rejected (withDyns [("wrongName", wrongName)])
+#guard !byNameOnly (withDyns [("wrongName", wrongName)])
 
 -- A resource of another interface does not answer the effect.
 def wrongIface : ScopedDecl :=
   { param := "src", paramTy := .res "ReadFile" [], iface := "ReadFile", uses := [.res (.bound 0)],
-    body := .withBy "Clock" "src" (prov [⟨"read", "n", now⟩]) }
+    body := .withBy "Clock" "src" (.let_ "t" now (prov [⟨"read", "n", .var "n"⟩])) }
 #guard Rule5.rejected (withDyns [("wrongIface", wrongIface)])
+#guard !byNameOnly (withDyns [("wrongIface", wrongIface)])
 
 -- A host effect is not provided by a with, around a `provide` as anywhere.
 def hostBy : ScopedDecl :=
@@ -259,13 +351,15 @@ def hostBy : ScopedDecl :=
 def allDecls : Decls :=
   withDyns [("wrapped", wrapped []), ("ticker", ticker), ("quiet", quiet), ("chatty", chatty),
     ("ownClock", ownClock), ("bound", bound), ("twoInside", { twoInside with uses := [.eff "Log"] }),
-    ("mixed", mixed), ("borrowed", { borrowed with uses := [.res (.bound 0)] })]
+    ("mixed", mixed), ("borrowed", { borrowed with uses := [.res (.bound 0)] }),
+    ("localWith", localWith), ("givenBy", givenBy), ("hostOp", hostOp)]
 
 #guard !Rule5.rejected allDecls
 
 def makers : List (Name × Expr) :=
   [ ("wrapped", .int 0), ("quiet", .int 0), ("bound", .int 0), ("twoInside", .int 0),
-    ("mixed", .int 0), ("borrowed", .var "a"), ("ticker", .int 0), ("chatty", .int 0) ]
+    ("mixed", .int 0), ("borrowed", .var "a"), ("ticker", .int 0), ("chatty", .int 0),
+    ("localWith", .int 0), ("givenBy", .int 0), ("hostOp", .int 0) ]
 
 def stacks : List (Expr → Expr) :=
   [ id, withEff "Fixed", withEff "Noisy", fun e => withEff "Fixed" (withEff "Stamped" e) ]

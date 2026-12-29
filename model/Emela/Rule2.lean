@@ -27,17 +27,16 @@ def withs (hs : List Name) (e : Expr) : Expr := hs.foldr withEff e
 #guard hasR (withs ["Fixed", "Stamped"] (info (.int 1))) []
 #guard events (withs ["Fixed", "Stamped"] (info (.int 1))) == some []
 
--- So does a handler inside, when the operation is called inside it: the operation of Stamped runs
--- with the providers of the place that called it (spec#111). The checker does not see this, and
--- keeps Clock in R: what Stamped requires is counted where Stamped is opened.
+-- A handler inside does not: what Stamped requires is satisfied at the with that opens it
+-- (`[effect.decl]`), whatever the body provides after it.
 #guard hasR (withs ["Stamped", "Fixed"] (info (.int 1))) [.eff "Clock"]
-#guard events (withs ["Stamped", "Fixed"] (info (.int 1))) == some []
+#guard events (withs ["Stamped", "Fixed"] (info (.int 1))) == some [.eff "Clock" "now"]
 
--- A handler that uses its own effect by name answers itself, and the run does not end.
+-- A handler that uses its own effect by name reaches the provider behind it, not itself.
 #guard hasR (withs ["Loud"] now) [.eff "Clock", .eff "Log"]
-#guard runsOut (withs ["Loud"] now)
-#guard runsOut (withs ["Fixed", "Loud"] now)
--- Unless another provider of that effect is opened inside it.
+#guard events (withs ["Loud"] now) == some [.eff "Log" "info", .eff "Clock" "now"]
+#guard events (withs ["Fixed", "Loud"] now) == some [.eff "Log" "info"]
+-- A provider of that effect opened inside it answers the body, and Loud is not called.
 #guard events (withs ["Loud", "Fixed"] now) == some []
 
 -- A with of an effect that the body does not use still requires what its handler requires.

@@ -204,6 +204,12 @@ def Setup.isStatic : Setup → Bool
   | .provide _ .unit _ => true
   | _ => false
 
+/-- The body of a top-level static handler: the bindings of the effects that its operations use
+(`[effect.decl]`: they are satisfied at the with that opens the handler), and its `provide`. -/
+def Setup.isStaticTop : Setup → Bool
+  | .withBind _ _ rest => rest.isStaticTop
+  | b => b.isStatic
+
 /-- What a `provide` gave: the operations of the resource, its `release` block and its
 members. -/
 structure ResImpl where
