@@ -331,6 +331,7 @@ cap_path          = lower_name { "." lower_name } | "self"
   - `suspend` MAY appear only on a `dyn handler` member declaration inside an `effect`, never on a top-level `dyn handler` or an implementation (E4017).
   - A `dyn handler` member implementation (`dyn handler Open(path) { ... }`) inherits its parameter types, implemented effects, and `fails` from the `effect` declaration. Its parameters are patterns (`pat_param`), as for `fn` operation implementations: the number of parameters MUST match (E3101), any written parameter type MUST match the declared type (E3001), and named argument labels at opening sites are the parameter names of the `effect` declaration.
   - Implementing a static `handler` member as a `dyn handler`, or a `dyn handler` member as a static `handler`, is a compile error (E4011).
+- An existing `handler` that has fields, `init` or `release`, and a handler member declared with parentheses (`handler Open(path: String): ReadFile`), are not static `handler`s. As long as they are accepted, they are opened with parentheses as today, on the right of `by` too (`Audit by FileLog(path: p)`, `ReadFile by Files.Open(p)`).
 - Neither a `dyn handler` (top-level or member) nor a static `handler` member can be called as an ordinary expression (E4106); they are opened only as items of `with`, `layer`, or on the right of `by`.
 - Handler fields, `Self(...)` constructors, and nominal handler value types (`self: PostgresUsers`, `[lsp.hover]`) are abolished under `dyn-handler` (deprecated and removed once stable). `[module.resolution]` removes "handlers with fields" from `Constructors`, `[data.type]` removes them from field access and `..` record update, and `[trait.decl]` removes `Self(...)` as a handler constructor value.
 
@@ -344,9 +345,11 @@ The *provide positions* of a `dyn handler` body are:
 - the last expression of the rest and of the `instead` block of an `ensure` statement whose block is in a provide position (`[fn.ensure]`),
 - the last expression of a block expression in a provide position.
 
-Every provide position MUST be a `provide` expression or an expression of type `Never` (`fail`, `panic`, a call returning `Never`, or a non-breaking `loop`). A `provide` anywhere else is a compile error (E4018), and a provide position that is neither `provide` nor of type `Never` is a compile error (E4019). In particular, the target and arms of an `escape`, the right-hand side of `&&` and `||`, the bodies of anonymous functions, local `fn`s, and `loop` expressions, and the bodies of `fn` operations, `release` blocks, and static `handler` members inside a `provide` are NOT provide positions. The body of a nested `dyn handler` member inside a `provide` starts its own provide positions for that inner `dyn handler`.
+A provide position that is an `if`, a `match`, a `with` or a block expression is checked at the provide positions inside it. Every other provide position MUST be a `provide` expression or an expression of type `Never` (`fail`, `panic`, a call returning `Never`, or a non-breaking `loop`). A `provide` that is not in a provide position is a compile error (E4018), and a provide position that is none of these is a compile error (E4019). An `if` without `else` in a provide position is E4019, because its missing branch is `()` (`[fn.if]`). In particular, the target and arms of an `escape`, the right-hand side of `&&` and `||`, the bodies of anonymous functions, local `fn`s, and `loop` expressions, and the bodies of `fn` operations, `release` blocks, and static `handler` members inside a `provide` are NOT provide positions. The body of a nested `dyn handler` member inside a `provide` starts its own provide positions for that inner `dyn handler`.
 
 As a result, on every normal path through a `dyn handler` body, exactly one `provide` runs. On any path ending with an error, defect, or interruption before reaching a `provide`, neither `provide` nor its `release` runs. Excluding the target of `escape` ensures that a `dyn handler` cannot catch errors raised by the body of the enclosing `with`.
+
+The *setup* of a `dyn handler` is its whole body except the `provide` expressions. It includes the paths that end with an expression of type `Never` and reach no `provide`, and the `with`s that enclose a `provide`, with the releases of their items. The requirements, the errors and the suspension of opening a `dyn handler` are determined from the setup ("Typing rules" and "Suspension (`suspend`) and `Immediate`" below), so a path that fails before any `provide` counts too.
 
 #### 3. `provide { ... }`, `self`, capability-bound types, and `by` delegation
 
@@ -396,9 +399,10 @@ An operation inside `provide { ... }` is a closure. What it takes from outside i
 
 #### 7. Suspension (`suspend`) and `Immediate`
 
-- For a `dyn handler` member declared without `suspend` in an `effect`, every path to a `provide` and every `release` block inside its `provide`s MUST satisfy the non-suspending condition of `fn` operations (E4303, `[effect.decl]`). An `effect` with a `suspend dyn handler` member is not `Immediate` (`[type.effect-bound]`).
+- For a `dyn handler` member declared without `suspend` in an `effect`, the setup and every `release` block inside its `provide`s MUST satisfy the non-suspending condition of `fn` operations (E4303, `[effect.decl]`). An `effect` with a `suspend dyn handler` member is not `Immediate` (`[type.effect-bound]`).
 - Opening a static `handler` member does not suspend.
-- Opening a top-level `dyn handler` may suspend at entry if any path to a `provide` fails the non-suspending condition, and at exit if any `release` block inside its `provide`s fails it (matching top-level `handler` `init` and `release` in `[effect.decl]`).
+- Opening a top-level `dyn handler` may suspend at entry if its setup fails the non-suspending condition (matching the `init` of a top-level `handler` in `[effect.decl]`). It may suspend at exit if a `release` block inside its `provide`s fails the condition, or if the setup fails it and a `with` that encloses a `provide` may suspend at its end.
+- The end of a `with` in the setup counts as in any other body (`[effect.decl]`): it may suspend when the release of an item may. For a `with` that encloses a `provide`, it counts at entry as well as at exit, because the items are released at entry when the setup fails inside that `with`.
 - Suspension and `Immediate` checks on calls through lexically captured capabilities follow the ordinary rules for capability variables (`[effect.use]`, `[effect.decl]`); no capability-field special case is needed.
 
 #### 8. Type parameters and function types in parameters
@@ -415,10 +419,10 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
 
 - **`requires`**:
   - For a static `handler`, `requires(H)` is as today: the union of the `R`s of all its operation and member bodies, minus the module's `External` (`[effect.external]`) and the capability of `self`. An effect in it other than a host effect or a host kind is reported as W4003 at its use, except in a `dyn handler` member, where it is E4301 (see the item on the `R` of an operation body below). In an existing `handler` with an `init` or `release`, W4003 is reported in its operations and its inner handlers, and not in its own `init` and `release`.
-  - For a top-level `dyn handler`, `requires(H)` is the union, over all its `provide`s, of:
-    - the `R` of the setup up to each `provide` (minus effects provided by name by `with` items enclosing that expression),
-    - the `R` of each `release` block (minus effects provided by name by `with` items enclosing that `provide`),
-    - the host effects and host kinds in the `R` of each operation and nested member body inside `provide` (their `R` has nothing else, see the next item),
+  - For a top-level `dyn handler`, `requires(H)` is the union of:
+    - the `R` of the setup (defined in "Provide positions"), including the paths that reach no `provide`. It is the `R` of the body with each `provide` taken as an expression of type `Never` with empty `E` and `R`, so an effect that an enclosing `with` provides by name is not in it,
+    - for every `provide`, the `R` of its `release` block (minus effects provided by name by `with` items enclosing that `provide`),
+    - for every `provide`, the host effects and host kinds in the `R` of each operation and nested member body inside it (their `R` has nothing else, see the next item),
     minus:
     - the module's `External`,
     - the capability sets of the `dyn handler`'s parameters (recorded as `captures(H)` at each opening item, `[type.rules]`),
@@ -428,10 +432,10 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
   - Requirements of nested static `handler` and `dyn handler` members (to any nesting depth) are collected into `requires(H)` of the outermost top-level `handler` or `dyn handler`, so replacing a provider never changes the caller's `R` (`[effect.decl]`).
 - **`External` removal (`[effect.external]`)**: The `External` of module `M` is removed from the `R` of the bodies of top-level `handler`s and `dyn handler`s declared in `M` (including setup, `provide` operations, `release`, and nested static `handler` and `dyn handler` members), and is NOT removed from the types of anonymous functions and local `fn`s written inside them.
 - **Errors `E`**:
-  - For a `dyn handler` member declaration in an `effect`, or a bodyless `@intrinsic` top-level `dyn handler`, omitting `fails` declares `E = ∅`. The union of the `E`s up to every `provide` of a member implementation MUST be contained in the member's declared `fails` (E3201).
+  - For a `dyn handler` member declaration in an `effect`, or a bodyless `@intrinsic` top-level `dyn handler`, omitting `fails` declares `E = ∅`. The `E` of the setup of a member implementation (of its body with each `provide` taken as for `requires`) MUST be contained in the member's declared `fails` (E3201).
   - For a top-level `dyn handler` with a body, `fails` is optional:
-    - When `fails` is omitted, the `E` of opening the `dyn handler` is inferred as the union of the `E`s up to every `provide`.
-    - When `fails Err` (including `fails {}`) is written, the union of the `E`s up to every `provide` MUST be contained in `Err` (E3201), and the `E` of opening the `dyn handler` is `Err`.
+    - When `fails` is omitted, the `E` of opening the `dyn handler` is inferred as the `E` of its setup. For `dyn handler H() -> Files { fail Closed() }` it is `Closed`.
+    - When `fails Err` (including `fails {}`) is written, the `E` of the setup MUST be contained in `Err` (E3201), and the `E` of opening the `dyn handler` is `Err`.
     - When a top-level `pub dyn handler` with a body omits `fails` and its inferred `E` is non-empty, `W3003` (`[module.pub-signature]`, `[cmd.lint]`) is reported at its name, with an automatic quick fix that inserts `fails ...` (`[lsp.code-action]`). `W3203` (`[error.fails]`) also applies to the `E` of a `pub dyn handler`.
   - The `E` of `release` MUST be empty (E4007).
   - `provide` has no value type of its own and is checked by the provide-position rule.
@@ -443,7 +447,7 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
 ## Diagnostics
 
 - E4018 (new, experimental `dyn-handler`): `provide` outside a `dyn handler` body or outside a provide position of it (`[effect.dyn-handler]`)
-- E4019 (new, experimental `dyn-handler`): a provide position of a `dyn handler` body is neither `provide` nor of type `Never` (for a `loop` expression, help says to bind its value and write `provide` after it)
+- E4019 (new, experimental `dyn-handler`): a provide position of a `dyn handler` body, other than an `if`, a `match`, a `with` or a block, which are checked inside, is neither `provide` nor of type `Never` (for a `loop` expression, help says to bind its value and write `provide` after it)
 - E4020 (new, experimental `dyn-handler`): more than one `release` block in the same `provide { ... }` block
 - W4003 (new, experimental `dyn-handler`): an operation of a `handler`, an inner handler of it (its `init`, an operation or its `release`), or a static member of it uses an effect by name, other than a host effect or a host kind; the help suggests making the top-level handler a `dyn handler` that binds the effect before its `provide`
 - E4301: extended to an operation or a member body inside `provide` that uses an effect by name, other than a host effect or a host kind. The help names the top-level handler, because a member cannot bind the effect in its own setup:
@@ -458,7 +462,7 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
 - E4104 / E4108: parentheses on a static `handler` or static `handler` member (E4104); missing parentheses on a `dyn handler` or `dyn handler` member (E4104 / E4108)
 - E4106: opening a `dyn handler` or static `handler` member outside `with`, `layer`, or the right of `by`
 - W3003 (`[module.pub-signature]`): extended to a top-level `pub dyn handler` with a body that omits `fails` when its inferred `E` is non-empty, with an automatic quick fix
-- W3203 (`[error.fails]`): extended to the `E` of a `pub dyn handler`
+- W3203 (`[error.fails]`): extended to the `E` of a `pub dyn handler`. For it and for a `dyn handler` member, which return no value, the help is only ``= help: turn it into a named error with `escape` ``
 - Retired upon stabilization (after one minor version of deprecation warnings): E4005, E4006, E4014, E4015, and deprecation warnings then errors for `handler` with fields/`init`/`release`, parenthesis-form `handler` members in `effect`, and handler member expressions in `init`
 
 ## Compatibility
@@ -488,7 +492,7 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
 - **Crates to change**:
   - `emela-syntax`, `emela-fmt`: `dyn handler`, `provide { ... }`, `release { ... }` inside `provide`, static `handler` members, and formatting (`[fmt.decl]`, `[fmt.block]`).
   - `emela-resolve`: top-level and member `dyn handler` and static `handler` member resolution, lexical capture inside `provide`, `self` scoping.
-  - `emela-types`: provide-position checking, nested `requires` collection, E4405 exception for `with`s enclosing `provide`, E4407 restricted to handler bodies / `provide`, optional top-level `fails` and W3003/W3203, the closed `R` of operations inside `provide` (E4301), `[type.fn]` empty-by-default function types in `dyn handler` parameters, E4303 across all `provide` paths and `release` blocks, W4003 on `handler`, and removing handler-field special cases.
+  - `emela-types`: provide-position checking, nested `requires` collection, E4405 exception for `with`s enclosing `provide`, E4407 restricted to handler bodies / `provide`, optional top-level `fails` and W3003/W3203, the closed `R` of operations inside `provide` (E4301), `[type.fn]` empty-by-default function types in `dyn handler` parameters, `E`, `requires` and E4303 across the whole setup (paths without `provide` included) and the `release` blocks, W4003 on `handler`, and removing handler-field special cases.
   - `emela-core` and codegen backends (JS, WASM, native): lambda lifting of `provide`, `acquire` / `finish` lowering.
   - `emela-driver`, `emela-ide`: new diagnostics, hover (`[lsp.hover]`), completion (`[lsp.completion]`), and quick fixes (`[lsp.code-action]`).
 
