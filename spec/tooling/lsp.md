@@ -262,7 +262,7 @@ capabilities: x, y
 - The kind is `Type` for types and omitted annotations, and `Parameter` for the E and R of calls.
 - A type (`: Int`) is shown right after the name. Others are shown with a space on the left.
 - The following are shown.
-  - Omitted annotations of a top-level fn and of a local fn: if the return type is omitted, `-> T fails E uses { R }` (E and R only if not empty). If only the uses clause is omitted, `uses { R }`. Hidden sets (`E(f)`) are shown as is. Whether they can be written is not considered.
+  - Omitted annotations of a top-level fn and of a local fn: if the return type is omitted, `-> T fails E uses { R }` (E and R only if not empty, and R only if the uses clause is omitted too). If only the uses clause is omitted, `uses { R }`. Hidden sets (`E(f)`) are shown as is. Whether they can be written is not considered.
   - The type `: T` of bindings without type annotations (whose pattern is a single variable), of arguments of anonymous functions, and of arguments of handler operations and impl functions. Capability values, and types containing undetermined or broken types, are not shown.
   - The type arguments of a handler with type parameters at an item of a with, a layer, or the right of `by`, when they are not written (`[UserId, User]` right after `InMemoryRepo`). The kind is `Type`. They are not shown when they contain undetermined or broken types. Type arguments generalized into the enclosing declaration (`[effect.with]`) are shown in the display form of `[type.inference]`.
   - The E and R (`fails E uses { R }`) of calls and pipelines in statement position (a statement, the right side of a binding, the end of a block). Nothing is shown if both are empty. Nothing is shown for nested calls.
