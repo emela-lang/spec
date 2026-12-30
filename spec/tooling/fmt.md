@@ -6,6 +6,7 @@ This section defines the shape of the source the formatter outputs. The formatte
 
 - The line width is 100. Width is counted as display width, and a full-width character counts as 2. A line that does not fit because a string or name is long can exceed the width.
 - A file with a syntax error is not formatted. E1404 (`use` in the place of the uses clause), E1405 (`fn(...)` in an expression) and E1406 (a guard written after `if`) are not syntax errors here: the formatter rewrites them (`[fmt.signature]`, `[fmt.closure]`, `[fmt.block]`). It also rewrites `uses {}` on an external function as `pure fn` (W5001, and E5002 from the minor version after the one that adds `Io`, `[fmt.signature]`).
+- `use E` written as an expression (E4410, and E4402 for a host effect, a host kind or External, `[effect.use]`) is not a syntax error here either, also with `.` or `(` directly after it. The formatter does not rewrite it: the expression is kept as written, and the file is formatted.
 - The formatter re-reads the formatted result and confirms that it has no syntax error and that its token sequence and order of comments match the input, apart from these rewrites. If they do not match, it is an internal error, and the input is not rewritten.
 - Line endings are normalized to LF, trailing whitespace is removed, and the file ends with a single newline. An empty file is output empty.
 - The indentation and width cannot be changed. The formatting options the language server receives (`[lsp.formatting]`) do not change them either.
