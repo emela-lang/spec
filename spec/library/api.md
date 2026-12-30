@@ -897,7 +897,7 @@ The client effect, its errors, and the entry adapter for HTTP services. Requests
 | `Http` | `effect Http { suspend fn send(request: Request) -> Response fails InvalidUrl \| ConnectionFailed \| ResponseNotText }` | Sends a request. 4xx and 5xx are not failures |
 | `get` | `get(url: String) -> Response fails ... uses { Http }` | Sends a GET |
 | `post` | `post(url: String, body: String) -> Response fails ... uses { Http }` | Sends a POST with a body |
-| `SystemHttp` | `handler SystemHttp: Http` | JS `fetch`. Follows redirects and does not store cookies. Requires Async and `Io` |
+| `SystemHttp` | `handler SystemHttp: Http + HttpStream` | JS `fetch`. Text requests follow redirects. Streaming requests are in `[api.std.http-stream]`. Requires Async and `Io` |
 | `TestServer` | `type TestServer(respond: fn(Request, Int) -> Option[Response], sent: List[Request])` | The counterpart of TestHttp. `respond` takes a request and its count (from 0) |
 | `TestHttp` | `handler TestHttp: Http` | The state is `State[TestServer]`. Appends the request to `sent` and resumes immediately with the response from `respond`. `None` means ConnectionFailed |
 | `Incoming` | `@external type Incoming` | The request as the host handed it over. Used only when writing an export by hand |
@@ -907,9 +907,9 @@ The client effect, its errors, and the entry adapter for HTTP services. Requests
 - `request`, `add_header`, `header`, `headers`, `encode_query`, `require_ok`, and `response` remain for one minor version with `@deprecated`, pointing to their new places (`Request.new`, `Request.add_header`, `Response.header`, `Response.header_values`, `Request.encode_query`, `Response.require_ok`, `Response.new`).
 - The message of ConnectionFailed is the text of the host's exception. If cause information is available, the cause's code and text, joined by a space, are appended after `: ` (`fetch failed: ECONNREFUSED connect ECONNREFUSED 127.0.0.1:1234`). The text depends on the host.
 - A failure while reading the response body is also ConnectionFailed.
-- The default content-type (`text/plain;charset=UTF-8`) is added only when a body is sent. It is not added to GET and HEAD, which are sent without a body.
+- For `send`, the default content-type (`text/plain;charset=UTF-8`) is added only when a body is sent. It is not added to GET and HEAD, which are sent without a body.
 - The `set-cookie` pairs of a response stay in the order received.
-- Up to 20 redirects are followed; exceeding that is ConnectionFailed. The proxy environment variables are not read by default. When a proxy is enabled by host-side configuration (`NODE_USE_ENV_PROXY` in Node), that setting is followed.
+- `send` follows up to 20 redirects. Exceeding that limit is ConnectionFailed. The proxy environment variables are not read by default. When a proxy is enabled by host-side configuration (`NODE_USE_ENV_PROXY` in Node), that setting is followed.
 - TestHttp appends the request to the end of `sent` and then calls `respond`. The count passed to `respond` is the length of `sent` before the append. When `respond` returns None, the message of ConnectionFailed is `TestServer returned no response`.
 
 impl (`[trait.derive]`): InvalidUrl, ConnectionFailed, and ResponseNotText have `derive Show` (their contents are shown when they reach main or a test; `[dyn.error]`).
@@ -931,12 +931,53 @@ fn fetches() {
 }
 ```
 
+### Binary HTTP client in Std.Http (`std/http.emel`, `std/http.mjs`) `[api.std.http-stream]`
+
+A transfer consists of one upload and one download. `Seq[Bytes, E, R]` denotes the function type in `[api.std.seq]`. The operations use the values and errors in `[api.std.http]`, `[api.std.http.request]` and `[api.std.http.response]`.
+
+| Declaration | Signature | Description |
+|---|---|---|
+| `send_stream` | `send_stream[A, E, R](request: Request, body: Seq[Bytes, E, R], f: fn(Response) -> A fails E uses { ResponseBody, R }) -> A fails InvalidUrl \| ConnectionFailed \| E uses { HttpStream, R }` | Uploads `body` and returns the result of `f` |
+| `get_stream` | `get_stream[A, E, R](url: String, f: fn(Response) -> A fails E uses { ResponseBody, R }) -> A fails InvalidUrl \| ConnectionFailed \| E uses { HttpStream, R }` | A GET with no upload |
+| `chunks` | `chunks(out: use Yield[Bytes, ()]) -> () fails ConnectionFailed uses { ResponseBody }` | Yields the remaining response in order |
+| `ResponseBody` | `effect ResponseBody { suspend fn read() -> Option[Bytes] fails ConnectionFailed }` | The response being consumed inside `f` |
+| `HttpStream` | `effect HttpStream { suspend handler Open(request: Request): Exchange fails InvalidUrl \| ConnectionFailed }` | Opens one scoped exchange |
+| `Exchange` | `effect Exchange { suspend fn write(chunk: Bytes) -> Bool fails ConnectionFailed; suspend fn finish() -> Response fails ConnectionFailed; suspend fn read() -> Option[Bytes] fails ConnectionFailed }` | The transport used by `send_stream` |
+| `TestStreamServer` | `opaque type TestStreamServer` | Records requests for the test handler |
+| `test_stream_server` | `test_stream_server(f: fn(Request, List[Bytes], Int) -> Option[(Response, List[Bytes])] fails {} uses {}) -> TestStreamServer` | Makes an empty test server with the given responder |
+| `sent_streams` | `sent_streams(server: TestStreamServer) -> List[(Request, List[Bytes])]` | The request and uploaded parts of each exchange in opening order |
+| `TestHttpStream` | `handler TestHttpStream: HttpStream` | Uses `State[TestStreamServer]` |
+
+```emel
+import Std.Http.{ConnectionFailed, HttpStream, InvalidUrl}
+import Std.Http.Request.{Request, Put}
+
+fn copy(source: String, destination: String) -> Int
+  fails InvalidUrl | ConnectionFailed
+  uses { HttpStream } {
+  Http.get_stream(source, |head| {
+    if head.status != 200 {
+      head.status
+    } else {
+      Http.send_stream(Request.new(Put, destination), Http.chunks, |reply| reply.status)
+    }
+  })
+}
+```
+
+- `send_stream` requires an empty `request.body`. A nonempty value fails with ConnectionFailed before opening the exchange, with the message `a streaming request must have an empty text body`. It opens `HttpStream.Open(request)` before starting the source. Each nonempty chunk is passed once to `write` in order. A nonempty chunk for GET or HEAD fails with ConnectionFailed before the write, with the message `GET and HEAD cannot have a body`. Both errors carry `request.url`. Empty chunks are skipped.
+- `write` waits for the transport to accept the chunk before the next element is requested. True continues the upload. False means a response is available early. The driver then closes the source without requesting another element. After either normal completion or an early response, the driver calls `finish` once. It returns the status and headers as a `Response` with an empty text body. The driver calls `f` once with that value and provides `ResponseBody` by name only inside `f` (`[effect.escape]`). A source failure propagates without calling `f`.
+- The driver does not read the response body before calling `f`. A read requests the next nonempty Bytes, or `None` at end of body and on subsequent reads. `chunks` asks for one part at a time and yields it before reading again. The cursor belongs to the exchange. Reading again continues from the current position. A transformation can have read parts it has not yet yielded, and closing the transformation discards those parts. Chunk boundaries depend on the transport.
+- Leaving the callback closes the exchange, including when the body was not read to the end. Leaving `send_stream` by failure, defect or interruption also closes it. Errors of the source and callback propagate unchanged. The release cancels unfinished transport work. The exchange operations are sequential. A caller of `Open` uses zero or more nonempty writes, at most one `finish` and then any reads. It stops writing on False and stops using the exchange on a failure.
+- `SystemHttp` provides `HttpStream` on JS under the same target restrictions as `Http`. It MUST NOT collect an entire request or response as a prerequisite for making progress on the first part. It accepts HTTP and HTTPS URLs. An invalid URL or another scheme fails with InvalidUrl. A failure of the transport, including one while reading the body, fails with ConnectionFailed. No UTF-8 decoding or BOM removal takes place. Response headers follow `[api.std.http]`. The default content type for methods other than GET and HEAD is `application/octet-stream`. A supplied content type is preserved. There is no automatic retry or redirect. Redirects, 4xx and 5xx are responses. Interrupting a wait on the transport cancels the exchange (`[target.js.abort]`).
+- `TestHttpStream` runs on every target and performs no network I/O. It records each open, including the prefix of any upload that is interrupted or fails. On `finish` it calls the responder with the request, the nonempty chunks in order and the zero-based index at open. `None` fails with ConnectionFailed, with `request.url` and the message `TestStreamServer returned no response`. A pair supplies the status and headers of its response and a list of binary chunks, ignoring the text body and skipping empty chunks. Each open has its own position. `TestHttp` and `TestHttpStream` replace the two effects independently.
+
 ### Std.Http.Request (`std/http/request.emel`) `[api.std.http.request]`
 
 | Declaration | Contents | Description |
 |---|---|---|
 | `Method` | `enum Method { Get, Head, Post, Put, Patch, Delete, Options }` | The methods that can be sent. Moved from `Std.Http` |
-| `Request` | `type Request(method: Method, url: String, headers: List[(String, String)], body: String)` | A request. Headers are sent in the order written. The body is sent as UTF-8. Moved from `Std.Http` |
+| `Request` | `type Request(method: Method, url: String, headers: List[(String, String)], body: String)` | A request. Headers are sent in the order written. `send` sends `body` as UTF-8. `send_stream` requires `body` to be empty (`[api.std.http-stream]`). Moved from `Std.Http` |
 | `new` | `new(method: Method, url: String) -> Request` | A request with no headers and no body. Formerly `Http.request` |
 | `add_header` | `add_header(req: Request, name: String, value: String) -> Request` | Appends a header at the end |
 | `header` | `header(req: Request, name: String) -> Option[String]` | The first value whose name matches. Case-insensitive (ASCII) |
@@ -953,7 +994,7 @@ impl (`[trait.derive]`): Method and Request have `derive Eq, Show`.
 
 | Declaration | Contents | Description |
 |---|---|---|
-| `Response` | `type Response(status: Int, headers: List[(String, String)], body: String)` | A response. The headers of a response received by `send` have lowercase names sorted by name, and values with the same name are joined with `, ` (only `set-cookie` is kept one per pair). Moved from `Std.Http` |
+| `Response` | `type Response(status: Int, headers: List[(String, String)], body: String)` | A response. SystemHttp lowercases and sorts header names, joining values of the same name with `, ` and keeping each `set-cookie` in its own pair. In `send_stream` the text body is empty (`[api.std.http-stream]`). Moved from `Std.Http` |
 | `UnexpectedStatus` | `error UnexpectedStatus(status: Int, body: String)` | Not 2xx in `require_ok`. Moved from `Std.Http` |
 | `new` | `new(status: Int, body: String) -> Response` | A response without headers. Formerly `Http.response` |
 | `add_header` | `add_header(res: Response, name: String, value: String) -> Response` | Appends a header at the end |
@@ -1152,7 +1193,7 @@ The value layer (`[lib.layers]`). Pure functions that build path strings. Only `
 
 | Declaration | Contents | Description |
 |---|---|---|
-| `Platform` | `layer Platform { SystemConsole, SystemClock, SystemRandom, SystemHttp }` | The System handlers that every host has. Requires no host kind. To replace some of them, list the replacements after it, as in `with Platform(), TestClock { ... }` |
+| `Platform` | `layer Platform { SystemConsole, SystemClock, SystemRandom, SystemHttp }` | The System handlers that every host has. `SystemHttp` provides `Http` and `HttpStream`. Requires no host kind. To replace some of them, list the replacements after it, as in `with Platform(), TestClock { ... }` |
 
 - The order of the list has no meaning (`[effect.layer]`). SystemClock and SystemHttp require Async, so Async remains in the R of `with Platform() { ... }`. Every handler of the layer requires `Io` (`[effect.host-access]`), so `Io` remains too. In main and test functions, the runtime provides both.
 
