@@ -12,7 +12,7 @@ related: [capability-identity, external-effect, host-side-effects, host-kinds, c
 
 ## Summary
 
-A function type is no longer a boundary type. A function of the program is not given to the host (a callback), and a function of the host is not given to the program. The attribute `@borrowed` is removed with callbacks. `pure fn`, host kinds, and the constraints `Immediate` and `Pure` stay as they are.
+A function type is no longer a boundary type. A function of the program is not given to the host (a callback), and a function of the host is not given to the program. The attribute `@borrowed` is removed with callbacks. That only boundary types cross the boundary is now checked for external functions, in their declarations and in the types given to their type parameters. `pure fn`, host kinds, and the constraints `Immediate` and `Pure` stay as they are.
 
 ## Motivation
 
@@ -78,13 +78,27 @@ emela-lang/emela#1286 lists four programs that `emela check` accepts although `[
 
 emela-lang/emela#815 adds that a function crosses the boundary as a type argument of an external function, with no function type in the declaration.
 
-Each has a fix of its own, and the fixes need decisions that the issue leaves open (what a set type parameter in the type of a callback means, and a constraint for "can be passed to the host"). Without function types at the boundary, none of the four programs can be written.
+Each has a fix of its own, and the fixes need decisions that the issue leaves open (what a set type parameter in the type of a callback means, and a constraint for "can be passed to the host"). Without function types at the boundary, none of the four programs can be written as it is. That alone is not enough: a function inside another value crosses as well. With compiler 0.30.0-dev, `emela check` accepts each of these, and a host that calls the function it finds runs a callback that no rule has checked:
+
+```emel
+type Box(f: fn() -> () uses { Logger })
+
+@external(js, "./h.mjs", "stash")
+fn stash[A](x: A) -> ()
+
+@external(js, "./h.mjs", "hostBox")
+fn host_box(b: Box) -> ()
+
+const STASH = stash   # ∀ A. fn(A) -> ()
+```
+
+`stash((f, 1))` gives a function in a tuple, `STASH(f)` through a type parameter made by generalization, and `stash(Box(f))` and `host_box(Box(f))` in a user-defined type. A capability crosses in the same ways, and the host keeps it after its handler has ended. `[ext.boundary]` already forbids tuples, user-defined types and capabilities at the boundary, but nothing reports them (emela-lang/emela#815). So this proposal checks the one rule, that only a boundary type crosses, instead of listing the forms in which a function can hide.
 
 ### The bundled sources do not use function types at the boundary
 
 In emela-lang/emela at 85a1898f2:
 
-- Of the 450 `@external` declarations in `.emel` files, none in core, std and the runtime takes a parameter of function type, and none returns a function. The only one that takes a function is a parser test.
+- Of about 220 external functions declared in `.emel` files, none in core, std and the runtime takes or returns a function, has a type parameter, or has a type in its signature that is not a boundary type. The only ones that do are test data of the parser and the formatter, which are not type checked.
 - No `@export` fn takes or returns a function, other than the first parameter of an entry adapter, which is not a boundary type.
 - No `.emel` file writes `@borrowed`. Sorting, the example that `capability-identity` gave for it, is written in Emela (`List.sort_by`, `Array.sort_by`).
 - The scheduler is Emela code (`Rootstock.Scheduler`). The host completes the waits of external suspend fns, and does not call code of the program. This is the direction of emela-lang/spec#46: the runtime runs the tasks, and the host does I/O.
@@ -108,12 +122,15 @@ In emela-lang/emela at 85a1898f2:
 
 ### Meaning
 
-- A function type is not a boundary type (`[ext.boundary]`). It is not written in a parameter or in the result of an external function, at any depth, nor in a parameter or in the result of an exported fn (`[ext.export]`).
-- Where an external function is referred to, the type given to one of its type parameters is not a function type, not a type with a function type among its type arguments (`Array[fn() -> ()]`), and not a type that names a type parameter in scope (`[ext.decl]`). A type parameter can stand for a function type where its definition is referred to, and that reference is not checked again, so `fn keep[A](x: A) { stash(x) }` is rejected at `stash`. So a function does not cross the boundary as a type argument either.
+- A function type is not a boundary type (`[ext.boundary]`).
+- The type of each parameter and the return type of an external function are boundary types, and this is checked (E5006). It is the rule that exported fns have already (`[ext.export]`, E5101).
+- Where an external function is referred to, the type given to each type parameter that appears in its type is a boundary type (`[ext.decl]`). A type parameter of the definition that contains the reference is not one, written or made by generalization, and neither is `Self`: it can stand for any type where that definition is referred to, and that reference is not checked again. So `fn keep[A](x: A) { stash(x) }`, `const STASH = stash` and `stash(self)` in a trait are rejected at `stash`.
+- A type declared with `@external type` is a boundary type whatever its type arguments are: `Handle[A]` is a host object. An external function that takes an `A` out of it is checked at its own reference.
+- What happens on the host while the program is not waiting for it is kept by the host side, or it is lost (`[ext.boundary]`).
 - An entry adapter is unchanged. Its first parameter has a function type, and is not a boundary type (`[ext.entry]`).
 - Emela code calls an external function that is not a pure fn only inside the handlers of its module. The sentence that excepts callbacks is removed (`[effect.external]`).
 - The rules for the functions that an external function returns are removed (`[effect.external]`, `[effect.host-access]`).
-- The rule for a defect raised inside a callback is removed (`[ext.exception]`). An exception thrown by host code outside a call of an external function stays a defect of the launch, and the rules of `[cmd.build]` and `[cmd.test.outcome]` for the callbacks of the host itself (a timer of the host, for example) are unchanged.
+- The rule for a defect raised inside a callback is removed (`[ext.exception]`). An exception thrown by host code outside a call of an external function stays a defect of the launch, and the rules of `[cmd.build]` and `[cmd.test.outcome]` for the callbacks of the host itself (a timer of the host, for example) are not changed here. (`[ext.exception]` and `[cmd.build]` already disagree on the exit code of an exception that is not a defect; that is left as it is.)
 - An answer that the host needs while it delivers an event is written on the host side.
 
 ### Typing rules
@@ -129,8 +146,8 @@ In emela-lang/emela at 85a1898f2:
 - `[effect.host-access]`: remove "The functions such an external function returns have `Io` in their uses, as they have its External", and the function that the host passes to an exported fn from the ways a pure function reaches the host.
 - `[effect.external]`: remove the two sentences on the functions that an external function returns, the exception for callbacks, and the last item (a function value passed as a callback).
 - `[type.effect-bound]`: remove the item on parameters of external functions, the item on parameters of a pure fn, and "except in a pure fn" from the item before it. Replace the example.
-- `[ext.decl]`: remove "The R of a callback passed to a pure fn is Pure". Add what the type given to a type parameter of an external function cannot be: a function type, a type with one among its type arguments, or a type that names a type parameter in scope (E5006).
-- `[ext.boundary]`: remove function types from the list, and "other than a function type" from `Array[A]`. Replace the item on the R of a callback by one that says a function type is not a boundary type, and what is written in its place. Remove the items on the callback of a pure fn, and on the parameters and the result of a callback. Remove the row of function types from the C table, and the item on E5201. The C form of an Array refers to question 58.
+- `[ext.decl]`: remove "The R of a callback passed to a pure fn is Pure". Add that the type given to a type parameter of an external function is a boundary type (E5006).
+- `[ext.boundary]`: say that the types of an external function are checked (E5006), and that a host type is a boundary type whatever its type arguments are. Remove function types from the list, and "other than a function type" from `Array[A]`. Replace the item on the R of a callback by one on what is written in place of a callback, with who keeps the events that come between two waits. Remove the items on the callback of a pure fn, and on the parameters and the result of a callback. Remove the row of function types from the C table, and the item on E5201. The C form of an Array refers to question 58.
 - `[ext.exception]`: remove the item on a defect raised inside a callback.
 - `[ext.export]`: replace the item on a callback parameter of an exported fn by one that says an exported fn has no function type in its parameters or in its return value.
 - `[lib.layers]`, `[api.std.tcp]`, `[api.std.command]`: remove what says that an effect cannot be used inside a callback.
@@ -147,19 +164,23 @@ In emela-lang/emela at 85a1898f2:
 - W5002 (`@borrowed` on a parameter of a pure fn): retired.
 - E5201 (a callback on the native target): retired.
 - E4302: no longer reported for a callback (a callback that may suspend, and the uses clause of a parameter of a pure fn). It stays for a bound written on a type parameter.
-- E5101: also reported for a function type in a parameter, other than the first, or in the result of an exported fn.
-- E5006 (new): a function type in a parameter or in the result of an external function, at the function type; and a type given to a type parameter of an external function, at the reference, that is a function type, has one among its type arguments, or names a type parameter in scope. Other types that are not boundary types there stay as they are today, without a diagnostic, a user-defined type with a field of function type among them; that is emela-lang/emela#815.
+- E5101: also reported for a function type in a parameter, other than the first parameter of an entry adapter, or in the result of an exported fn.
+- `@borrowed`, or any other attribute, on a parameter is a syntax error (E1101): `param` has no attribute. The compiler accepts an unknown attribute there today without a diagnostic.
+- E5006 (new): the type of a parameter or the return type of an external function is not a boundary type, at that type; or a type given to a type parameter of an external function is not one, at the reference. The help depends on the type: a function type, a type parameter, or another type. This settles the diagnostic that emela-lang/emela#815 leaves open.
 
 ## Compatibility
 
 - A program that declares an external function or an exported fn with a function type in a parameter or in its result stops compiling. So does one that gives a function type to a type parameter of an external function, one that gives it a type parameter of its own (a function with a type parameter that passes a value of that type to an external function), and one that writes `@borrowed`. An entry adapter keeps compiling.
 - A library whose host code calls functions of the program to draw (to read the text of a place of a page when a state changes) moves that loop into the program: the program reads its state, and calls external functions that change the page.
 - No bundled source changes. The compiler loses the checks of callbacks and `@borrowed`, and the rules for the functions that the host gives.
-- The change breaks programs, so it lands in a minor release. No release warns before it.
+- An external function that takes or returns a List, a tuple, a user-defined type or a capability stops compiling too, and so does giving one of them to a type parameter of an external function (`stash([1])`). `[ext.boundary]` already forbids them in a declaration; for type parameters the rule is new. The values are converted to boundary types inside a handler, or wrapped in a host type.
+- A callback that is called for each event becomes a wait for the next one. A callback runs for every event; a wait takes one, so the host side keeps the events that come between two waits.
+- Outside the bundled sources, `emelino`, an independent implementation for microcontrollers, declares an external function that takes a function for a GPIO interrupt (`gpio_enable_interrupt`). Its declaration also has user-defined types and a tuple at the boundary, so it is already outside `[ext.boundary]`, an extension of that implementation. In the language, code that must run inside the interrupt is written on the host side, and the program waits for the next event with an `@external suspend fn`.
+- The change breaks programs, so it lands in a minor release. No release warns before it: 0.x minor releases may break programs, and a program that uses callbacks has to change its structure in any case, which a warning does not make easier.
 
 ## Implementation
 
-- `emela-types`: remove `check_borrowed`, and the callback checks of `body/suspend.rs` and `body/pure.rs`. The constraint Pure stays for bounds. Reject a function type in the signature of an external function, and in the signature of an exported fn other than the first parameter of an entry adapter. Where an external function is referred to, reject a type argument that is a function type, has one among its type arguments, or names a type parameter in scope.
+- `emela-types`: remove `check_borrowed`, and the callback checks of `body/suspend.rs` and `body/pure.rs`. The constraint Pure stays for bounds. Check that the parameters and the return type of an external function are boundary types, with the check that `export.rs` has for exported fns, and remove function types from that check. Where an external function is referred to, check the types given to its type parameters after inference and generalization of the definition.
 - `emela-resolve`, `emela-syntax`: remove `@borrowed` from parameters.
 - `emela-codegen-js`: remove the conversion of function values at the boundary.
 - `Rootstock.Scheduler`: the state of code that no launch runs is kept for a program that does not suspend. Its comment no longer names a callback of the host.
@@ -173,8 +194,9 @@ In emela-lang/emela at 85a1898f2:
 - Keep only callbacks that the host calls during the call, without a mark: every callback is then one that the host does not keep. Such a callback is part of the call, so its R joins the R of the call as for a function of the program, capabilities included, and E5003 has nothing to forbid. This is the form to add again when a program needs it. It is not proposed now: no program in the bundled sources needs it, and adding it later breaks nothing, while removing it later does.
 - Keep the functions that the host gives to the program. They do not run code of the program later, so they are not unsafe. They are removed because a host type with an external function that calls it says the same, works on the native target, and needs no rule of its own; with them kept, E5003, E5201 and open question 38 stay in a narrower form.
 - Remove the constraint `Pure` as well: no rule of the language puts it on a set after this proposal, and no bundled source writes it as a bound. It is kept: a later proposal may use it, and removing it is a decision of its own.
-- Check a type parameter given to an external function where its definition is referred to, by a constraint that the type parameter carries ("has no function type"). Ordinary type parameters have no such constraints today, and it would be a concept of its own. Not proposed: no bundled source declares an external function with a type parameter. The type parameter is rejected at the reference instead.
-- Warn in one release before rejecting. Not proposed: no bundled source declares such a parameter.
+- Check a type parameter given to an external function where its definition is referred to, by a constraint that the type parameter carries ("is a boundary type"). Ordinary type parameters have no such constraints today, and it would be a concept of its own. Not proposed: no bundled source declares an external function with a type parameter. The type parameter is rejected at the reference instead.
+- List the types that cannot be given to a type parameter (a function type, a type that contains one, a type parameter in scope) instead of requiring a boundary type. `stash([1])` would keep compiling. Not proposed: each form that the list misses (a tuple, a type parameter made by generalization, `Self`, a user-defined type) is a hole, and it leaves two rules for one boundary.
+- Warn in one release before rejecting. Not proposed (Compatibility).
 
 ## Prior art
 
