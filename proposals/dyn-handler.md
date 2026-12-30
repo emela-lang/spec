@@ -1,7 +1,7 @@
 ---
 title: "Dynamic handlers (`dyn handler` and `provide`)"
 authors: [somnicattus]
-status: draft
+status: accepted
 issue:
 touches:
   - intro.experimental
@@ -50,6 +50,8 @@ related:
   - state-handler
   - experimental-features
   - ensure
+pr: 111
+decided: 2026-12-30
 ---
 
 # Dynamic handlers (`dyn handler` and `provide`)
@@ -62,7 +64,7 @@ related:
 - Every *provide position* of a `dyn handler` body ends with `provide { ... }` (containing the operations, member implementations, and an optional `release { ... }` block) or an expression of type `Never`. The body of the `with` runs at the `provide`, followed by the `release` block and then the releases of the inner `with` expressions that enclose the `provide`. `release` keeps empty `E` (E4007); receiving an `Outcome` and allowing `release` to fail are left to separate proposals.
 - Operations, nested members, and `release` inside `provide { ... }` lexically capture the parameters, local bindings, and capabilities from enclosing `with` expressions. They are closures: everything they depend on is bound when the handler is opened, and they cannot use an effect by name (E4301). A dependency of a provider is bound before `provide` (`with log = Logger { provide { ... } }`) and captured; the host effects need no binding, because their only provider is the host. So `requires(H)` is what the setup and `release` need, together with the host effects, and is satisfied at the `with`.
 - Existing `handler` declarations keep their behavior: an effect used by name in an operation or in an inner handler still reaches the provider at the opening `with`. Such uses get a warning (W4003), and become an error only when the deprecated forms of `handler` are removed.
-- Introduced as the experimental feature `dyn-handler` (`[intro.experimental]`). Once stable, handler fields, `init`, `release` on `handler`, `Self(...)`, handler value types, parenthesis-form `handler` members, and handler member expressions inside `init` are deprecated and then removed, replacing `init-provide` (emela-lang/spec#36) and `handler-implicit-init` (emela-lang/spec#38).
+- Introduced as the experimental feature `dyn-handler` (`[intro.experimental]`). Once stable, handler fields, `init`, `release` on `handler`, `Self(...)`, parenthesis-form `handler` members, and handler member expressions inside `init` are deprecated and then removed, replacing `init-provide` (emela-lang/spec#36) and `handler-implicit-init` (emela-lang/spec#38).
 
 ## Motivation
 
@@ -83,7 +85,7 @@ Adding `provide Self(...)` inside `init` (emela-lang/spec#36) solves wrapping th
 4. **Stateless providers and lifecycle-bearing providers share one `handler` syntax**: For the same `effect Server`, one host environment supplies a single ambient server without open/close lifecycle (a stateless provider), while another opens and closes multiple server instances on distinct ports (a dynamic provider). Merging both under `handler` forced parenthesis rules that depend on inspecting whether a handler declares `init`, fields, or `release` (`[effect.with]`, E4104, E4108).
 5. **By-name effects in operations are captured implicitly, an exception to `[effect.use]`**: `log <- Logger` in a function or a closure reaches the provider where it is called, but in an operation it reaches the provider at the `with` that opened the handler. The caller of the operation cannot be asked to provide it, because the declaration of an operation has no `uses` clause (E1211, `[effect.decl]`). Moving that implicit capture to `provide` (emela-lang/spec#36) deepens the exception. A named item `log = Logger` (`[effect.with]`) and `X by S` (`[effect.label]`) state the capture explicitly, so an operation can follow the rules of a closure.
 
-Inverting the nesting — placing `provide { ... }` inside a `dyn handler` setup block — removes fields, `init`, `Self(...)`, handler value types, and inner handler declarations in one stroke while making multi-level nesting, branching, and state encapsulation fall out of ordinary lexical scoping.
+Inverting the nesting — placing `provide { ... }` inside a `dyn handler` setup block — removes fields, `init`, `Self(...)`, and inner handler declarations in one stroke while making multi-level nesting, branching, and state encapsulation fall out of ordinary lexical scoping.
 
 ## Proposal
 
@@ -273,12 +275,27 @@ dyn handler Pg(url: String) -> Users fails DbError {
 
 #### 3. Built-in `dyn handler`
 
-Built-in containers (`State`, `Queue`, `Semaphore`, `Tasks`) keep their existing names (the same name as their effect, distinguished by parentheses in `[module.resolution]`) and are declared as `@intrinsic` top-level `dyn handler`s without a body:
+While `dyn-handler` is experimental, the built-in handlers and the handler members of the built-in effects keep their declarations (`handler`). On stabilization, before the forms that they use are deprecated, all of them are declared in the dynamic form:
+
+- The built-in handlers `State`, `Queue`, `Semaphore`, `Tasks`, `Task.Background` and `Generator` become `@intrinsic` top-level `dyn handler`s without a body. The parameters of the `init` of `Task.Background` become the parameters of the `dyn handler`.
+- The handler members `Permits` and `TryPermits` of the built-in effect `Semaphore` become `dyn handler` members.
 
 ```emel
 @intrinsic
 pub dyn handler State[S](initial: S) -> State[S]
+
+@intrinsic
+pub dyn handler Background[E, R](on_failure: fn(Cause[E]) -> () uses { R }) -> Spawn[E, R]
+
+@intrinsic
+pub effect Semaphore {
+  suspend dyn handler Permits(n: Int) -> Permit
+  dyn handler TryPermits(n: Int) -> Permit fails NoPermits
+  fn available() -> Int
+}
 ```
+
+Only the declarations change. The names stay (a built-in handler with the name of its effect is told apart by its parentheses, `[module.resolution]`), and so do the items that open them (`Tasks()`, `s.Permits(n: 1)`), which have parentheses today. What they require, what they fail with and when they suspend are not derived from a body: the sections that describe them (`[effect.state]`, `[task.group]`, `[task.background]`, `[task.semaphore]`, `[task.queue]`, `[api.std.generator]`) say it, as today.
 
 #### 4. Grammar (`[grammar.decl]`, `[grammar.expr]`)
 
@@ -304,7 +321,7 @@ impl_item         = "fn" lower_name ( "(" [ pat_param { "," pat_param } ] ")" bl
 provide_expr      = "provide" "{" { provide_item NL } "}"
 provide_item      = impl_item | "release" block
 
-supply            = type_ref [ "." type_name ] [ "[" type { "," type } "]" ] [ "(" [ args ] ")" ]
+supply            = type_ref [ "." type_name ] [ "[" type_arg { "," type_arg } "]" ] [ "(" [ args ] ")" ]
                   | lower_name "." type_name [ "(" [ args ] ")" ]
 with_item         = [ lower_name "=" ] supply
                   | type_ref [ "[" type_arg { "," type_arg } "]" ] "by" source
@@ -322,18 +339,19 @@ cap_path          = lower_name { "." lower_name } | "self"
 
 #### 1. Static `handler` vs dynamic `dyn handler`
 
+- A `dyn handler` is a handler, and a static `handler` member and a `dyn handler` member are handler members. The rules on handlers and handler members in the other sections apply to them, with the parameters and the setup of a `dyn handler` in place of the parameters and the body of an `init`, except where this proposal says otherwise.
 - **Static `handler`** (top-level and `effect` member): has no parameters, fields, `init`, or `release`. It MUST be written without parentheses in `with`, `layer`, and on the right of `by` (`with SystemFiles`, `with Platform.Clock`, `with ro = sb.ReadOnly`; E4104 with parentheses).
   - A static `handler` member declaration in an `effect` (`handler ReadOnly: ReadFiles`) has no `suspend`, no parameters, and no `fails`; opening it neither suspends nor fails.
   - Its implementation omits `: E` (`handler ReadOnly { ... }`), inheriting its implemented effects from the `effect` declaration.
   - When a module and an effect of the same name are both in scope, `X.M` follows the existing rule of `[module.resolution]`: it names the member `M` of the effect if it has one, and otherwise the definition `M` of the module.
   - Static `handler` members can be listed without parentheses in a `layer` (`Platform.Clock`, `p.Clock`, `[effect.layer]`), are inherited by labels (`L.ReadOnly`, `[effect.label]`), can be bound with a name (`with ro = sb.ReadOnly`, NOT E4105 because it opens a member providing `effects(M)`), and cannot be opened through an effect alias (`sb <- Sandbox; sb.ReadOnly` is E4404, `[effect.use]`).
-- **Dynamic `dyn handler`** (top-level and `effect` member): has a parameter list (empty `()` when taking no parameters) and a body. It MUST be written with parentheses in `with`, `layer`, and on the right of `by` (`with NodeServer(port: 8080)`, `with InMemoryFiles()`, `with f = Files.Open("a.txt")`, `with f = fs.Open("a.txt")`; E4104 / E4108 without parentheses).
+- **Dynamic `dyn handler`** (top-level and `effect` member): has a parameter list (empty `()` when taking no parameters) and a body. It MUST be written with parentheses in `with`, `layer`, and on the right of `by` (`with NodeServer(port: 8080)`, `with InMemoryFiles()`, `with f = Files.Open("a.txt")`, `with f = fs.Open("a.txt")`). Without parentheses it is E4104 when an argument is needed, and E4108 otherwise.
   - `suspend` MAY appear only on a `dyn handler` member declaration inside an `effect`, never on a top-level `dyn handler` or an implementation (E4017).
   - A `dyn handler` member implementation (`dyn handler Open(path) { ... }`) inherits its parameter types, implemented effects, and `fails` from the `effect` declaration. Its parameters are patterns (`pat_param`), as for `fn` operation implementations: the number of parameters MUST match (E3101), any written parameter type MUST match the declared type (E3001), and named argument labels at opening sites are the parameter names of the `effect` declaration.
   - Implementing a static `handler` member as a `dyn handler`, or a `dyn handler` member as a static `handler`, is a compile error (E4011).
 - An existing `handler` that has fields, `init` or `release`, and a handler member declared with parentheses (`handler Open(path: String): ReadFile`), are not static `handler`s. As long as they are accepted, they are opened with parentheses as today, on the right of `by` too (`Audit by FileLog(path: p)`, `ReadFile by Files.Open(p)`).
 - Neither a `dyn handler` (top-level or member) nor a static `handler` member can be called as an ordinary expression (E4106); they are opened only as items of `with`, `layer`, or on the right of `by`.
-- Handler fields, `Self(...)` constructors, and nominal handler value types (`self: PostgresUsers`, `[lsp.hover]`) are abolished under `dyn-handler` (deprecated and removed once stable). `[module.resolution]` removes "handlers with fields" from `Constructors`, `[data.type]` removes them from field access and `..` record update, and `[trait.decl]` removes `Self(...)` as a handler constructor value.
+- A `dyn handler` has no handler fields and no `Self(...)` constructor. Those of `handler` are deprecated and removed once `dyn-handler` is stable. `[module.resolution]` removes "handlers with fields" from `Constructors`, `[data.type]` removes them from field access and `..` record update, and `[trait.decl]` removes `Self(...)` as a handler constructor value.
 
 #### 2. Provide positions
 
@@ -357,9 +375,9 @@ The *setup* of a `dyn handler` is its whole body except the `provide` expression
 - Inside `provide { ... }`, every operation and member of those effects MUST be implemented exactly once (E4001, E4002, E2102). At most one `release { ... }` block MAY appear inside `provide { ... }` (more than one is E4020).
 - Operations, nested members, and `release` inside `provide { ... }` lexically capture parameters, local bindings, capabilities created by `with` items enclosing the `provide`, and outer `dyn handler` bindings.
 - Different branches of `if` or `match` MAY end in different `provide { ... }` expressions, selecting different implementations and `release` blocks at run time.
-- **`self`**: `self` is in scope only inside handler bodies — the operation bodies of a static `handler`, and the operation bodies and `release` block inside a `provide { ... }` of a `dyn handler`. Its type is the capability type `use E1 + ... + En` directly (there is no nominal handler value type and no handler field access; `self.x` is an operation lookup, or E4401). Writing `self` in the setup part of a `dyn handler` (before `provide`) is E2108. Inside a nested member (`handler M { ... }` or `dyn handler M(a) { ... }`), the outer `self` is not in scope: setup of an inner `dyn handler` has no `self` (E2108), and inside an inner `handler M` or inner `provide { ... }`, `self` refers to the inner handler's capability. Outer state is reached by lexical capture of outer bindings.
+- **`self`**: This proposal does not change the rules of `self`. In the operation bodies and the `release` block inside a `provide { ... }`, `self` follows the rules of `self` in a `handler` without fields (`[effect.handler]`): it is the capability of the handler, and can be passed to a parameter of type `use E`. In the setup it is E2108, as in an `init`. The setup of a nested `dyn handler M(a) { ... }` has no `self` either (E2108). In the operation bodies of a nested `handler M { ... }`, and in the operation bodies and the `release` of the `provide` of a nested `dyn handler M(a) { ... }`, `self` is the inner handler. The outer `self` cannot be used anywhere in a nested member, as in an inner handler today; outer state is reached by lexical capture of outer bindings. In a static `handler`, `self` stays as it is. Whether an operation can call another operation of its handler as `self.op(...)` is the subject of emela-lang/spec#115 and emela-lang/spec#118, not of this proposal. What is decided there for a `handler` without fields holds inside `provide` too.
 - **Capability-bound types (E4407, `[type.rules]`)**: A value of a capability-bound type of `E` (`type EnemyId uses Engine`) can be constructed only inside an operation body of a static `handler` implementing `E`, or inside a `provide { ... }` (its operation bodies, its `release` block, and anonymous functions inside them) of a `dyn handler` implementing `E`. Constructing one in the setup before `provide` is E4407, because `self` does not exist yet before `provide`.
-- **`fn name by e` delegation (`[effect.handler]`, `fn-delegation-by`)**: With handler fields removed, no special rule is needed for reading capability fields or value fields through `self` in `by e`. `fn query by inner.query` and `fn find by conn.find_user` follow the ordinary rules for capability operations and method references on lexically captured bindings, and `fn op by self.other_op` is an ordinary capability operation on `self`.
+- **`fn name by e` delegation (`[effect.handler]`, `fn-delegation-by`)**: With handler fields removed, no special rule is needed for reading capability fields or value fields through `self` in `by e`. `fn query by inner.query` and `fn find by conn.find_user` follow the ordinary rules for capability operations and method references on lexically captured bindings. `self` in `e` follows the rules of `self` above.
 
 #### 4. Running a `with` item
 
@@ -370,7 +388,7 @@ The *setup* of a `dyn handler` is its whole body except the `provide` expression
 3. Run the body of the `with` (`body`).
 4. Run the `release` block inside that `provide`, if any.
 5. Release the inner `with` items that enclose the `provide`, from the inside out (`[dyn.with]`).
-6. The result of `body` (a value, an error, a defect, or an interruption) is the result of the `with`, unless step 4 or 5 ends with a defect (`[dyn.defect]`).
+6. The result of `body` (a value, an error, a defect, or an interruption) is the result of the `with`, unless step 4 or 5 ends with a defect (`[dyn.defect]`), or a task of a group whose `with` encloses the `provide` has failed (section 9).
 
 In a `with` of several items, the `body` of an item in steps 3 to 6 is the remaining items initialized after it together with the `with` body.
 
@@ -387,12 +405,12 @@ In a `with` of several items, the `body` of an item in steps 3 to 6 is the remai
 An operation inside `provide { ... }` is a closure. What it takes from outside is what it captures: bound values and capabilities. The caller of an operation cannot be asked for an effect, because the declaration of an operation has no `uses` clause (E1211, `[effect.decl]`), so an operation cannot use an effect by name.
 
 - The body of an operation inside `provide { ... }` MUST NOT use an effect by name (E4301), directly (`log <- Logger`, or `Files.Open(path)` as an item of a `with`), through a function that has the effect in its `uses`, or by opening a handler that requires it. This does not apply to the effects that a `with` inside the body provides.
-- The same holds for a member implementation inside `provide { ... }`, static or `dyn`, as a whole: its setup, its operations and its `release`. The one who opens the member cannot be asked for an effect either, because the declaration of a member has no `uses` clause. The same also holds for a `dyn handler` member implemented directly in a `handler`.
+- The same holds for a member implementation inside `provide { ... }`, static or `dyn`, as a whole: its setup, its operations and its `release`. The one who opens the member cannot be asked for an effect either, because the declaration of a member has no `uses` clause. The same also holds for a `dyn handler` member implemented directly in a `handler`. An unnamed `with` in the setup of a member (`with Logger by log { ... }`) provides its effects to the rest of the setup inside it and to the `release`, not to the operations.
 - A dependency of a member is therefore bound in the setup of the outermost, top-level `dyn handler`, and the member captures it (`LoggedFiles` above). It cannot be bound in the setup of the member: `with log = Logger { ... }` there uses `Logger` by name itself, and is E4301. A static `handler` has no setup, so a handler whose `dyn handler` member has a dependency is a `dyn handler` itself, even when it has no parameters and nothing else to set up, and is opened with parentheses (`with LoggedFiles()`).
 - The host effects (`Io`, `Async`), the host kinds and the `External` of the module are bound without being written. The host is their only provider, for the whole run, and no `with` can replace it (`[effect.host]`), so the provider at the opening `with` and the one at the call are always the same. They cannot be bound with a name (`x = Io` is E4402). The host effects and host kinds of an operation are in `requires(H)`, as if the setup had bound them: the `with` that opens the handler needs them, and the caller of the operation does not. The `External` of the module is bound even earlier, by the declaration of the handler in that module, and is not in `requires(H)` (`[effect.external]`).
 - The setup and `release` of a top-level `dyn handler` MAY use effects by name. They run at a fixed place, the `with` that opens the handler. The unnamed `with` items that enclose them provide their effects, and `requires(H)` has the others.
 - A dependency of a provider is therefore bound in the setup, and captured: `with log = Logger { provide { ... } }` binds the capability that provides `Logger` where the handler is opened. An unnamed `with` that encloses `provide` provides its effects to the setup and to `release`, not to the operations (the rule of a local `fn` inside a `with`, `[effect.with]`); give the item a name to use it in the operations. To call a function that uses the effect by name, or to open a handler that requires it, provide the captured capability to that call or `with`: `with Logger by log { audit(id) }` (`[effect.label]`).
-- As a result, no provider that an operation needs depends on where the operation is called. A `with` in the body of the opening `with` that provides the same effect again does not change what the operations reach.
+- As a result, no provider that an operation needs depends on where the operation is called. A `with` in the body of the opening `with` that provides the same effect again does not change what the operations reach. This rests on the rule for existing `handler` declarations below as well: an operation can capture a capability that such a `handler` provides, and the effects that the operations of that `handler` use by name reach the providers at the `with` that opened it. If they were resolved at the call, what the capturing operation does would depend on where it is called.
 - Wrapping a provider of the effect that the handler implements follows the same rule: `with inner = Console { provide { ... } }`, or a parameter `inner: use Console`.
 
 **Existing `handler` declarations.** The operations of a `handler`, with or without fields, `init` and `release`, and its inner handlers (their `init`, operations and `release`) and static `handler` members keep the current rule: an effect used by name reaches the provider at the `with` that opens the handler, and is in `requires(H)`. For an inner handler this is the `with` that opens the outer handler, not the one that opens the member. In a module that enables `dyn-handler`, W4003 is reported at each such use of an effect that an operation inside `provide` could not use. The `init` and `release` of the top-level `handler` itself get no warning, because the setup and `release` of a top-level `dyn handler` can use effects by name too. The two rules exist side by side until the deprecated forms of `handler` are removed (Compatibility). From then on, the operations of a static `handler` follow the rule of operations inside `provide`.
@@ -413,7 +431,31 @@ An operation inside `provide { ... }` is a closure. What it takes from outside i
 
 #### 9. `Tasks` enclosing `provide`
 
-When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body of the group is the body of the outer `with` that opened the `dyn handler`. A failure of a task interrupts that outer body without being caught by an `escape` inside it, and becomes the failure of the group `with` and thus of the item that opened the `dyn handler`.
+When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body of the group is the body of the outer `with` that opened the `dyn handler`. The rules of `[task.group]` apply to it as they are:
+
+- A failure of a task (an error or a defect) unwinds that outer body from its next suspension point. Neither an `escape` nor an `Exit.attempt` inside the outer body receives it. It becomes the failure of the group `with`, and thus of the item that opened the `dyn handler`.
+- The item ends with the failure also when the outer body ends with a value. This happens when the outer body reaches no suspension point after the task failed, and when the task fails after the outer body has ended: while the `release` inside the `provide` runs, or while the group is released (steps 4 and 5 of section 4).
+- After a task has failed, the group is closed, and a `start` on it is a defect (`tasks were used after they closed`). When an operation of the `dyn handler` calls `start`, and the outer body calls that operation before its next suspension point, the defect is raised at that call. It does not hide the failure of the task: the item ends with that failure, and a defect that reaches the group is a note of it. An `Exit.attempt` around the call receives the defect, and the item ends with the failure of the task all the same, whether the outer body reaches another suspension point, where it unwinds, or ends with a value before that. When the failure of one task is not to stop the others and the outer body, the `dyn handler` uses `Task.Background`, on which a `start` is never a defect (`[task.background]`), or wraps the function of each task with `Exit.attempt`.
+- The `release` inside the `provide` runs before the release of the group (steps 4 and 5 of section 4), so the tasks may still run, and it can wait for one with `join`. When that task has failed, or was interrupted because another task failed, the `join` returns no value and ends the `release` there (`[task.cause]`), so what is written after it does not run. What is written before it runs while the task may still be working. So what a task uses is opened in a `with` that encloses the `with` of the group. It is released after all the tasks have unwound, whether they failed or not:
+
+  ```emel
+  dyn handler AuditFile(path: String) -> Audit {
+    with sink = FileSink(path), lines = Queue(capacity: 16) {
+      with tasks = Tasks() {
+        writer = tasks.start(|| drain(lines, sink))
+        provide {
+          fn record(line) { lines.offer(line) escape { QueueClosed -> () } }
+          release {
+            lines.close()
+            writer.join()
+          }
+        }
+      }
+    }
+  }
+  ```
+
+  `drain` writes what it takes from `lines` to `sink`, until `lines` is closed and empty. The `release` lets `writer` write the lines that are left. If `writer` has failed, the `join` ends the `release`, and `sink` is closed all the same.
 
 ### Typing rules
 
@@ -428,7 +470,7 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
     - the capability sets of the `dyn handler`'s parameters (recorded as `captures(H)` at each opening item, `[type.rules]`),
     - the capability of `self`,
     - the capabilities created by named `with` items enclosing that `provide`.
-  - The `R` of an operation body inside `provide`, and of the setup, the operations and the `release` of a member implementation inside `provide`, MUST contain only host effects and host kinds, once the following are removed: the module's `External`, the capability of `self`, the capability sets of the parameters of the operation, of the member and of the `dyn handler`, and the capabilities that the body captures. Anything else is E4301. The same holds for a `dyn handler` member implemented directly in a `handler`.
+  - The `R` of an operation body inside `provide`, and of the setup, the operations and the `release` of a member implementation inside `provide`, MUST contain only host effects and host kinds, once the following are removed: the module's `External`, the capability of `self`, the capability sets of the parameters of the operation, of the member and of the `dyn handler`, the capabilities that the body captures, and, for the `release` of a `dyn handler` member, the effects that the `with` items of the member enclosing its `provide` provide by name. Anything else is E4301. The same holds for a `dyn handler` member implemented directly in a `handler`.
   - Requirements of nested static `handler` and `dyn handler` members (to any nesting depth) are collected into `requires(H)` of the outermost top-level `handler` or `dyn handler`, so replacing a provider never changes the caller's `R` (`[effect.decl]`).
 - **`External` removal (`[effect.external]`)**: The `External` of module `M` is removed from the `R` of the bodies of top-level `handler`s and `dyn handler`s declared in `M` (including setup, `provide` operations, `release`, and nested static `handler` and `dyn handler` members), and is NOT removed from the types of anonymous functions and local `fn`s written inside them.
 - **Errors `E`**:
@@ -455,12 +497,17 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
   - in a `dyn handler` member of a `handler`: ``= help: make `SystemFiles` a `dyn handler` and bind it before its `provide`: `with x = Logger { provide { ... } }` ``
   - for an effect that comes from a call of a function or from a handler that is opened, also ``= help: then provide it by name where it is needed: `with Logger by x { ... }` ``
 - E1109: `dyn handler`, `provide`, or a static `handler` member written in a module that does not enable `dyn-handler`, with the experimental feature note and help
+- E1101: an `init`, a `release`, or an inner handler with fields or with `:` in the implementation of a static `handler` member, and a `dyn handler` without a body outside the bundled sources (existing code)
+- E1213: type parameters on the implementation of a static `handler` member or a `dyn handler` member (existing code)
+- E2108: `self` in the setup of a `dyn handler` (existing code)
+- E2202 (`[kw.annotation]`): a top-level `dyn handler` without a body is added to what `@intrinsic` can be attached to; on a `dyn handler` with a body or a `dyn handler` member it is E2202
 - E4007: `release` inside `provide { ... }` can fail (existing code)
 - E4011: extended for mismatch between static `handler` member and `dyn handler` member (`dyn handler` member parameter count mismatch uses E3101 and written type mismatch uses E3001, matching `fn` operations)
 - E4016: `release` inside `provide { ... }` uses a capability of `Yield` (existing code)
 - E4017: extended to `suspend` written on a top-level `dyn handler` or a `dyn handler` member implementation
-- E4104 / E4108: parentheses on a static `handler` or static `handler` member (E4104); missing parentheses on a `dyn handler` or `dyn handler` member (E4104 / E4108)
+- E4104 / E4108: parentheses on a static `handler` or static `handler` member (E4104); missing parentheses on a `dyn handler` or `dyn handler` member (E4104 when an argument is needed, E4108 otherwise)
 - E4106: opening a `dyn handler` or static `handler` member outside `with`, `layer`, or the right of `by`
+- E4407: a value of a capability-bound type constructed in the setup of a `dyn handler` (existing code)
 - W3003 (`[module.pub-signature]`): extended to a top-level `pub dyn handler` with a body that omits `fails` when its inferred `E` is non-empty, with an automatic quick fix
 - W3203 (`[error.fails]`): extended to the `E` of a `pub dyn handler`. For it and for a `dyn handler` member, which return no value, the help is only ``= help: turn it into a named error with `escape` ``
 - Retired upon stabilization (after one minor version of deprecation warnings): E4005, E4006, E4014, E4015, and deprecation warnings then errors for `handler` with fields/`init`/`release`, parenthesis-form `handler` members in `effect`, and handler member expressions in `init`
@@ -474,7 +521,7 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
   - On stabilization: W4003 in all modules, for as long as the deprecated forms of `handler` are accepted.
   - When those forms are removed: the use is a compile error (E4301).
 - How much code this concerns: on 2026-12-29, 8 of the 22 handlers with a body in the standard library (`TestConsole`, `TestClock` and the other `Test*` handlers, which record into `State`) and 58 of 119 handlers in 12 published libraries and applications use an effect other than a host effect by name in an operation. Of these, 8 and 24 are static `handler`s, which become `dyn handler`s and get parentheses at their opening sites; the others have fields, `init` or `release`, and are rewritten in any case. The other `handler`s of a static form are unaffected. W4003 also reports the `init` and `release` of an inner handler. That does not change the numbers: none of these 141 handlers is an inner handler that uses such an effect by name in its `init` or `release` only.
-- On stabilization, existing `handler`s with fields/`init`/`release`, parenthesis-form `handler` members, and handler member expressions in `init` are deprecated with warnings for one minor version and removed in the next minor version, together with `[data.type]` field/update rules for handlers with fields, `[trait.decl]` `Self(...)` handler values, and nominal handler value types (`[lsp.hover]`).
+- On stabilization, existing `handler`s with fields/`init`/`release`, parenthesis-form `handler` members, and handler member expressions in `init` are deprecated with warnings for one minor version and removed in the next minor version, together with `[data.type]` field/update rules for handlers with fields, and `[trait.decl]` `Self(...)` handler values. The declarations of the built-in handlers and of the handler members of the built-in effects change to the dynamic form first ("Built-in `dyn handler`"). No program that uses them changes.
 - Mechanical rewrites (LSP quick fix candidates):
   - `handler H(f: T): E { init(a) { S; Self(f: e) } release { R } fn op(...) { B } }` -> `dyn handler H(a) -> E { S; f = e; provide { fn op(...) { B[self.f := f] } release { R[self.f := f] } } }` (when `init` returns `Self(...)` across branches, bind the branch result or place `provide` in each branch; a fieldless `handler H: E { release { R } fn op(...) { B } }` without `init` rewrites to `dyn handler H() -> E { provide { fn op(...) { B } release { R } } }`).
   - `handler M(a): E` in `effect` and its inner handler -> `dyn handler M(a) -> E` and `dyn handler M(a) { ... }`. An effect that the inner handler uses by name, in its `init`, an operation or its `release`, is bound by the outer handler, as the item on an effect `X` used by name describes.
@@ -543,3 +590,5 @@ When a `Tasks` `with` inside a `dyn handler` body encloses a `provide`, the body
 ## Open questions
 
 ## Decision
+
+Approved by Allianaab2m.

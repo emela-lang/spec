@@ -1,11 +1,14 @@
 ---
 title: "Provide an effect or a label in a with: `X by S`"
 authors: [Allianaab2m]
-status: draft
+status: accepted
 issue: emela-lang/spec#19
 touches: [module.resolution, effect.use, effect.with, effect.layer, effect.label, type.rules, trait.builtin, kw.contextual, grammar.decl, grammar.expr, glossary.terms, lsp.hover, lsp.completion, diag.list, open.next]
 requires: []
 related: [named-item-not-by-name, handler-member-gaps, item-parentheses, layer-parameters]
+pr: 74
+decided: 2026-12-29
+implementation: emela-lang/emela#1557
 ---
 
 # Provide an effect or a label in a with: `X by S`
@@ -214,3 +217,33 @@ Other proposals:
 ## Open questions
 
 ## Decision
+
+Adopted by Allianaab2m without the approval of the language's author or of two members of the Core team. Approved by somnicattus.
+
+somnicattus:
+
+`9144178` を読み，`spec/` の関連節と突き合わせました．`X by S` と `E by L` への整理，項目ごとの「自分の effect」の規則，ホスト effect と `X by X` の診断，`x = Console` の E4105 を含め，前のレビューの点はすべて反映されています．全体の設計も一貫しており，賛成です．approve します．
+
+採択を止めるものではありませんが，細かい点がいくつかあります（採択後や実装時でも構いません）．
+
+## 細かい点（採択を止めない）
+
+1. **`[effect.label]` の capability の型の書き方**: 「a variable, `self`, or a field reached from one of them, whose type is `use E` or `use E + ...`」は，複数の effect を持つ capability（`c: use Clock + Console` に対する `with Console by c`）で `E` が先頭に限られるように読めます（CodeRabbit の指摘と同じです）．また handler 内の `self` の型は `[effect.handler]` では handler の型自身とされています．「`E` を含む `use E1 + ... + En`（あるいは `E` を実装する handler 内の `self`）」のように書いておくと曖昧さがなくなります．
+2. **ホスト effect・host kind・`External` を単独項目や名前付き項目に書いたときの help（`[diag.list]` の E2106・E4105）**:
+   - E2106 の ``only the host provides `Async` `` は「written on the left of `by`」に限られているため，単独で `with Async { ... }` や `with ProcessHost { ... }` と書いた場合が「an effect ... written as an item of a with on its own」に当たり，``list a handler of `Async`, or write `Async by ...` ``（どちらも E4003・E2106 になる形）を勧める形になります．単独の項目も `only the host provides` の対象にすると揃います．
+   - E4105 の ``= help: write `audit <- AuditLog` in the body`` も，ホスト effect・host kind・`External` を名前付きで書いたとき（`with x = Async`）に当てはめると，`x <- Async` は E4402 になります（`emela` 0.30.0-dev+8331f51 で `a <- Async`・`p <- ProcessHost` が E4402 であることを確認済み）．これらを E2106 に倒すか，help を外す形が安全です．
+3. **`[lsp.completion]` の `by` と `use` の直後の候補**:
+   - `by` の直後に挙げられているのは `E` を実装する handler・`E` とそのラベル・型が `E` の capability である変数ですが，handler member を開くための effect・ラベル・capability（`Files.Open(...)`・`fs.Open(...)`）と，handler・impl 内の `self` が抜けています．
+   - 「Right after `use` and `uses`: effects only」は，`use L` が E2106 になることで `use`（capability 型，ラベルを除く）と `uses`（ラベルを含む）で候補が分かれるようになります．
+4. **残った表現と軽微な点**:
+   - `[effect.decl]` の「Opening a handler member (..., `L by E.M(arguments)`, ...)」と「This includes the items `L by H(...)`」は，対象が `X by ...` に広がったので `X by ...` にしておくと `E by H(...)` が外れて見えません．`[effect.state]` の「from the underlying effect of a label (`Hits by State(0)`)」も，左が effect の場合（`State[Int] by State(0)`）を含みます．
+   - `[effect.label]` の冒頭例の `with SystemConsole, AuditLog by FileLog, DebugLog by Console { report() } # SystemConsole serves DebugLog` は 100 文字を超えており，`emela fmt` では `{ report() }` が 3 行に折り返されます．
+   - `[effect.with]` の E4105 の説明に残る例（`with AuditLog by Console { audit <- AuditLog; ... }`）は `x = AuditLog by Console` が E4105 だったときのものです．`x = Console`・`x = AuditLog` への直し方としては `with` なしで effect alias を書く例の方が合います．また E1101 の `x = AuditLog by FileLog` 向け help（``write `x = FileLog` ``）は，右が effect（`x = Console` → E4105）や capability（`x = log` → 構文エラー）のときはそのまま通らない形になります．
+   - 同じ `with` に `with Console by H(), SystemConsole` のように `X by S` の後に同じ effect の項目が並んだとき（E4204 にはならない），上書きされた `X by S` の init・引数・`captures` が外れるか，また本体が `SystemConsole` 経由で `Console` を使うときに W4201 が出るかが，`[effect.with]`・`[effect.label]` の文面からはやや読み取りにくいです．
+
+## 確かめて問題がなかったこと
+
+- `origin/main`（`51421ff`）との衝突はなく（`git merge-tree`），CI（`check`・`label`）も通過している．
+- `with Console by self`・`with Console by self.inner` は，`[effect.handler]` の `self` の扱いと `[type.rules]` の `requires(H)`（`self` とフィールドの capability 集合を除く）と整合する．
+- `with Engine by eng` や `with Tasks[...] by g` の中で返る capability-bound type は，`[effect.escape]` により名前 `Engine`・`Tasks` がこの `with` の capability と数えられるため外へ漏れず（E4405），健全性が保たれる．
+- 組み込みの effect と同名の handler（`State(0)` と `State[Int]`）は，括弧の有無で `by` の右でも区別できることを `emela` 0.30.0-dev+8331f51 で確認した．

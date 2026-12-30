@@ -15,7 +15,7 @@ This appendix defines the externally visible behavior of the `emela` command. `e
 - The exit code is as follows.
   - 1 if the diagnostics include an error. 0 if there are only warnings.
   - When `run` reaches the program, the exit code of the program: 0, or the value of the `ExitCode` that `main` returned (`[dyn.error]`), when main ends with a value; 1 for an error (14.3); 101 for a defect (7.5); 141 for a write to a closed standard output (`[api.std.process]`).
-  - 128 + the signal number when stopped by a signal.
+  - 128 + the signal number when stopped by a signal. On Windows, where a process is not stopped by a signal, the exit code that Windows reports for the program.
 
 Experimental features:
 
@@ -46,6 +46,7 @@ Starting the program:
 - Before starting the program, `run` writes one line ``running `<command>` `` to standard error, for every build target. The line comes after the diagnostics and before any output of the program. It is not written when the program is not started (an error in the diagnostics, the JS host too old (E9101), or wasmtime too old (E9101)). When the command is written but cannot be started (the JS host or the executable not found), the diagnostic about it follows the line.
 - `<command>` is the program that is started followed by its arguments, separated by single spaces: the JS host with its options for `js`, the executable `main` for `native`, and wasmtime with its options for `wasm` (`[target.wasm.output]`), each followed by the arguments after `--`.
 - Each word is written as is when it is not empty and consists only of ASCII letters, digits and the characters `-_./=:@%+,`. Otherwise it is enclosed in single quotes, and each `'` inside it is written as `'\''`. Pasting the line into a POSIX shell starts the same command.
+- The rule above is the same on every platform. Paths that the command builds (the entry module, `main.wasm`, the executable) are written with `/` as the separator.
 - For `js`, the command is the JS host followed by the path of `main.mjs`, or of `serve.mjs` for an HTTP service (``running `node target/emela/js/main.mjs` ``).
 
 Running the program (JS):
@@ -127,7 +128,7 @@ Running:
 - The Pome section reports the values in effect of `EMELA_POMEPROXY` and `EMELA_POMESUMDB`, the number of prefixes in `EMELA_POMEPRIVATE` (`[module.pome]`), and whether git starts. The prefixes themselves are not written, so that the output can be pasted into a public report. git is required when `EMELA_POMEPRIVATE` is set or when `direct` is the only entry of `EMELA_POMEPROXY`. The userinfo part of a URL (`user:token@`) is written as `***@`. Nothing is fetched and no proxy is contacted.
 - Output without `--format`, written to standard output:
   - The first line is the same as `emela --version`. When `EMELA_LIB_DIR` is set (`[cmd.lib-dir]`), it is followed by a line `EMELA_LIB_DIR=<value>`. Then a blank line.
-  - For each target in the order `js`, `native`, `wasm`, a line with the target's name, followed by ` (required)` when required. Under it, one line per program, indented by two spaces: `ok`, `missing`, `too-old` or `failed`, then the program's name and version and the executable resolved in parentheses, or a sentence that names the target and the program that it lacks. A program that fails is followed by a line with the help of the diagnostic that the command using it would report (E9101, E9101, E9101), aligned with the sentence.
+  - For each target in the order `js`, `native`, `wasm`, a line with the target's name, followed by ` (required)` when required. Under it, one line per program, indented by two spaces: `ok`, `missing`, `too-old` or `failed`, then the program's name and version and the executable resolved in parentheses, or a sentence that names the target and the program that it lacks. A program that fails is followed by a line with the help of the diagnostic that the command using it would report (E9101), aligned with the sentence.
   - Then a blank line and the Pome section in the same form.
   - Color is used under the same conditions as diagnostics (`[diag]`). When it is, the first of the two spaces before `ok` is written as `✓`, and the first of the two spaces before `missing`, `too-old` and `failed` as `✗`. Without color, the lines are as described above.
 - With `--format json`, the command writes one JSON object to standard output instead:
@@ -205,7 +206,7 @@ Inputs:
 
 Output of `emit`:
 
-- `emit` reports the diagnostics that `emela build` (with `--tests`, `emela test`) with the same options reports before it starts another program. They MAY include errors that `check` does not report.
+- `emit` reports the diagnostics that `emela build` (with `--tests`, `emela test`) with the same options reports before it starts another program. They can include errors that `check` does not report.
 - `emit` writes the files that `emela build` with the same `--target` and `--out-dir` writes before it starts another program. The defaults of both options are those of `build`. For a library-only project it writes nothing, as `build` does.
 - `--require-main` reports an entry without `main` as `emela run` does (E2009).
 - `--tests` writes the program that `emela test` writes instead, to the output directory of `[cmd.test.out-dir]` by default, on any target. `--filter <text>` selects the tests whose names contain the text (`[test.command]`). The program writes its results as in `[cmd.test.events]`.

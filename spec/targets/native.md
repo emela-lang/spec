@@ -5,7 +5,7 @@ The native target makes an executable for the machine that runs the compiler. Th
 - The meaning of numbers and strings follows `[target.number]` and `[target.string]`. `+`, `-`, `*` and unary minus on Int and Int64 wrap around in two's complement, `+`, `-` and `*` on UInt8, UInt and UInt64 wrap around modulo 2^n, and `-2147483648 / -1` also wraps around (the remainder is 0).
 - External functions are declared with `@external(c, ...)`, and host functions are written in the form of `[ext.c-host]`. The language of the native target is `c` (`[ext.decl]`).
 - The C library of the OS is a dependency of every executable. The compiler does not read C headers and does not carry definitions of the types of the C library; the C compiler resolves them.
-- The emitted C and the runtime include only headers of C11 and of POSIX.1-2008. The bundled C sources of std MAY use headers specific to one OS, guarded so that each source compiles on every supported platform (`[target]`).
+- The emitted C and the runtime include only headers of C11 and of POSIX.1-2008. The bundled C sources of std MAY use headers specific to one OS, guarded so that each source compiles on every platform that the native target supports (`[target]`).
 - Differences between operating systems are confined to C sources. Only boundary types (12.4) cross the boundary between Emela and C, so a structure, a macro or a constant of the C library never reaches Emela code. Emela source has no construct that depends on the OS, and a program has the same meaning on every supported platform.
 - `c`, the name of the native target before 0.28, is an unknown target since 0.29, in `--target`, `[build].target` and `[pome].targets`.
 
@@ -50,11 +50,13 @@ The native target makes an executable for the machine that runs the compiler. Th
 
 ## 16.7.4 Constructs not supported yet `[target.native.unsupported]`
 
-Only the functions reachable from the entry point are checked. Unreachable ones are not a compile error even if they contain unsupported constructs.
+Only the entry point and the functions reachable from it are checked. For `emela build` and `emela run`, an exported fn is an entry point, as main is (`[ext.export]`); for `emela test`, only the test functions are. Unreachable ones are not a compile error even if they contain unsupported constructs.
 
 - An external function that takes or returns a callback is E5201. The message is ``external function `f` takes a callback, which target `native` does not support yet`` (`returns a callback` when it returns one).
 - An external function without `@external(c, ...)` (the language of the native target, `[ext.decl]`) is E5001 if it is reachable from the entry point. One that is emitted without being reachable is a defect (``external function `f` is not available on this target``) when called (`[ext.decl]`).
 - HTTP services (`[lib.http-service]`). `@entry(Http.serve)` is a compile error when the target is `native` (E5203).
+- An external function, or an exported fn, that takes or returns a type that contains an Array is E5204 (`[ext.boundary]`).
+- An exported fn with Async in its R is E5202, and one that takes or returns a function is a compile error with no code (`[target.native.export]`).
 
 ## 16.7.5 Event loop `[target.native.event-loop]`
 

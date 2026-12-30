@@ -1,7 +1,7 @@
 ---
 title: "A named item binds the capability that provides an effect by name"
 authors: [somnicattus]
-status: accepted
+status: implemented
 issue: emela-lang/spec#19
 touches: [grammar.decl, effect.with, effect.use, effect.handler, effect.escape, effect.label, effect.host, effect.external, type.rules, dyn.with, module.resolution, task.group, task.background, glossary.terms, lsp.code-action, diag.list]
 requires: []

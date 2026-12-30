@@ -1,7 +1,7 @@
 ---
 title: Tail position in escape arms
 authors: [somnicattus]
-status: accepted
+status: implemented
 issue:
 touches: [fn.loop, diag.list]
 requires: []

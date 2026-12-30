@@ -1,7 +1,7 @@
 ---
 title: emela lint, which applies the quick fixes of the language server
 authors: [Allianaab2m]
-status: accepted
+status: implemented
 issue:
 touches: [cmd, cmd.lint (new), module.pub-signature, lsp.project, lsp.code-action, diag, diag.list]
 requires: []
