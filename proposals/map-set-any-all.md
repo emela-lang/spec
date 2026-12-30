@@ -1,7 +1,7 @@
 ---
 title: any and all for Map and Set
 authors: [Alliana]
-status: accepted
+status: implemented
 issue:
 touches: [api.std.map, api.std.set]
 requires: [each]
@@ -90,7 +90,7 @@ Add the rows, after `each`:
 
 ## Diagnostics
 
-- [x] None.
+- None.
 
 ## Compatibility
 

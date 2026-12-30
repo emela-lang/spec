@@ -141,7 +141,7 @@ Add after the table:
 
 ## Diagnostics
 
-- [x] New: E0443, Bytes at the boundary of an external function or an exported fn on the `c` target.
+- New: E0443, Bytes at the boundary of an external function or an exported fn on the `c` target.
 
 ## Compatibility
 

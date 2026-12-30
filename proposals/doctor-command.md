@@ -143,7 +143,7 @@ Replace the second sentence of the introduction:
 
 ## Diagnostics
 
-- [x] No new diagnostic codes. The results are a report on standard output, not diagnostics.
+- No new diagnostic codes. The results are a report on standard output, not diagnostics.
 
 ## Compatibility
 

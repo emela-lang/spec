@@ -1,6 +1,6 @@
 # 12. External functions `[ext]`
 
-A host function is declared as a fn with `@external` and no body. One with side effects adds the External of its module to R, which only the handlers of that module remove (`[effect.external]`). This way, every side effect goes through a named effect.
+A host function is declared as a fn with `@external` and no body. One with side effects adds two effects to R: the External of its module, which only the handlers of that module remove (`[effect.external]`), and the host effect `Io`, which only the entry provides (`[effect.host-access]`). This way, every side effect goes through a named effect, and a function that reaches the host says so in its type.
 
 `@external` is a last resort. The way out to the host is the job of the effects in the platform layer of std (15.2). Libraries and applications are written on top of them in pure Emela, so that they run with the same meaning on both JS and WASM. The `@external` functions of a Pome used as a dependency can be used only when the Pome being built allows them in `[external]`, and the dependency shows them to the outside as effects ("Pomes that touch the host" in 4.7). Host features that most programs use are added to std as platform effects or as value types (Socket, Bytes, and so on). A feature that only a particular host has (Cloudflare Workers, for example) goes in a target-specific Pome.
 
@@ -13,7 +13,7 @@ fn console_log(msg: String) -> ()
 @external(js, "Math.sin")
 @external(wasm, "env", "sin")
 @external(c, "sin")
-fn sin(x: Float) -> Float uses {}
+pure fn sin(x: Float) -> Float
 
 @external(js, "./http_ffi.mjs", "fetchText")
 @external(wasm, "wasi:http/client", "fetch")
@@ -21,8 +21,10 @@ suspend fn fetch_text(url: String) -> String
 ```
 
 - The parameter types and the return type are always written. The compiler cannot see inside the function, so it does not infer them.
-- A type parameter of an `@external` fn follows the rule of `[fn.decl]` for type parameters that do not appear in the type (W3002). Type parameters do not exist at run time, so one that does not appear in the type distinguishes nothing on the host side either.
-- An `@external` fn MAY be pub. Where another module refers to it, it has the External of the module that declares it, not of the referring module (`[effect.external]`), so one that adds External is called only inside the handlers of its module. Other modules reach the host through those handlers, or through an effect and a handler that the module declares for them. An external function declared with `uses {}` that is not a `suspend fn` can be called directly by other modules when it is pub.
+- `pure` before `fn` declares that the external function has no host side effects: it reads and changes nothing outside the program, and its result depends only on its arguments (`[ext.call]`). Such a function is called a pure fn. `pure` is written only on an external function that is not a `suspend fn`. Written on an fn with a body, on an fn without `@external`, or together with `suspend`, it is a compile error (E5005). A pure fn has no uses clause (E5002).
+- Until the minor version after the one that adds `Io` (`[effect.host-access]`), `uses {}` written on an external function that is not a `suspend fn` declares a pure fn, and is reported with the warning W5001. From that version, it is a compile error (E5002). The formatter rewrites it as `pure fn` (`[fmt.signature]`).
+- A type parameter of an `@external` fn follows the rule of `[fn.decl]` for type parameters that do not appear in the type (W3002). Type parameters do not exist at run time, so one that does not appear in the type distinguishes nothing on the host side either. Where an `@external` fn is referred to, the type given to each type parameter that appears in its type MUST be a boundary type (`[ext.boundary]`); otherwise it is a compile error at the reference (E5006). The check is made after the types of the definition that contains the reference are inferred. A type parameter of that definition is not a boundary type, whether it is written (`fn keep[A](x: A) { stash(x) }`) or made by generalization (`const STASH = stash`, `[type.inference]`), and neither is `Self` in a trait: each can stand for a type that is not a boundary type where the definition is referred to, and that reference is not checked again.
+- An `@external` fn MAY be pub. Where another module refers to it, it has the External of the module that declares it, not of the referring module (`[effect.external]`), so one that adds External is called only inside the handlers of its module. Other modules reach the host through those handlers, or through an effect and a handler that the module declares for them. A pure fn can be called directly by other modules when it is pub.
 - One `@external` is written per language. A fn MAY have annotations for several languages. Two annotations for the same language on the same fn is a compile error (E1302).
 - The arguments of `@external` on a fn have the form `(language, "name")` or `(language, "file", "name")` only (E1301). The language names the language of the code that is linked with: `js`, `wasm` or `c` (E1303). The strings cannot contain interpolation.
 - Each build target uses one language. An annotation takes effect when its language is the language of the build target.
@@ -36,7 +38,7 @@ suspend fn fetch_text(url: String) -> String
 - If the first argument of `@external` on a fn is not a name, the remaining arguments of that annotation are not checked. An annotation whose arguments could not be parsed (one with a syntax error) is not checked for the form of `@external`.
 - An unknown language name gives only E1303 and is not counted as a duplicate of the same language (E1302). For a duplicate, E1302 is reported on the language name of the second and later annotations.
 - The strings of `@external` MAY be multiline strings.
-- A fn with no annotation for the language of the build target is a compile error (E5001) only when it is reachable from the entry point (main for `emela build` and `emela run`, the test functions for `emela test`). When a handler is written in a with, the fns called from the bodies of its init and release become reachable. A fn called from an operation body becomes reachable only when that operation is called or used as a value somewhere in reachable code (effects with different type arguments are different effects, as in `[effect.decl]`: calling `put` of `Store[String]` does not make the `put` of a handler for `Store[Int]` reachable). Unreachable fns are not checked, so even though the bundled `SystemConsole` has only a JS `@external`, reading it in a WASM build is not a compile error as long as it is not used. Writing `with Platform` still builds for a target that has no annotation for Http, as long as Http is not used.
+- A fn with no annotation for the language of the build target is a compile error (E5001) only when it is reachable from the entry point (main and the exported fns, 12.7, for `emela build` and `emela run`; the test functions for `emela test`). When a handler is written in a with, the fns called from the bodies of its init and release become reachable. A fn called from an operation body becomes reachable only when that operation is called or used as a value somewhere in reachable code (effects with different type arguments are different effects, as in `[effect.decl]`: calling `put` of `Store[String]` does not make the `put` of a handler for `Store[Int]` reachable). Unreachable fns are not checked, so a fn with only a JS `@external` is not a compile error in a WASM build as long as it is not reachable. Writing `with Platform()` still builds for a target that has no annotation for Http, as long as Http is not used.
 - In a library-only project (4.1), the external functions reachable from public functions are checked instead of those reachable from an entry point.
 - This check runs in build, run and test. `emela check` and the LSP do not choose a target, so they do not run this check.
 - An external function that is emitted without being reachable (copied out of a public fn) and has no annotation for the language of the build target is a defect when called.
@@ -49,21 +51,19 @@ suspend fn fetch_text(url: String) -> String
 
 | Declaration | Meaning | What a call adds to R |
 |---|---|---|
-| `uses {}` written explicitly | Declares that the function is pure | Nothing |
-| `uses` omitted | Has host side effects | The External of its module (`[effect.external]`) |
-| host kinds in `uses` (`uses { ProcessHost }`) | Has host side effects, and works only on that kind of host (`[effect.host-kind]`) | The External of its module, and those host kinds |
-| `suspend fn` | Needs to wait for completion | Async, the External of its module (even with `uses {}`), and the host kinds in its uses |
+| `pure fn` | Has no host side effects (`[ext.decl]`) | Nothing |
+| `fn` with `uses` omitted | Has host side effects | `Io` (`[effect.host-access]`) and the External of its module (`[effect.external]`) |
+| `fn` with host kinds in `uses` (`uses { ProcessHost }`) | Has host side effects, and works only on that kind of host (`[effect.host-kind]`) | `Io`, the External of its module, and those host kinds |
+| `suspend fn` | Needs to wait for completion | Async, `Io`, the External of its module (even with `uses {}`), and the host kinds in its uses |
 
-- The compiler cannot verify that a `uses {}` declaration is correct. The person who declares it is responsible for it.
-- Every external function, except one declared with `uses {}` that is not a `suspend fn`, has in its type the External of the module that declares it (`[effect.external]`). External is not written in its uses clause.
-- An external function can be called and referred to anywhere. What it requires is in R: External, which only the bodies of the handlers of the module remove, and the host effect Async and the host kinds, which only the entry provides. A function value that refers to it can be carried wherever its type allows, and called only where its R is provided, so only inside the handlers of the module when it adds External (`[effect.external]`).
-- An external function declared with `uses {}` that is not a `suspend fn` adds nothing, and can be called anywhere.
-- An external function declared as `suspend fn` adds External and Async even when `uses {}` is written.
-- An external function declared as `suspend fn` corresponds to a function that returns a Promise in JS, and to an async import in WASI. The calling fiber suspends until completion.
-- In JS, the runtime adds an `AbortSignal` as the last argument of an external function declared as `suspend fn`. It aborts when the waiting fiber is interrupted. When an implementation of a suspend fn operation is waiting on an external function and the caller is interrupted before resume, the runtime also unwinds the implementation and aborts. After resume, the implementation does not wait (E4305). This is for stopping network requests and timers (without it, even if the result is discarded, the requests and timers stay in the host event loop and the process does not exit). A function that does not use the signal MAY ignore it. Interruption stops only waits of this form. A handler that resumes later from a callback is not stopped (discarded continuations in 14.5). The bundled handlers (including `sleep` of SystemClock) are written in this form.
-- In JS, a returned value that is not a Promise is treated as a resolved value. A rejected Promise is a defect, the same as an exception thrown by the call (12.5).
-- In C, an external function declared as `suspend fn` is written so that it reports completion later (12.6).
-- The uses clause of an external function contains only host kinds (`[effect.host-kind]`), or nothing. Anything else, including Async, another effect and a set type parameter, is a compile error (E5002). Suspension is declared with `suspend fn`, not with Async.
+- The compiler cannot verify that a pure fn has no host side effects. The person who declares it is responsible for it.
+- Every external function, except a pure fn, has in its type `Io` and the External of the module that declares it (`[effect.external]`). Neither is written in its uses clause.
+- An external function can be called and referred to anywhere. What it requires is in R: External, which only the bodies of the handlers of the module remove, and the host effects Async and `Io` and the host kinds, which only the entry provides. A function value that refers to it can be carried wherever its type allows, and called only where its R is provided, so only inside the handlers of the module when it adds External (`[effect.external]`), and only where `Io` is allowed (`[effect.host-access]`).
+- A pure fn adds nothing, and can be called anywhere.
+- An external function declared as `suspend fn` adds External, `Io` and Async even when `uses {}` is written.
+- A call of an external function declared as `suspend fn` is three exchanges with the host: the runtime asks the host to start an operation, asks it to cancel the operation when the waiting task is interrupted, and is told by the host that the operation is done, with its result. The calling task waits until then. Their form is in `[target.js.abort]` for JS and in 12.6 for C.
+- A host that drops an operation without telling that it is done makes global exhaustion (`[dyn.suspend]`).
+- The uses clause of an external function contains only host kinds (`[effect.host-kind]`), or nothing. Anything else, including Async, `Io`, another effect and a set type parameter, is a compile error (E5002). Suspension is declared with `suspend fn`, not with Async, and host side effects by leaving out `pure`, not with `Io`. A pure fn has no uses clause, not even an empty one (E5002).
 
 ## 12.3 Host types `[ext.host-type]`
 
@@ -79,17 +79,18 @@ An `@external type` with no fields is an opaque type that represents a host obje
 
 ## 12.4 Boundary types `[ext.boundary]`
 
-Only the following types can be used for the parameters and the return value of an external function.
+Only values of the following types cross the boundary between the program and the host. The type of each parameter and the return type of an external function MUST be a boundary type; otherwise the declaration is a compile error (E5006). In the declaration, a type parameter of the external function counts as a boundary type, since the type given to it is checked where the function is referred to (`[ext.decl]`).
 
 - Int, Int64, UInt8, UInt, UInt64, Float, Bool, String, Bytes (`Std.Bytes`), `()`
-- `Array[A]` (`Std.Array`), where `A` is a boundary type other than a function type (so `Array[Array[Int]]` and `Array[Bytes]` are boundary types)
-- Types declared with `@external type`
-- Function types made only of the types above (callbacks)
+- `Array[A]` (`Std.Array`), where `A` is a boundary type (so `Array[Array[Int]]` and `Array[Bytes]` are boundary types)
+- Types declared with `@external type`, whatever their type arguments are (a value of one is a host object, and holds no value of its type arguments that the program can take out without an external function)
 
-List and user-defined types cannot be passed directly. They are converted inside a handler.
+No other type is a boundary type: not a List, a tuple, a user-defined type, a capability type (`use E`) or a function type, whatever it contains. Such a value is converted to boundary types inside a handler.
 
-- The R of a function type in a boundary type (a callback) MUST NOT contain anything other than the host effect Async (`[effect.host]`), host kinds (`[effect.host-kind]`) and, for a function passed at a call of the external function, the External of the module of the external function (`[effect.external]`). A hidden set variable is taken as empty. Passing a function whose R contains an effect is a compile error (E5003). The R MUST NOT contain a capability either, since the host may keep the callback and call it after the with of the capability has ended (E5003). A parameter of an external function marked `@borrowed` (the host holds the callback only during the call) may take a callback whose R contains capabilities. `@borrowed` can be written only on a parameter of function type of an external function (E5004).
-- The parameters and return value of a function passed as a callback are treated the same as the parameters and return value of an external function (a String received from the host is normalized as in 12.5).
+- A function of the program is not given to the host, and the host does not give one of its functions to the program.
+  - To take what happens on the host, the program waits for it with an `@external suspend fn` (`[ext.call]`), and calls its own functions for it. Such a call takes only what happens while it waits: what happens while the program is not waiting is kept by the code on the host side (in a queue, for example) and given to the next call, or it is lost.
+  - To use a function of the host, the program holds it as a value of a host type (`[ext.host-type]`), and calls it through an external function.
+  - An answer that the host needs while it delivers an event, before the program can run, is written on the host side.
 - An external function that returns `()` discards the host's return value and returns `()`.
 - A Bytes received from the host is copied when it crosses the boundary, so a later change to the host's buffer does not change the Bytes, and the Bytes does not keep the rest of a larger host buffer alive. A Bytes passed to the host MUST NOT be modified by the host; if it is, the behavior is unspecified. Whether the runtime passes its own buffer or a copy is implementation-defined.
 - An Array received from the host is copied when it crosses the boundary, and each element is converted as a value of type `A` received from the host would be (a String element is normalized as in 12.5, and a nested Array is copied by this rule). A later change to the host's array does not change the Array. An Array passed to the host MUST NOT be modified by the host; if it is, the behavior is unspecified. Whether the runtime passes its own array or a copy is implementation-defined.
@@ -109,13 +110,12 @@ For the language `c`, the types map to C types by the following table.
 | `()` | Not a parameter | `void` |
 | Bytes | `const uint8_t *data, size_t len` (two parameters) | `em_bytes` |
 | `@external type` | `void *` | `void *` |
-| Function type | None (E5201) | None (E5201) |
 
 - A host function MUST be defined with external linkage. The emitted C declares host functions with the prototypes this table determines. Parameters are in the order of the declaration, and a function with no parameters takes `(void)` (`void host(void)`).
 - The emitted C includes only the runtime header, so a host function whose name is the same as a declaration in a standard C header does not cause conflicting declarations.
 - A String is passed to C as a pointer to its NUL-terminated UTF-8 bytes. The memory is owned by the runtime: the host MUST NOT modify or free it, and the pointer is valid until the host function returns, and for an external function declared as `suspend fn`, until the task completes (12.6). A task that is canceled still completes, so the pointer is valid until that completion. If the C side uses the string after that, it copies the string. Whether the runtime passes its own bytes or a copy is implementation-defined.
 - When the string contains U+0000, it is a defect before the call (a C string cannot represent it). In this case the host function is not called, and the message is `a string passed to C contains U+0000`.
-- A String received from C is copied into an Emela string, and freed with `free` right after the copy. Sequences that are not valid UTF-8 are replaced with the replacement character (U+FFFD) (the same idea as the normalization in 12.5). The replacement is one replacement character per maximal subpart of an invalid sequence. A returned NULL is a defect. The message is ``external function `f` returned NULL`` (`X` is the name of the external function).
+- A String received from C is copied into an Emela string, and freed with `free` right after the copy. Sequences that are not valid UTF-8 are replaced with the replacement character (U+FFFD) (the same idea as the normalization in 12.5). The replacement is one replacement character per maximal subpart of an invalid sequence. A returned NULL is a defect. The message is ``external function `f` returned NULL`` (`f` is the name of the external function).
 - A Bytes parameter takes two C parameters in its position: a pointer to its first byte and the number of bytes. For the empty Bytes, `len` is 0 and `data` MAY be NULL. The bytes are owned by the runtime: the host MUST NOT modify or free them. They are valid for as long as the pointer of a String parameter is (above). Whether the runtime passes its own bytes or a copy is implementation-defined.
 - A Bytes is returned as `em_bytes`, a struct declared in `emela.h` (12.6), which a `.c` file whose host function returns Bytes includes:
 
@@ -128,8 +128,7 @@ For the language `c`, the types map to C types by the following table.
 
 - A returned `em_bytes` is copied into a Bytes, and `data` is freed with `free` right after the copy. `data` is allocated with `malloc`, or is NULL when `len` is 0. A NULL `data` with a `len` greater than 0 is a defect, with the message ``external function `f` returned NULL``. A `len` greater than 2^31 - 1, the largest size of a Bytes, is a defect, with the message ``external function `f` returned more bytes than a Bytes can hold``; the runtime frees `data` in this case too.
 - A C type not in the table, such as `int` or `uint16_t`, is converted to a type in the table by a small function written on the C side. The compiler does not guess the width of integers.
-- The native target does not support parameters and return values of function types. When the build target is `native` and an external function reachable from the entry point takes or returns a callback, it is a compile error (E5201). The form of callbacks (a pair of a function pointer and a context) and how long the C side can keep them are decided in 18.1 #38.
-- The native target does not support Array at the boundary yet. When the build target is `native` and an external function reachable from the entry, or an exported fn, takes or returns a type that contains an Array (`Array[Bytes]` included), it is a compile error (E5204). The C form of an Array is decided together with callbacks (18.1 #38).
+- The native target does not support Array at the boundary yet. When the build target is `native` and an external function reachable from the entry, or an exported fn, takes or returns a type that contains an Array (`Array[Bytes]` included), it is a compile error (E5204). The C form of an Array is not decided yet (18.1 #58).
 
 ## 12.5 Exceptions and failures `[ext.exception]`
 
@@ -137,7 +136,6 @@ For the language `c`, the types map to C types by the following table.
 - An exception thrown by host code outside a call of an external function (for example in a timer callback after the call returned) is also a defect, with the same message. It ends the launch as a defect (`emela run` exits with 101, and a test ends as a defect).
 - `fails` cannot be written on the declaration of an external function. A result to be treated as a failure is returned as a value by the host side and turned into a fail inside a handler.
 - When a string received from JS contains an unpaired surrogate, it is normalized to the replacement character at the boundary.
-- A defect raised inside a callback propagates as the original defect, without being wrapped as an exception of the external function.
 - C has no exceptions. A failure of a C function is returned as a value by the host side and turned into a fail inside a handler (`errno` is not mapped to a failure automatically).
 - When a C function calls `abort` or is stopped by a signal, the process ends instead of a defect. The exit code is 128 + the signal number, as in Appendix B.
 
@@ -180,13 +178,17 @@ void host_sleep(int32_t ms, em_task *task) {
 - A callback is called with `(task, ctx)` as arguments. A negative `ms` for `em_after` counts as 0. The deadlines and order of timers are in `[target.native.event-loop]`.
 - A file descriptor registration fires only once. When the descriptor is ready, the runtime removes the registration and then calls the callback. To wait again, register again.
 - Completing a task removes the timers and file descriptors registered for that task, and their callbacks are no longer called. Passing a completed task to `em_after`, `em_on_readable`, `em_on_writable` or `em_on_cancel` does nothing.
-- When the waiting fiber is interrupted (11.4), the callback registered with `em_on_cancel(task, callback, ctx)` is called (notification of cancellation, 12.2). Even after the interruption, the C side calls a completion function exactly once (the value is discarded). This frees the storage of `task`.
-- Besides when the waiting fiber is interrupted, the runtime cancels a task and calls its `em_on_cancel` callback when the launch has stalled and discarded continuations are unwound (`[target.native.event-loop]`), when the launch ends, and when an operation that was not resumed on the spot in a non-suspending context is unwound (`[effect.async]`, `[dyn.suspend]`).
+- When the waiting fiber is interrupted (`[task.interrupt]`), the callback registered with `em_on_cancel(task, callback, ctx)` is called (notification of cancellation, 12.2). Even after the interruption, the C side calls a completion function exactly once (the value is discarded). This frees the storage of `task`.
+- The runtime also cancels a task and calls its `em_on_cancel` callback when the launch ends, and when the waiting fiber gets the defect of global exhaustion (`[dyn.suspend]`).
 - Calling `em_on_cancel` again on the same task replaces the previous callback. Calling `em_on_cancel` before completion on a task that has already been canceled calls the callback on the spot.
 - The bundled `sleep` completes right away inside its cancellation callback. This also removes the timer.
 - Registrations left after the launch ends are discarded. Tasks that have not completed are not freed (another thread can complete them later, and that completion discards its value).
-- When the event loop has no registered waits, only uncompleted `task`s remain, and every fiber has stopped, the continuations are treated as continuations discarded while suspended (14.5).
 - A host function that hands a task to another thread MUST keep the event loop waiting with its own registration (an `em_after` with a long deadline, for example). Tasks held by other threads alone do not keep the launch from being considered stalled (`[target.native.event-loop]`). The registration is removed on completion.
+- A host that has an event loop of its own MAY run it on the runtime's thread. It enters the loop inside a callback registered with `em_after`, `em_on_readable` or `em_on_writable`, and leaves it to return from the callback. In between, it uses `bool em_run_ready(void)` and `size_t em_waits(em_wait *to, size_t cap, int64_t *ms)`. What they do to the event loop is in `[target.native.event-loop]`.
+- `em_run_ready` does, without waiting, what is ready. It MAY return when there is more to do. It returns true when the launch goes on. When it returns false, the host MUST leave its loop. Outside of a launch, and after the launch has ended, it does nothing and returns false.
+- During a launch, `em_run_ready` is called only by a callback registered with `em_after`, `em_on_readable` or `em_on_writable`. When it is called while Emela code runs (inside an external function or a callback of `em_on_cancel`), the runtime prints `emela: em_run_ready was called while Emela code is running` to standard error and aborts.
+- A callback that `em_run_ready` calls MAY enter a loop of its own and call `em_run_ready` there. The whole launch goes on in the inner loop. When the launch ends there, `em_run_ready` returns false in each of the loops.
+- `em_waits` writes what the event loop waits for to `to`, at most `cap` elements, and returns how many there are. An `em_wait` is a struct of `int fd` and `bool writes`: a file descriptor that is waited for until it can be written to when `writes` is true, and until it can be read otherwise. The first one becomes readable when another thread completes a task, and the host MUST NOT read from it. `*ms` becomes 0 while there is work waiting for a non-blocking iteration, and the host calls `em_run_ready` again without waiting. Otherwise it becomes the number of milliseconds until the earliest timer: 0 when its deadline has passed, and -1 when there is no timer. The result holds until the next call of a function in `emela.h` or until Emela code runs.
 - The types and the function signatures of `emela.h` can change between versions, like any other API.
 
 ## 12.7 Exported functions `[ext.export]`
@@ -201,8 +203,8 @@ pub fn add(a: Int, b: Int) -> Int { a + b }
 
 - `@export` is written on a top-level fn with a body. Writing it on any other declaration, or on a fn without a body, is E1301. Its arguments have the form `(language, "name")` or `(language, "interface", "name")`, as for `@external` (12.1). A fn MAY have several `@export` for the same language. Malformed arguments are E1301, and an unknown language is E1303. An `@export` takes effect when its language is the language of the build target.
 - An `@export` fn exposes itself to the host under each name. Each call by the host is one launch, as main is.
-- The parameters and the return value of an `@export` fn are boundary types (12.4) (E5101). Its E MUST be empty and its R MUST be empty except for Async (E4301). An exported fn is called by a host of a kind the program does not know, so it is given no host kind (`[effect.host]`).
-- A hidden set variable of a parameter's function type is part of the fn's E and R (9.4), so a callback parameter of an `@export` fn is written with `fails {} uses {}` (`f: fn(Int) -> String fails {} uses {}`). Otherwise its E and R are not empty (E4301).
+- The parameters and the return value of an `@export` fn are boundary types (12.4) (E5101). Its E MUST be empty and its R MUST be empty except for the host effects Async and `Io` (E4301). An exported fn is called by a host of a kind the program does not know, so it is given no host kind (`[effect.host]`).
+- A function type is not a boundary type (`[ext.boundary]`), so an `@export` fn that is not an entry adapter has none in its parameters or in its return value (E5101). The host does not pass a function to the program, and the program does not return one to the host.
 - An `@export` fn that is not an entry adapter is allowed only in the entry module (E5102).
 - Two exports with the same name for the same language, from `@export`, `@entry` or the launcher of `main.mjs` (`[target.js.module]`), are a compile error (E5103).
 - How each target exposes the fn is in `[target.js.module]`, `[target.native.export]` and `[target.wasm.external]`.

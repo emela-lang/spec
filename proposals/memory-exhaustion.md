@@ -76,7 +76,7 @@ Add this bullet:
 
 ## Diagnostics
 
-- [x] None. Allocation failure has no diagnostic.
+- None. Allocation failure has no diagnostic.
 
 ## Compatibility
 

@@ -21,12 +21,13 @@ This section defines what can be observed about the component emitted with `--ta
 - The wasmtime used is the executable in the environment variable `EMELA_WASMTIME` if it is not empty, and otherwise `wasmtime` on PATH.
 - If wasmtime cannot be started, it is E9101. When it is not found, the message is ``` `<executable>` not found ```, with the note `install Wasmtime 49 or later and add it to PATH, or set EMELA_WASMTIME to the wasmtime executable`. When it cannot be started for any other reason, the message is ``` cannot start `<executable>`: <reason> ```. `<executable>` is the value of `EMELA_WASMTIME` or `wasmtime`.
 - Before running, the command reads the version from `<executable> --version`. If its major version is older than 49, it is E9101 and the program is not run: the message is ``` `<executable>` is <version>, but target `wasm` needs wasmtime 49 or later ```, with the note `install Wasmtime 49 or later, or set EMELA_WASMTIME to a newer wasmtime executable`. `<version>` is the output of `--version` without the surrounding whitespace. If the version cannot be read, the program is run. The same check is made by `emela test` (`[cmd.test]`).
+- When no task can run, the runtime waits for a completion with `waitable-set.wait`; at switches it takes the delivered ones with `waitable-set.poll` (`[task.basic]`). WASI 0.3 does not report that no more completions will come, so global exhaustion (`[dyn.suspend]`) is not found on this target, and the program keeps waiting. An external function that a host never completes cannot be written on it yet (`[target.wasm.external]`).
 - If a defect remains when main ends, one line `defect: <message>` is written to standard error, and the program exits with exit code 101. If an error remains, one line `error: <the error value shown>` is written, and the program exits with exit code 1 (14.3). If neither remains, it exits with exit code 0.
 - In this target, a program that cannot obtain the memory it needs takes the implementation-defined result of `[dyn.memory]` rather than one of the defect, error or normal endings above.
 
 ## 16.8.3 External functions `[target.wasm.external]`
 
-- A fn with `@external(wasm, ...)` that is reachable from the entry point is a compile error with no code: `` external function `f` has a `wasm` import, which the WASI 0.3 component target does not support yet ``. A component can only import the interfaces of its WIT world, and declaring the WIT of a host written by a user is not supported yet (`[open.list]` #56). Only this error is reported for such a fn, not also an error for its parameter types, for being a `suspend fn` or for taking a callback. E5201 and E0428 are not used on this target.
+- A fn with `@external(wasm, ...)` that is reachable from the entry point is a compile error with no code: `` external function `f` has a `wasm` import, which the WASI 0.3 component target does not support yet ``. A component can only import the interfaces of its WIT world, and declaring the WIT of a host written by a user is not supported yet (`[open.list]` #56). Only this error is reported for such a fn, not also an error for its parameter types or for being a `suspend fn`.
 - The rule above also applies to a fn written by a user that names the same WASI 0.3 function as a std handler below. Only the bundled external functions of `Std` are host calls.
 - These handlers of the std platform work on WASM. They reach the host through the runtime in `main.wasm`, so the rule above does not apply to them.
 
@@ -45,6 +46,7 @@ This section defines what can be observed about the component emitted with `--ta
 - On WASM, `SystemRoots` of `Std.Tcp` is the set of root certificates bundled with emela, which is the list of certificate authorities trusted by Mozilla at the release of that version of emela. The roots that the operating system trusts are not read.
 - An `@export(wasm, ...)` written by a user is a compile error with no code: `` exported function `f` has a `wasm` export, which the WASI 0.3 component target does not support yet ``. The entry adapters of the bundled `Std` are exposed by the runtime.
 - `SystemClock.sleep`, `SystemStdin`, `Std.FileSystem` and the client of `Std.Http` (`SystemHttp`) are not available on WASM yet. The entry adapter `Http.serve` is (`[lib.http-service]`).
+- `SystemCommand` is not available on WASM: WASI 0.3 cannot start a program.
 
 ## 16.8.4 Constructs not supported yet `[target.wasm.unsupported]`
 

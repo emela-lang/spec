@@ -260,7 +260,7 @@ Mark #45 as decided:
 
 ## Diagnostics
 
-- [x] No new diagnostics.
+- No new diagnostics.
 
 ## Compatibility
 

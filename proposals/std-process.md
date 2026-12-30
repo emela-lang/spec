@@ -254,7 +254,7 @@ The last item becomes:
 
 ## Diagnostics
 
-- [x] No new diagnostics. Reaching an operation of `SystemStdin` on WASM is the existing E0412 (`[lib.layers]`)
+- No new diagnostics. Reaching an operation of `SystemStdin` on WASM is the existing E0412 (`[lib.layers]`)
 
 ## Compatibility
 

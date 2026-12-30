@@ -149,9 +149,9 @@ Add:
 
 ## Diagnostics
 
-- [x] An unknown, stable or removed experimental feature, in `[experimental]` or as a flag: W0206
-- [x] A value of `[experimental]` that is not a boolean: W0207
-- [x] The note ``= note: experimental feature `name` `` on diagnostics produced by an experimental feature
+- An unknown, stable or removed experimental feature, in `[experimental]` or as a flag: W0206
+- A value of `[experimental]` that is not a boolean: W0207
+- The note ``= note: experimental feature `name` `` on diagnostics produced by an experimental feature
 
 ## Compatibility
 

@@ -61,8 +61,8 @@ No change.
 
 ## Diagnostics
 
-- [x] E0443: the description and the examples drop Bytes. The message for Bytes is no longer produced.
-- [x] No new codes. The new defects (a NULL `data` with a nonzero length, a length above 2^31 - 1) are runtime defects with messages, not diagnostics.
+- E0443: the description and the examples drop Bytes. The message for Bytes is no longer produced.
+- No new codes. The new defects (a NULL `data` with a nonzero length, a length above 2^31 - 1) are runtime defects with messages, not diagnostics.
 
 ## Compatibility
 

@@ -80,7 +80,7 @@ import MyLog.{FileConsole} # MyLog.Console を実装しているとする
 
 ## Diagnostics
 
-- [ ] Conflicts between an effect imported through a handler and another definition of the same name (see Open questions)
+- Conflicts between an effect imported through a handler and another definition of the same name (see Open questions)
 
 ## Compatibility
 

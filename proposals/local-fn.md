@@ -281,10 +281,10 @@ Replace "When the last statement is a binding, the value of the block is `()`." 
 
 ## Diagnostics
 
-- [x] E0316 extended to local fns, with its own message
-- [x] E0150: type parameters, attributes, `pub` and `suspend` on a local fn, one code with a message for each
-- [x] E0151: a local fn as the last statement of its block
-- [ ] The existing self tail call lint (`[fn.loop]`, a self call in the target of escape or the body of with) also applies to local fns
+- E0316 extended to local fns, with its own message
+- E0150: type parameters, attributes, `pub` and `suspend` on a local fn, one code with a message for each
+- E0151: a local fn as the last statement of its block
+- The existing self tail call lint (`[fn.loop]`, a self call in the target of escape or the body of with) also applies to local fns
 
 ## Compatibility
 

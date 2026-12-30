@@ -8,23 +8,22 @@ Every language feature belongs to one of the following three. A feature that bel
 
 - Defining data: `type`, `enum`, `error`
 - Functions that operate on data: `fn`, `match`, `|>`
-- Making side effects explicit: `effect`, `use`, `with`
+- Making side effects explicit: `effect`, `<-`, `with`
 
 ## 1.2 Two levels `[intro.layers]`
 
 | Level | Who writes it | What it contains |
 |---|---|---|
-| Everyday level | People who write applications | `type` `enum` `error` `fn` `match` `use` `with` `fail` `escape` |
+| Everyday level | People who write applications | `type` `enum` `error` `fn` `match` `<-` `with` `fail` `escape` |
 | Foundation level | People who write libraries and runtime boundaries | `effect` `handler` `layer` `suspend` `trait` `impl`, `fails` clauses and `uses` clauses, constraints, `@external` |
 
 If writing code at the everyday level requires knowledge of the foundation level, that is treated as a design flaw.
 
 ## 1.3 Fixed premises `[intro.premises]`
 
-- Continuations are one-shot only. A suspended computation can be resumed at most once. This is a permanent premise and does not change in the future.
 - Errors are not effects. They are handled in a separate channel.
 - Expected errors (which appear in types) are distinct from defects (which do not appear in types).
-- Variables are immutable. There is no loop syntax.
+- Variables are immutable. There is no loop that repeats by changing a variable: `for` binds a new variable for each value (`[fn.loop]`).
 - There are no higher-kinded types, null, implicit type conversions, or operator overloading. The only subtyping is the containment of E and R (`[type.rules]`).
 
 ## 1.4 How to read this document `[intro.reading]`
@@ -47,5 +46,8 @@ An experimental feature is a part of the specification that is not yet stable. A
 |---|---|---|
 | `option-error-operators` | 0.29.2 | Postfix `!`, `?` and `?T?` operators, `Result[A, E]`, and `Option.Missing` |
 | `ensure` | — | The ensure statement (`[fn.ensure]`) and the reserved words `ensure` and `instead` |
+| `scoped-with` | — | The statement `scoped with` (`[fn.block]`) |
+| `markup` | — | `.emelx` files, in which markup can be written (`[fn.markup]`) |
+| `dyn-handler` | — | Dynamic handlers (`dyn handler`), `provide { ... }`, static `handler` members, operations that capture their dependencies, and `dyn`/`provide` (`[effect.dyn-handler]`) |
 
 Each proposal that adds an experimental feature adds a row.

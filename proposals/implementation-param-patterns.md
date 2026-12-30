@@ -1,7 +1,7 @@
 ---
 title: Parameters of fns in impls and handlers are patterns
 authors: [somnicattus]
-status: accepted
+status: implemented
 issue:
 touches: [grammar.decl, fn.decl, fn.block, type.fn, trait.impl, effect.handler, diag.list]
 requires: []

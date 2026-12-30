@@ -1,0 +1,119 @@
+name: Owner approval
+
+# The approval of the language's author is enough to merge a pull request (README.md, "Review and
+# adoption"). The ruleset of main asks for two approvals, so emela-bot adds the second one when the
+# author has approved the head commit, and dismisses it when the author's approval no longer stands.
+#
+# Runs after `Owner review`. That workflow runs in the context of the pull request, so nothing it
+# produces is trusted: the pull requests are found by the head commit, and the reviews are read from
+# the API. No code of the pull request is checked out.
+#
+# `workflow_dispatch` runs it again for a pull request; the author's approval is needed all the same.
+
+on:
+  workflow_run:
+    workflows: [Owner review]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The number of the pull request
+        required: true
+
+permissions: {}
+
+env:
+  AUTHOR: Allianaab2m
+
+jobs:
+  find:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.find.outputs.prs }}
+    steps:
+      - name: Find the pull requests
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PR" ]; then
+            if ! [[ "$PR" =~ ^[1-9][0-9]*$ ]]; then echo "::error::not a pull request number: $PR"; exit 1; fi
+            prs="[$PR]"
+          else
+            prs="$(gh api --paginate "repos/$REPO/pulls?state=open&base=main&per_page=100" --jq '.[] | @json' \
+              | jq -s -c --arg sha "$SHA" 'map(select(.head.sha == $sha) | .number)')"
+          fi
+          echo "pull requests: $prs"
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+
+  owner-approval:
+    needs: find
+    if: needs.find.outputs.prs != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.find.outputs.prs) }}
+    # One at a time for a pull request, however it was started. A run that waits may be replaced by a
+    # later one, which reads the reviews as they are then.
+    concurrency:
+      group: owner-approval-${{ matrix.pr }}
+      cancel-in-progress: false
+    steps:
+      - name: "Mint token (GitHub App: emela-bot)"
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: emela-lang
+          repositories: ${{ github.event.repository.name }}
+
+      - name: Follow the author's review
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BOT: ${{ steps.app-token.outputs.app-slug }}[bot]
+          REPO: ${{ github.repository }}
+          PR: ${{ matrix.pr }}
+        run: |
+          set -euo pipefail
+          # Reads the head commit, the reviews, and whether the author's approval stands: their last
+          # review that is not only a comment approves the head commit.
+          read_state() {
+            head="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)"
+            reviews="$(gh api --paginate "repos/$REPO/pulls/$PR/reviews" --jq '.[] | @json' | jq -s .)"
+            owner="$(jq -r --arg login "$AUTHOR" --arg head "$head" '
+              map(select(.user.login == $login and .state != "COMMENTED" and .state != "PENDING")) | last
+              | . != null and .state == "APPROVED" and .commit_id == $head' <<< "$reviews")"
+          }
+          # Dismisses the approvals of the bot that have nothing to stand on.
+          dismiss_stale() {
+            local ids id
+            ids="$(jq -r --arg login "$BOT" --arg head "$head" --argjson owner "$owner" '
+              .[] | select(.user.login == $login and .state == "APPROVED")
+                  | select(($owner | not) or .commit_id != $head) | .id' <<< "$reviews")"
+            for id in $ids; do
+              gh api -X PUT "repos/$REPO/pulls/$PR/reviews/$id/dismissals" \
+                -f message="The approval of $AUTHOR does not stand for the head commit." --silent
+              echo "dismissed the approval $id of $BOT"
+            done
+          }
+          read_state
+          dismiss_stale
+          if [ "$owner" != true ]; then echo "$AUTHOR has not approved $head"; exit 0; fi
+          ours="$(jq -r --arg login "$BOT" --arg head "$head" '
+            any(.[]; .user.login == $login and .state == "APPROVED" and .commit_id == $head)' <<< "$reviews")"
+          if [ "$ours" = true ]; then echo "already approved"; exit 0; fi
+          gh api -X POST "repos/$REPO/pulls/$PR/reviews" -f commit_id="$head" -f event=APPROVE \
+            -f body="Approved on behalf of $AUTHOR, whose approval is enough to merge." --silent
+          echo "approved $head"
+          # The author may have withdrawn the approval, or a commit may have been pushed, meanwhile.
+          read_state
+          dismiss_stale

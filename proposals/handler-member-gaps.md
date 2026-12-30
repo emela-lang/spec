@@ -161,8 +161,8 @@ E0417: add a reason for the init or the release of an inner handler (``the init 
 
 ## Diagnostics
 
-- [ ] The init or the release of an inner handler of a handler member without `suspend` may suspend: E0417 (extended)
-- [ ] `with x = Layer`: the code assigned to "a handler member item is written without `x =`, or as an item of a layer" in `handler-member`
+- The init or the release of an inner handler of a handler member without `suspend` may suspend: E0417 (extended)
+- `with x = Layer`: the code assigned to "a handler member item is written without `x =`, or as an item of a layer" in `handler-member`
 
 ## Compatibility
 

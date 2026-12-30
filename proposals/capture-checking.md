@@ -211,9 +211,9 @@ Replace the item "0.22: capture set" with:
 
 ## Diagnostics
 
-- [x] A value that holds a root leaves its with or `Fiber.scope`: W0402, or E0444 with `capture-checking`
-- [x] E0425: kept until the error is the default (0.29)
-- [x] The run-time defect `handler X was used after release`: kept until the error is the default, then removed
+- A value that holds a root leaves its with or `Fiber.scope`: W0402, or E0444 with `capture-checking`
+- E0425: kept until the error is the default (0.29)
+- The run-time defect `handler X was used after release`: kept until the error is the default, then removed
 
 ## Compatibility
 

@@ -25,6 +25,38 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     steps:
+      - name: "Mint token to read the merge queue (GitHub App: emela-bot)"
+        id: wait-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: emela-lang
+          repositories: emela
+
+      # GitHub refuses a push to a branch whose pull request is in the merge queue. This is before the
+      # checkouts, so that the copy is made on the main that the previous copy was merged into.
+      - name: Wait until the previous copy leaves the merge queue
+        env:
+          GH_TOKEN: ${{ steps.wait-token.outputs.token }}
+        run: |
+          for _ in $(seq 100); do
+            queued="$(gh api graphql -f query='
+              {
+                repository(owner: "emela-lang", name: "emela") {
+                  pullRequests(headRefName: "spec-mirror", states: OPEN, first: 10) {
+                    nodes { isInMergeQueue }
+                  }
+                }
+              }' --jq '[.data.repository.pullRequests.nodes[].isInMergeQueue] | any' || true)"
+            if [ "$queued" = false ]; then exit 0; fi
+            echo "in the merge queue: ${queued:-unknown}"
+            sleep 30
+          done
+          echo "::error::the previous copy did not leave the merge queue in 50 minutes"
+          exit 1
+
+      # A new token: one lasts an hour, and the wait may have used most of it.
       - name: "Mint token (GitHub App: emela-bot)"
         id: app-token
         uses: actions/create-github-app-token@v3

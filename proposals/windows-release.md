@@ -108,7 +108,7 @@ Replace "The path is relative to the project directory, and in single-file mode 
 
 ## Diagnostics
 
-- [ ] None.
+- None.
 
 ## Compatibility
 

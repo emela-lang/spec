@@ -100,7 +100,7 @@ No change.
 
 ## Diagnostics
 
-- [x] No new diagnostic code is added. An empty parenthesized item list (`with () { ... }`) or a missing `)` is a syntax error (E1101).
+- No new diagnostic code is added. An empty parenthesized item list (`with () { ... }`) or a missing `)` is a syntax error (E1101).
 
 ## Compatibility
 

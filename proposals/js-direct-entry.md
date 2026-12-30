@@ -76,7 +76,7 @@ with
 
 ## Diagnostics
 
-- [ ] None added, changed or removed.
+- None added, changed or removed.
 
 ## Compatibility
 

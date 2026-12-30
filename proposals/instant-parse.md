@@ -137,7 +137,7 @@ In the impl paragraph, add Instant to the list of types that have Shaped, and ad
 
 ## Diagnostics
 
-- [x] None.
+- None.
 
 ## Compatibility
 

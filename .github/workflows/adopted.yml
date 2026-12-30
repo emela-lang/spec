@@ -6,7 +6,8 @@ name: Adopted
 # 1. `spec accept` sets `status: accepted`, `pr` and `decided`, and writes the approving reviews of
 #    the Core team into "Decision"; `spec history` adds the entry to spec/history.md. Both are pushed
 #    to main of this repository, and the `Mirror` workflow then copies spec/ to emela-lang/emela.
-#    When the language's author merged it without two approvals, "Decision" says so.
+#    The approval of the language's author is enough alone. When the author merged it with neither,
+#    "Decision" says so.
 # 2. An issue `Implement: <title>` is opened in emela-lang/emela with the label `implementation`,
 #    and written into `implementation` of the proposal.
 # 3. The adoption is posted to Discord.
@@ -96,24 +97,25 @@ jobs:
             esac
           }
           # The approvals that adopted it: the last review of each member of the Core team, when it
-          # is an approval.
+          # is an approval. The approval emela-bot adds to the author's (owner-approval.yml) is not one.
           gh api --paginate "repos/$REPO/pulls/$PR/reviews" \
-            --jq '.[] | select(.state != "COMMENTED") | {login: .user.login, state: .state, body: (.body // "")} | @json' \
+            --jq '.[] | select(.state != "COMMENTED" and .user.type != "Bot") | {login: .user.login, state: .state, body: (.body // "")} | @json' \
             | jq -s -r 'group_by(.login) | map(last) | map(select(.state == "APPROVED")) | .[] | @json' \
             > "$RUNNER_TEMP/reviews"
           : > "$RUNNER_TEMP/approvals"
           while read -r line; do
             core "$(jq -r .login <<< "$line")" && echo "$line" >> "$RUNNER_TEMP/approvals"
           done < "$RUNNER_TEMP/reviews"
-          # The language's author may merge without two approvals (a bypass of the ruleset); the
+          # The language's author may merge without the approvals (a bypass of the ruleset); the
           # Decision then names who merged it, and the approvals there were.
           approvers="$(jq -s -r 'map(.login) | join(" and ")' "$RUNNER_TEMP/approvals")"
           count="$(jq -s 'length' "$RUNNER_TEMP/approvals")"
+          owner="$(jq -s 'any(.[]; .login == "Allianaab2m")' "$RUNNER_TEMP/approvals")"
           {
-            if [ "$count" -ge 2 ]; then
+            if [ "$count" -ge 2 ] || [ "$owner" = true ]; then
               echo "Approved by $approvers."
             else
-              line="Adopted by $(jq -r .mergedBy.login "$RUNNER_TEMP/pr.json") without the approvals of two members of the Core team."
+              line="Adopted by $(jq -r .mergedBy.login "$RUNNER_TEMP/pr.json") without the approval of the language's author or of two members of the Core team."
               [ "$count" -eq 1 ] && line="$line Approved by $approvers."
               echo "$line"
             fi

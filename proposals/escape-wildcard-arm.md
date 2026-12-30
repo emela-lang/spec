@@ -126,10 +126,10 @@ Replace the E cell of the escape row with:
 
 ## Diagnostics
 
-- [x] E0320 narrowed to variables, message changed
-- [x] E0320 for `_` with a guard
-- [x] W0302 for `_` on an expression that raises nothing
-- [x] W0301 for arms below `_`
+- E0320 narrowed to variables, message changed
+- E0320 for `_` with a guard
+- W0302 for `_` on an expression that raises nothing
+- W0301 for arms below `_`
 
 ## Compatibility
 

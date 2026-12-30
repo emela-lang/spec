@@ -178,7 +178,7 @@ No text change. `ExitCode` is not a boundary type (12.4), so an `@export` fn or 
 
 ## Diagnostics
 
-- [x] W0304: a `main` whose return type is none of `()`, `ExitCode` and Never. The message is ``the value of type `Int` returned by `main` is discarded``, and the help is ``= help: return `()`, or return an `ExitCode` to choose the exit code``. It points at the annotation of the return type, or at the name `main` when the type is inferred. It is the first free number of W03xx (warnings about types).
+- W0304: a `main` whose return type is none of `()`, `ExitCode` and Never. The message is ``the value of type `Int` returned by `main` is discarded``, and the help is ``= help: return `()`, or return an `ExitCode` to choose the exit code``. It points at the annotation of the return type, or at the name `main` when the type is inferred. It is the first free number of W03xx (warnings about types).
 - A value outside the range of `exit_code` is a defect at run time, and no diagnostic is added. The message is `exit code <n> is out of range 0 to 255`.
 
 ## Compatibility

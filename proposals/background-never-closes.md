@@ -67,7 +67,7 @@ No change.
 
 ## Diagnostics
 
-- [x] No diagnostic is added or removed. The defect `task group was used after it closed` is no longer raised for a background; it stays for a group.
+- No diagnostic is added or removed. The defect `task group was used after it closed` is no longer raised for a background; it stays for a group.
 
 ## Compatibility
 

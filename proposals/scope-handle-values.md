@@ -75,7 +75,7 @@ Replace the item for 0.29 with:
 
 ## Diagnostics
 
-- [x] None added. W0402 and E0444 are no longer reported for a value taken out of a handle.
+- None added. W0402 and E0444 are no longer reported for a value taken out of a handle.
 
 ## Compatibility
 

@@ -25,7 +25,7 @@ trait Decode {
 }
 ```
 
-- `self` is the first parameter, and its type is `Self` (the implementing type). Only trait and impl functions can take `self` as a parameter. A `self` parameter of any other function, `self` in an expression that is neither in a function that takes `self` nor in a handler outside its init, and `Self` as a type outside a trait or impl are compile errors (E2108). `Self` as a value is written only to construct the handler value in the init of a handler (`Self` or `Self(...)`, `[effect.handler]`). Elsewhere in a handler it is a compile error (E4005), and outside a handler, including in a trait or impl, it is E2108.
+- `self` is the first parameter, and its type is `Self` (the implementing type). Only trait and impl functions can take `self` as a parameter. A `self` parameter of any other function, `self` in an expression that is neither in a function that takes `self` nor in a handler outside its init (experimental `dyn-handler`: nor inside `provide { ... }` of a `dyn handler`, `[effect.dyn-handler]`), and `Self` as a type outside a trait or impl are compile errors (E2108). `Self` as a value is written only to construct the handler value in the init of a handler (`Self` or `Self(...)`, `[effect.handler]`; experimental `dyn-handler`: not used in `dyn handler`). Elsewhere in a handler it is a compile error (E4005), and outside a handler, including in a trait or impl, it is E2108.
 - A trait function whose return type is omitted returns `()`.
 - A function can also be written without `self`. The expected return type determines which type's implementation is used.
 - A function with a body is a default implementation and can be omitted in an impl.
@@ -161,12 +161,13 @@ trait Encode {
 | Ord | `<` `<=` `>` `>=` | Allowed |
 | Show | String interpolation | Allowed |
 | Immediate | The effects do not suspend (9.5) | Not allowed (determined automatically) |
+| Pure | The set has no effect, only host kinds (9.5) | Not allowed (determined automatically) |
 | Capability | The type is a capability type `use E` (8.2) | Not allowed (determined automatically) |
 
-- Capability has no functions. It is satisfied only by `use E`, where E is an effect or a label, with its type arguments. A type that contains a capability type (`List[use Db]`, `(use Db, Int)`) and a function type do not satisfy it.
+- Capability has no functions. It is satisfied only by `use E`, where E is an effect, with its type arguments. A type that contains a capability type (`List[use Db]`, `(use Db, Int)`) and a function type do not satisfy it.
 - Capability is satisfied by capability types, not by capability-bound types (9.4). `[C: Capability]` is decided at each call with the set of the capability passed.
 - Capability can be put only on an ordinary type parameter. Putting it on an error set or effect set type parameter is a compile error (E4408).
-- An impl of Capability or Immediate is a compile error (E3312).
+- An impl of Capability, Immediate or Pure is a compile error (E3312).
 
 The compiler owns the declarations of Eq, Ord and Show. Written in source form, they are as follows. `==` and `!=` call `eq`, `<`, `<=`, `>` and `>=` call `compare`, and interpolation calls `show`.
 
@@ -218,7 +219,7 @@ dbg (15.1) is the only exception: it does not require Show and shows a value of 
 - A type that satisfies Show is displayed the same as with inspect.
 - A type that does not satisfy Show is represented in the same constructing form as a derived Show. Where an inner value's type satisfies Show, that part uses the Show implementation. The contents of opaque types are also shown.
 - A function value is shown as `<fn>`.
-- A value of an `@external type` is shown as `<external Name>`, where `Name` is the name of the type, on every target. Its contents belong to the host and are not shown. A Semaphore and a Queue, which the runtime holds, are shown as `<semaphore>` and `<queue>` (11.9, 11.10).
+- A value of an `@external type` is shown as `<external Name>`, where `Name` is the name of the type, on every target. Its contents belong to the host and are not shown. A State, a Semaphore, a Queue and a Generator, which the runtime holds, are shown as `<state>`, `<semaphore>`, `<queue>` and `<generator>` (8.8, 11.8, 11.9, `[api.std.generator]`).
 - This constructing form is only written to standard error, and a program has no way to receive it as a string. Strings shown to users are made with interpolation and Show.
 
 ## 10.7 What traits do not have `[trait.not]`

@@ -118,10 +118,10 @@ Add a reason for a call to E0417:
 
 ## Diagnostics
 
-- [ ] A call that may suspend in the init or the release of an inner handler of a handler member without `suspend`: E0417 (extended), once per call
-- [ ] Opening a `suspend handler` member as a reason of E0417: ``handler member `Open` of `Files` is a `suspend handler` and may suspend``
-- [ ] A call of a suspend fn through a capability field of `self` in an fn operation: E0417 (existing)
-- [ ] An operation named on an effect (`Logger.info`): stays a compile error
+- A call that may suspend in the init or the release of an inner handler of a handler member without `suspend`: E0417 (extended), once per call
+- Opening a `suspend handler` member as a reason of E0417: ``handler member `Open` of `Files` is a `suspend handler` and may suspend``
+- A call of a suspend fn through a capability field of `self` in an fn operation: E0417 (existing)
+- An operation named on an effect (`Logger.info`): stays a compile error
 
 ## Compatibility
 
