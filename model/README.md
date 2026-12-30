@@ -90,6 +90,9 @@ generators, traits, and every diagnostic that is a warning.
 
 ## Changing it
 
+- `sections.txt` lists the sections of `spec/` that the model has rules of. CI writes a notice in a
+  pull request that changes one of them (`.github/workflows/model-notice.yml`). It does not block
+  the merge.
 - A rule that changes in `spec/` or in a proposal changes in `Check.lean` or `Eval.lean`, with
   tests in the file of the rule. Add a test that fails without the change.
 - The proof is repaired after the tests pass. Do not leave `sorry`: `Axioms.lean` fails the build.

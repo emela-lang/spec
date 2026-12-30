@@ -1,0 +1,30 @@
+# The sections of spec/ that the model has rules of, and the files that have them. When a pull
+# request changes one of them, CI says so (.github/workflows/model-notice.yml), so that the model
+# is looked at. Add a section when the model gets a rule of it.
+effect.decl          Check, Rule1, Rule2, Rule11
+effect.use           Check, Rule8, Rule10
+effect.with          Check, Eval, Rule2, Rule3, Rule4, Rule8, Rule10, Rule12
+effect.handler       Check, Rule7
+effect.dyn-handler   Check, Eval, Rule5, Rule6, Rule7, Rule9, Rule10, Rule11, Rule17
+effect.escape        Check, Rule3, Rule4
+effect.async         Syntax, Rule12, Rule15
+effect.host          Syntax, Rule12
+effect.host-kind     Syntax, Rule12, Rule16
+effect.host-access   Rule12
+effect.external      Check, Eval, Rule13
+error.decl           Rule14
+error.fail           Check, Eval, Rule14
+error.escape         Check, Eval, Rule14
+error.fails          Check, Rule14
+error.defect         Check, Eval, Rule14
+type.fn              Check, Rule2, Rule3, Rule16
+type.rules           Check, Rule1, Rule2, Rule3
+type.effect-bound    Check, Rule16
+ext.decl             Syntax, Check
+ext.call             Syntax, Check
+ext.boundary         Check, Eval, Rule16
+task.interrupt       Eval, Rule15
+dyn.order            Eval
+dyn.with             Eval, Rule9
+dyn.error            Eval, Rule14
+dyn.defect           Eval, Rule9, Rule14

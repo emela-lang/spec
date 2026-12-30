@@ -1,0 +1,24 @@
+name: Model notice
+
+# Says, in a pull request that changes spec/, which of the sections it changes model/ has rules of
+# (model/sections.txt). It is a notice at the section and a summary, and it does not fail for them:
+# the specification does not wait for the model.
+
+on:
+  pull_request:
+    paths: [spec/**, model/sections.txt, .github/scripts/model-sections.py, .github/workflows/model-notice.yml]
+
+jobs:
+  notice:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # HEAD is the pull request merged into its base, and HEAD^1 is that base.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Compare the sections
+        run: .github/scripts/model-sections.py HEAD^1 HEAD
