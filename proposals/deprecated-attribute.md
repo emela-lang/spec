@@ -154,7 +154,7 @@ The example `@json("n") name: String` uses an attribute that does not exist. Rep
 
 Replace the item of `State.run` with:
 
-> - [ ] 0.31 at the earliest, so that W2103 is reported for at least one minor version before: `State.run` (8.8), `String.join` (`[api.string]`), and `request`, `add_header`, `header`, `headers`, `encode_query`, `require_ok` and `response` of `Std.Http` (`[api.std.http]`) are removed
+> - [ ] 0.32 at the earliest, so that W2103 is reported for at least one minor version before: `State.run` (8.8), `String.join` (`[api.string]`), and `request`, `add_header`, `header`, `headers`, `encode_query`, `require_ok` and `response` of `Std.Http` (`[api.std.http]`) are removed
 
 ### `[effect.state]`, `[api.string]`, `[api.std.state]`, `[api.std.http]`
 
@@ -170,8 +170,8 @@ W2103 has no quick fix. The message is free text, so it does not determine a rew
 
 ## Compatibility
 
-- `@deprecated` without an argument, with a malformed one or written twice, and unknown attributes compile now and become compile errors. This is a breaking change, so the whole proposal lands in the minor release 0.30, without an experimental feature.
-- W2103 is first reported in 0.30, so `[open.next]` says that `String.join`, `State.run` and the deprecated functions of `Std.Http` are removed in 0.31 at the earliest. Each then has a minor version in which its uses are reported.
+- `@deprecated` without an argument, with a malformed one or written twice, and unknown attributes compile now and become compile errors. This is a breaking change, so the whole proposal lands in the minor release 0.31, without an experimental feature.
+- W2103 is first reported in 0.31, so `[open.next]` says that `String.join`, `State.run` and the deprecated functions of `Std.Http` are removed in 0.32 at the earliest. Each then has a minor version in which its uses are reported.
 - In the `.emel` files of emela-lang/emela, all nine uses of `@deprecated` have one string. The only unknown attributes are `@bench` and `@json`, in the test data of the parser and the formatter.
 
 ## Implementation
@@ -194,7 +194,7 @@ W2103 has no quick fix. The message is free text, so it does not determine a rew
 - Reporting them in the declaring Pome too. `emela lint` would fail there from the deprecation until the removal, and the ways to avoid it (`_`, arguments by position) lose the check that a match covers later variants.
 - Allowing it on functions of traits and operations of effects. The grammar has no attributes there. Another proposal can add them.
 - A warning for unknown attributes. The specification already says that they cannot be used.
-- Landing W2103 in a patch release and the errors in 0.30. It would split one change over two releases.
+- Landing W2103 in a patch release and the errors in 0.31. It would split one change over two releases.
 
 ## Prior art
 
