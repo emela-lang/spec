@@ -18,6 +18,14 @@ arrive from outside at any moment. This model says when one arrives, and in whic
 - The failure of a task arrives in the body of its group. It unwinds the body up to the with of the
   group, and not the whole task.
 
+What the two say about resources fits together as follows. The Lean model has one task, and proves
+that this task uses no resource after its release. It has no other task whose release could come
+first. This model has no types. It takes from them which resources a task can name: a function given
+to `start` or to a generator can use what was opened outside the with of the group, the background
+or the generator (`captured`). It checks, for every order of the tasks, that no release of such a
+resource begins before the task has ended (`resourcesOutliveTasks`). No proof joins the two models:
+that the types give what `captured` says is `[task.group]` read by hand, and not a theorem.
+
 ## Files
 
 | File | Contents |
@@ -54,7 +62,10 @@ left open is when the host answers, and which interruption takes effect first wh
 arrived at one task.
 
 `E4405` is built in (a task does not use its own group). So is the empty E of a release: `fail` is
-only possible where an error can be received or can be in the E of the group.
+only possible where an error can be received or can be in the E of the group. So is the rule for the R of
+a group: it is fixed outside the with, so a task cannot use what the body of the group opened. The
+model has no operation that uses a resource. The invariants speak of what a task can use at each
+moment, whether it does or not.
 
 ## Invariants
 
@@ -87,6 +98,9 @@ interrupted from outside", and for a generator, for "it is being closed".
 | `releaseDefectIsResult` | `[dyn.defect]` "the defect of the release is the result of the with", and "the first defect is the result" when the body ended with one |
 | `taskDefectIsResult` | `[task.group]` "If a task ends with a defect while the body is unwinding because of an interruption from outside, that defect becomes the result" (when it is the first failure of the group) |
 | `attemptNotInUnwinding` | `[task.cause]` "attempt during unwinding does not receive Die either" |
+| `resourcesOutliveTasks` | `[effect.escape]` "A capability cannot leak", with `[task.group]` "R is provided outside the with of the group": when the release of a with begins, no task that has not ended can use what the with made |
+| `groupsOutliveTasks` | `[task.group]` "A task can use a group outside its own", and `[task.background]` "no task is started while the release of the background waits": the groups that a task can use have not begun their release |
+| `resultsInReach` | `[type.rules]`: what the result of a join or of `next` can hold, the task that receives it can use itself |
 
 ## What was checked
 
@@ -144,6 +158,9 @@ Each switch breaks one rule. The invariant on the right then fails.
 | `m_last_defect` | A defect in a release replaces that of the body | `releaseDefectIsResult` |
 | `m_task_defect_lost` | The defect of a task is dropped while the body unwinds from outside | `taskDefectIsResult` |
 | `m_attempt_in_unwinding` | An attempt receives a defect during unwinding | `attemptNotInUnwinding` |
+| `m_captures_inside` | A task can use all that the code that starts it can use, also what was opened inside the group | `resourcesOutliveTasks` |
+| `m_no_wait` | See above | `resourcesOutliveTasks`, `groupsOutliveTasks` |
+| `m_any_group` | A task can use every group that was opened before its own | `groupsOutliveTasks`, `resultsInReach` |
 | `m_failure_lost` | The with of a group whose body failed ends with a value | `resultIsBody` |
 | `m_release_can_fail` | `fail` is possible in a release | `releaseDoesNotFail` |
 | `m_background_closes` | A start on a background is a defect after a task of it has ended | `backgroundStarts` |
@@ -330,4 +347,7 @@ Besides the readings above, where the text is silent:
 - Inits and their failures, and withs with several items. A setup is ordinary code before the with.
 - The notes of a failure.
 - The interruption of the whole program when standard output is closed (`[api.std.process]`).
-- Types, apart from the two rules named in "How it works".
+- Types, apart from the three rules named in "How it works". What a task puts into a State or a Queue,
+  or into an error, is not followed. The type of each is fixed outside the with that made what is put
+  in, and the Lean model has this for State and for errors, in one task.
+- A handler that keeps a function it was given and starts it in a group of its own.

@@ -53,6 +53,11 @@ fails| m_attempt_in_unwinding     | 7 | 2 | 1 | 3 | false | attemptNotInUnwindin
 fails| m_failure_lost             | 4 | 3 | 2 | 3 | false | resultIsBody             | $ALL
 fails| m_release_can_fail         | 4 | 3 | 2 | 3 | false | releaseDoesNotFail       | $ALL
 fails| m_background_closes        | 5 | 3 | 1 | 2 | false | backgroundStarts         | background start host
+fails| m_captures_inside          | 4 | 3 | 2 | 3 | false | resourcesOutliveTasks    | $ALL
+fails| m_no_wait                  | 4 | 3 | 2 | 3 | false | resourcesOutliveTasks    | $ALL
+fails| m_no_wait                  | 4 | 3 | 2 | 3 | false | groupsOutliveTasks       | $ALL
+fails| m_any_group                | 4 | 3 | 2 | 3 | false | groupsOutliveTasks       | $ALL
+fails| m_any_group                | 8 | 3 | 3 | 3 | false | resultsInReach           | with group start host
 fails| r_release_holds_all        | 6 | 3 | 2 | 3 | false | bodyOfFailedGroupUnwinds | $ALL
 fails| r_failure_enters_release   | 6 | 3 | 2 | 3 | false | releaseNotInterrupted    | $ALL
 fails| r_background_reports       | 7 | 3 | 2 | 2 | false | interruptedNotReported   | background group start host fail
