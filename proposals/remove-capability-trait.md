@@ -28,7 +28,7 @@ Nothing changes.
 
 ### Meaning
 
-The change is made in 0.30, without a deprecation.
+The change is made in 0.31, without a deprecation.
 
 - `Capability` is no longer a built-in trait. The name is free for programs.
 - No trait is satisfied by `use E`.
@@ -45,7 +45,7 @@ The change is made in 0.30, without a deprecation.
 
 ## Compatibility
 
-A breaking change, in 0.30. There is no deprecation before it: the trait is not used in the repositories of emela-lang outside the tests of the compiler. A program that uses it is fixed by removing the constraint, and the error points at it.
+A breaking change, in 0.31. There is no deprecation before it: the trait is not used in the repositories of emela-lang outside the tests of the compiler. A program that uses it is fixed by removing the constraint, and the error points at it.
 
 ## Implementation
 
