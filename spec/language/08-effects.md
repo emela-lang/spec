@@ -239,6 +239,21 @@ handler SystemClock: Clock {
 - In an init, the fields given to `Self(...)` MUST NOT record a capability made by a with inside the init, an identity that such a with makes (`x = E`, `[effect.with]`), or the name of an effect that a with inside the init provides by name (E4405). The capabilities received as arguments of init, and the handlers opened by the init outside such a with, can be stored.
 - The result type of an operation MUST NOT contain a capability type, or a capability-bound type of another effect (E4406). The result type of an operation of E can contain a capability-bound type of E itself (`start` of Tasks returns `Task[A]`); the value records the capability the operation is called on, or the name E when it is called through the name of E (9.4).
 - `self` in an operation body and in release is the capability of the handler, with the added power of reading the fields. It can be passed to a parameter of type `use E`. A closure that captures `self` has the capability in its R.
+- `self.f` in an operation body, in release and in the e of `fn name by e` (below) is the field f of the handler if it has one, and otherwise the operation f of the effects that the handler implements, with or without a call. When there is neither, it is a compile error (E3106). `self.op(arguments)` and `self.op` for an operation op are those of a capability (`[effect.use]`): the call reaches the implementation of op in the same handler, adds the `fails` of op to E and the capability of `self` to R, which is not in requires(H) (9.4), and may suspend if op is a `suspend fn` (E4303, 8.1). An operation that has the name of a field is called by passing `self` to a parameter of type `use E`. This holds only for `self` written before the `.`, and not for another value of the handler type.
+
+```emel
+effect Counter {
+  fn next(n: Int) -> Int
+  fn twice(n: Int) -> Int
+}
+
+handler Plus: Counter {
+  fn next(n) { n + 1 }
+
+  fn twice(n) { self.next(self.next(n)) }
+}
+```
+
 - A handler of an effect with handler members implements each of them with an inner handler of the same name (`handler Open(handle: Handle, path: String): ReadFile { ... }`). The parentheses after the name declare its fields, and its init MUST take the parameters of the handler member, with the same names and types. A missing handler member is E4001, as for an operation. If the handler member is not a `suspend handler`, the init and the release of the inner handler are checked as the body of an fn operation (E4303, 8.1).
 - The requirements of an inner handler (requires(H), 9.4) are requirements of the outer handler, and are provided where the outer handler is provided.
 - An inner handler cannot be referred to by name outside its outer handler, and cannot refer to the `self` of its outer handler.
