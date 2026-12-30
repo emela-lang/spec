@@ -1,7 +1,7 @@
 ---
 title: emela compiler, the stages of the compiler for build tools
 authors: [Alliana]
-status: accepted
+status: implemented
 issue:
 touches: [cmd, cmd.compiler (new), cmd.test.events (new), diag]
 requires: []
