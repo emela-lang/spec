@@ -29,7 +29,8 @@ or when a theorem or a definition depends on anything but the three axioms of Le
 | `Emela/Check.lean` | The checker: `infer` gives the type and the R of an expression, `Decls.wf` checks the declarations |
 | `Emela/Eval.lean` | The interpreter: `run` gives what leaves the program, the store, and how the run ended |
 | `Emela/Sample.lean` | The declarations the tests use |
-| `Emela/Rule1.lean` … `Rule17.lean` | One rule each: examples that are accepted and rejected, and generated programs whose run is compared with their R |
+| `Emela/Items.lean` | A with of several items and layers, rewritten to withs of one item |
+| `Emela/Rule1.lean` … `Rule19.lean` | One rule each: examples that are accepted and rejected, and generated programs whose run is compared with their R |
 | `Emela/SoundDefs.lean` … `WfLemmas.lean` | The proof of soundness |
 | `Emela/Host.lean` | The theorems about the host, errors and interruption |
 | `Emela/Axioms.lean` | The axioms each theorem depends on |
@@ -52,6 +53,8 @@ The rules, and the proposals they come from:
 | `Rule15` | Interruption: where it arrives, and that a release is not interrupted |
 | `Rule16` | Callbacks that the host keeps (`[ext.boundary]`) |
 | `Rule17` | What an operation does does not depend on where it is called (#111, section 6 of "Meaning") |
+| `Rule18` | Labels (`[effect.label]`, #74) |
+| `Rule19` | A with of several items: order, overriding, `X by S`; layers (`[effect.with]`, `[effect.label]`, `[effect.layer]`) |
 
 ## What is proved
 
@@ -79,14 +82,18 @@ the stack of a running body, that the provider is live and has what it needs.
 - Two function types are the same only when their effect sets are written in the same order and with
   the same repetitions, in the parameter of a function and in the arms of an `escape`. In `spec/` a
   set has no order. The model rejects more programs for this.
+- A with of several items and a layer are rewritten to withs of one item (`Items`). A dyn handler
+  still has withs of one item around its `provide`.
+- Two items of a with that bind the same name are rejected, as the compiler does (E2109). `spec/`
+  does not say it.
 - Callbacks (`Rule16`) are modelled as `spec/` has them, but a pure fn takes none
   (`[ext.boundary]` allows one that has only host kinds). #124 proposes to remove callbacks.
 
 ## What is not modelled
 
 Tasks and groups (so an interruption arrives from outside, at a moment the test chooses), type
-parameters and set variables, function types in the parameters of operations, labels, layers,
-generators, traits, and every diagnostic that is a warning.
+parameters and set variables, function types in the parameters of operations, handlers of several
+effects, generators, traits, and every diagnostic that is a warning.
 
 ## Changing it
 

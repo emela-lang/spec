@@ -128,9 +128,9 @@ theorem checkSetup_ok {d : Decls} {who : String} {iface : Name} {allowed : RSet}
     | some tx =>
       cases tx with
       | res i set =>
-        by_cases hi : i = e
+        by_cases hi : i = d.base e
         · subst hi
-          cases hh : reserved i with
+          cases hh : reserved e with
           | true => simp [checkSetup, hx, hh, throw, throwThe, MonadExceptOf.throw] at h
           | false =>
             simp only [checkSetup, hx, hh, ↓reduceIte, Bool.false_eq_true] at h
@@ -196,12 +196,18 @@ theorem checkImpl_ok {d : Decls} {who : String} {iface p : Name} {pt : Ty} {allo
   · cases pt <;> simp [Ty.simple] at hs <;> simp [Ty.isRes] at hg'
   · exact hi
 
+theorem base_of_not_label {d : Decls} {e : Name} (h : d.isLabel e = false) : d.base e = e := by
+  simp only [Decls.isLabel, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at h
+  simp [Decls.base, h]
+
 /-- Declarations that `Decls.wf` accepts are what the proof of `sound` assumes. -/
 theorem Decls.wfBase_ok {d : Decls} (h : d.wfBase = .ok ()) : DeclsOk d := by
   unfold Decls.wfBase at h
   obtain ⟨_, he, h⟩ := bind_ok h
+  obtain ⟨_, hl, h⟩ := bind_ok h
   obtain ⟨_, hs, hxs⟩ := bind_ok h
   refine { effOps := ?_, effOpens := ?_, opensPlain := ?_, scopedPlain := ?_, effPlain := ?_,
+           labelPlain := ?_, opensBase := ?_, scopedBase := ?_,
            scopedExt := ?_, externExt := ?_, externWaits := ?_, externs := ?_, scopedUses := ?_,
            scopedFn := ?_ }
   · intro e ed hf sig hsig
@@ -226,6 +232,7 @@ theorem Decls.wfBase_ok {d : Decls} (h : d.wfBase = .ok ()) : DeclsOk d := by
     obtain ⟨_, _, hc⟩ := bind_ok hc
     obtain ⟨_, _, hc⟩ := bind_ok hc
     obtain ⟨_, _, hc⟩ := bind_ok hc
+    obtain ⟨_, hc, _⟩ := bind_ok hc
     have hall := must_ok hc
     simp only [List.all_eq_true] at hall
     simpa using hall sig hsig
@@ -244,9 +251,38 @@ theorem Decls.wfBase_ok {d : Decls} (h : d.wfBase = .ok ()) : DeclsOk d := by
     obtain ⟨_, _, hc⟩ := bind_ok hc
     obtain ⟨_, h4, _⟩ := bind_ok hc
     simpa using must_ok h4
+  · intro e hlab
+    simp only [Decls.isLabel, Option.isSome_iff_exists] at hlab
+    obtain ⟨b, hb⟩ := hlab
+    have hc := checkAll_ok hl (e, b) (find_mem (what := "") (by simp [find, hb, pure, Except.pure]))
+    unfold checkLabel at hc
+    obtain ⟨_, h1, _⟩ := bind_ok hc
+    simpa using must_ok h1
+  · intro e ed hf sig hsig
+    have hc := checkAll_ok he (e, ed) (find_mem hf)
+    unfold checkEffect at hc
+    obtain ⟨_, _, hc⟩ := bind_ok hc
+    obtain ⟨_, _, hc⟩ := bind_ok hc
+    obtain ⟨_, _, hc⟩ := bind_ok hc
+    obtain ⟨_, _, hc⟩ := bind_ok hc
+    obtain ⟨_, _, hc⟩ := bind_ok hc
+    obtain ⟨_, hc, _⟩ := bind_ok hc
+    have hall := must_ok hc
+    simp only [List.all_eq_true] at hall
+    exact base_of_not_label (by simpa using hall sig hsig)
   · intro f sd hf
     have hc := checkAll_ok hs (f, sd) (find_mem hf)
     unfold checkScoped at hc
+    obtain ⟨_, _, hc⟩ := bind_ok hc
+    obtain ⟨_, _, hc⟩ := bind_ok hc
+    obtain ⟨_, _, hc⟩ := bind_ok hc
+    obtain ⟨_, h4, _⟩ := bind_ok hc
+    exact base_of_not_label (by simpa using must_ok h4)
+  · intro f sd hf
+    have hc := checkAll_ok hs (f, sd) (find_mem hf)
+    unfold checkScoped at hc
+    obtain ⟨_, _, hc⟩ := bind_ok hc
+    obtain ⟨_, _, hc⟩ := bind_ok hc
     obtain ⟨_, _, hc⟩ := bind_ok hc
     obtain ⟨_, _, hc⟩ := bind_ok hc
     obtain ⟨_, _, hc⟩ := bind_ok hc
@@ -293,6 +329,8 @@ theorem Decls.wfBase_ok {d : Decls} (h : d.wfBase = .ok ()) : DeclsOk d := by
     have hc := checkAll_ok hs (f, sd) (find_mem hf)
     unfold checkScoped at hc
     obtain ⟨_, _, h2⟩ := bind_ok hc
+    obtain ⟨_, _, h2⟩ := bind_ok h2
+    obtain ⟨_, _, h2⟩ := bind_ok h2
     obtain ⟨_, _, h2⟩ := bind_ok h2
     obtain ⟨_, _, h2⟩ := bind_ok h2
     obtain ⟨_, _, h2⟩ := bind_ok h2

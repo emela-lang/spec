@@ -204,7 +204,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
       | effOp eff op arg =>
         obtain ⟨sig, ta, ra, h0, h1, hacc, rfl, rfl⟩ := infer_effOp_inv hinfer
         obtain ⟨ed, hed, hsig, hname⟩ := effOp_inv h0
-        obtain ⟨hpar, hret⟩ := hd.effOps eff ed hed sig hsig
+        obtain ⟨hpar, hret⟩ := hd.effOps _ ed hed sig hsig
         have ih1 := ihE hctx henv hstore hstack hslive h1
           (fun x hx => hI x (sub_l _ hx))
           (fun id hid => hlive id (rplaced_sub sub_l _ hid))
@@ -241,8 +241,8 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             obtain ⟨p, outer⟩ := hp
             cases p with
             | mark =>
-              exact (hstack1.not_mark hfh (reserved_false (hd.effPlain eff ed hed)).2).elim
-            | masked => exact (hstack1.not_masked hfh (hd.effPlain eff ed hed)).elim
+              exact (hstack1.not_mark hfh (reserved_false (base_plain hd hed)).2).elim
+            | masked => exact (hstack1.not_masked hfh (base_plain hd hed)).elim
             | cell id =>
               -- A resource that was acquired without a name answers.
               obtain ⟨ct, hct, hci⟩ := hstack1.find_cell hfh
@@ -272,7 +272,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                 rw [hname] at hoi
                 simp only [hoi]
                 -- The `fails` of the operation is in the E of the call.
-                have hfails : d.opFails eff op = failsOf ed.fails sig.name := by
+                have hfails : d.opFails (d.base eff) op = failsOf ed.fails sig.name := by
                   simp [Decls.opFails, find_lookup hed, hname]
                 exact hpost.mono fun tag h => err_mem_rplaced.mpr
                   (sub_r _ (by rw [hfails]; exact List.mem_append.mpr (.inr h)))
@@ -663,7 +663,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
       | withBind x e body =>
         obtain ⟨rb, hnres, h1, hm, rfl⟩ := infer_withBind_inv hinfer
         simp only [eval]
-        have hctxb : CtxOk ((x, Ty.res e [.free Γ.length]) :: Γ) :=
+        have hctxb : CtxOk ((x, Ty.res (d.base e) [.free Γ.length]) :: Γ) :=
           .cons (by intro l hl; simp at hl; omega) (by intro j hj; simp at hj) hctx
         have hEin : Elem.eff e ∈
             rplaced η (runion [.eff e] (rremove (.res (.free Γ.length)) rb)) :=
@@ -675,8 +675,8 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               rw [e', hm] at hl
               cases hl
             simp [Place.set, hne]
-        have hxty : ∀ id, (Ty.res e [.free Γ.length]).placed (η.set Γ.length id)
-            = .res e [.free id] := fun id => by simp [Ty.placed, Reg.placed, Place.set]
+        have hxty : ∀ id, (Ty.res (d.base e) [.free Γ.length]).placed (η.set Γ.length id)
+            = .res (d.base e) [.free id] := fun id => by simp [Ty.placed, Reg.placed, Place.set]
         -- What the body uses is the identity, or something the with keeps in R.
         have hsplit : ∀ id id', Elem.res (.free id') ∈ rplaced (η.set Γ.length id) rb →
             id' = id ∨ Elem.res (.free id') ∈
@@ -711,7 +711,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             obtain ⟨ct, hct, hcti⟩ := hstack.find_cell hfh
             have hlv : Live s.store id := hslive e id (findHandler_some hfh).1
             have henvb : EnvTy d Δ ((x, .res id) :: env)
-                ((x, Ty.res e [.free Γ.length]) :: Γ) (η.set Γ.length id) :=
+                ((x, Ty.res (d.base e) [.free Γ.length]) :: Γ) (η.set Γ.length id) :=
               .cons (by rw [hxty]; exact .res hct hcti (by simp))
                 (henv.reindex hctx fun l hl => by simp [Place.set, Nat.ne_of_lt hl])
             have ihb := ihE hctxb henvb hstore hstack hslive h1
@@ -727,18 +727,18 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           simp only [bind, Except.bind]
           -- No provider answers the effect here, so the entry does.
           have heM : e ∈ M := (hI e (sub_l _ (by simp))).of_none hfh
-          have hcellok : CellOk d M (Δ ++ [⟨e, [], fun l => l, []⟩])
-              (s.store.push { iface := e, given := some (some e) }) s.store.size
-              { iface := e, given := some (some e) } ⟨e, [], fun l => l, []⟩ :=
+          have hcellok : CellOk d M (Δ ++ [⟨d.base e, [], fun l => l, []⟩])
+              (s.store.push { iface := d.base e, given := some (some e) }) s.store.size
+              { iface := d.base e, given := some (some e) } ⟨d.base e, [], fun l => l, []⟩ :=
             CellOk.bare (by simp) (fun x' hx' => by cases hx'; exact heM)
-          have hst1 : StoreOk d M (Δ ++ [⟨e, [], fun l => l, []⟩])
-              (s.alloc { iface := e, given := some (some e) }).store := hstore.push hcellok
-          have hct : (Δ ++ [(⟨e, [], fun l => l, []⟩ : CellTy)])[s.store.size]?
-              = some ⟨e, [], fun l => l, []⟩ := by simp [hstore.1]
-          have hcnew : (s.alloc { iface := e, given := some (some e) }).store[s.store.size]?
-              = some { iface := e, given := some (some e) } := get_push_size
-          have henvb : EnvTy d (Δ ++ [⟨e, [], fun l => l, []⟩]) ((x, .res s.store.size) :: env)
-              ((x, Ty.res e [.free Γ.length]) :: Γ) (η.set Γ.length s.store.size) :=
+          have hst1 : StoreOk d M (Δ ++ [⟨d.base e, [], fun l => l, []⟩])
+              (s.alloc { iface := d.base e, given := some (some e) }).store := hstore.push hcellok
+          have hct : (Δ ++ [(⟨d.base e, [], fun l => l, []⟩ : CellTy)])[s.store.size]?
+              = some ⟨d.base e, [], fun l => l, []⟩ := by simp [hstore.1]
+          have hcnew : (s.alloc { iface := d.base e, given := some (some e) }).store[s.store.size]?
+              = some { iface := d.base e, given := some (some e) } := get_push_size
+          have henvb : EnvTy d (Δ ++ [⟨d.base e, [], fun l => l, []⟩]) ((x, .res s.store.size) :: env)
+              ((x, Ty.res (d.base e) [.free Γ.length]) :: Γ) (η.set Γ.length s.store.size) :=
             .cons (by rw [hxty]; exact .res hct rfl (by simp))
               ((henv.weaken _).reindex hctx fun l hl => by simp [Place.set, Nat.ne_of_lt hl])
           have ihb := ihE hctxb henvb hst1 (hstack.weaken _)
@@ -750,7 +750,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               · exact ⟨_, hcnew, rfl⟩
               · exact (hlive id' hin).push)
           cases hevb : eval d fuel ((x, .res s.store.size) :: env) hs body
-              (s.alloc { iface := e, given := some (some e) }) with
+              (s.alloc { iface := d.base e, given := some (some e) }) with
           | error err =>
             rw [hevb] at ihb
             exact ihb.error
@@ -759,23 +759,23 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             rw [hevb] at ihb
             obtain ⟨ext2, evs2, hv, hst2, hfr2, hevs2, hmay2⟩ := ihb
             dsimp only [pure, Except.pure]
-            have hsz1 : (s.alloc { iface := e, given := some (some e) }).store.size
+            have hsz1 : (s.alloc { iface := d.base e, given := some (some e) }).store.size
                 = s.store.size + 1 := by simp [St.alloc]
             have hkept : s2.store[s.store.size]?
-                = some { iface := e, given := some (some e) } := by
+                = some { iface := d.base e, given := some (some e) } := by
               rw [hfr2.kept _ (by rw [hsz1]; omega)]
               exact hcnew
-            have hst3 : StoreOk d M (Δ ++ [⟨e, [], fun l => l, []⟩] ++ ext2)
+            have hst3 : StoreOk d M (Δ ++ [⟨d.base e, [], fun l => l, []⟩] ++ ext2)
                 (s2.release s.store.size).store :=
               hst2.release (fun id' h1' h2' => hfr2.released id' (by rw [hsz1]; omega) h2')
             rw [hty] at hv
             have hv' : (∃ o, v = Val.stop o ∧ StopOk M (rplaced η
                   (runion [.eff e] (rremove (.res (.free Γ.length)) rb))) (masked hs) o) ∨
-                HasTy d (Δ ++ [⟨e, [], fun l => l, []⟩] ++ ext2) v (t.placed η) := by
+                HasTy d (Δ ++ [⟨d.base e, [], fun l => l, []⟩] ++ ext2) v (t.placed η) := by
               rcases hv with ⟨o, ho1, ho2⟩ | hv
               · exact .inl ⟨o, ho1, ho2.mono (herrs _)⟩
               · exact .inr hv
-            refine ⟨[⟨e, [], fun l => l, []⟩] ++ ext2, evs2,
+            refine ⟨[⟨d.base e, [], fun l => l, []⟩] ++ ext2, evs2,
               by simpa [List.append_assoc] using hv',
               by simpa [List.append_assoc] using hst3, ?_, hevs2, ?_⟩
             · exact
@@ -790,7 +790,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                   released := fun id hlo hhi => by
                     by_cases hid : id = s.store.size
                     · subst hid
-                      refine ⟨{ iface := e, given := some (some e), released := true }, ?_, rfl⟩
+                      refine ⟨{ iface := d.base e, given := some (some e), released := true }, ?_, rfl⟩
                       show (s2.store.modify s.store.size _)[s.store.size]? = _
                       rw [get_modify_eq, hkept]
                       rfl
@@ -969,7 +969,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                   obtain ⟨l, hl, hη⟩ := free_mem_rplaced.mp hid'
                   exact hRout _ (free_mem_rplaced.mpr ⟨l, mem_rremove.mpr ⟨hl, by simp⟩, hη⟩)
                 have ihb := ihE hctx ((henv.weaken ext0).weaken ext1) hst1
-                  (hstack1.push_cell hct hcti (acquired_plain hd hacq)) (hslive1.push_cell hnewlive) h1
+                  (hstack1.push_cell hct (hcti.trans (acquired_base hd hacq).symm) (acquired_plain hd hacq)) (hslive1.push_cell hnewlive) h1
                   (fun x' hx' => by
                     by_cases hxe : x' = iface
                     · exact .inl ⟨.cell id, by simp [hxe]⟩
@@ -1322,12 +1322,12 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
       | withBind x e rest =>
         obtain ⟨hnres, he, hrest⟩ := SetupOk.withBind_iff.mp hok
         simp only [setup]
-        have hctx' : CtxOk ((x, Ty.res e [.free Γ.length]) :: Γ) :=
+        have hctx' : CtxOk ((x, Ty.res (d.base e) [.free Γ.length]) :: Γ) :=
           .cons (by intro l hl; simp at hl; omega) (by intro j hj; simp at hj) hctx
-        have hxty : ∀ id, (Ty.res e [.free Γ.length]).placed (η.set Γ.length id)
-            = .res e [.free id] := fun id => by simp [Ty.placed, Reg.placed, Place.set]
+        have hxty : ∀ id, (Ty.res (d.base e) [.free Γ.length]).placed (η.set Γ.length id)
+            = .res (d.base e) [.free id] := fun id => by simp [Ty.placed, Reg.placed, Place.set]
         have hscope' : ∀ l, Elem.res (.free l) ∈ allowed ++ [Elem.res (.free Γ.length)] →
-            l < ((x, Ty.res e [.free Γ.length]) :: Γ).length := by
+            l < ((x, Ty.res (d.base e) [.free Γ.length]) :: Γ).length := by
           intro l hl
           rcases List.mem_append.mp hl with h | h
           · have := hscope l h
@@ -1371,7 +1371,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             obtain ⟨ct0, hct0, hcti0⟩ := hstack.find_cell hfh
             have hlv : Live s.store id0 := hslive e id0 (findHandler_some hfh).1
             have henv' : EnvTy d Δ ((x, .res id0) :: env)
-                ((x, Ty.res e [.free Γ.length]) :: Γ) (η.set Γ.length id0) :=
+                ((x, Ty.res (d.base e) [.free Γ.length]) :: Γ) (η.set Γ.length id0) :=
               .cons (by rw [hxty]; exact .res hct0 hcti0 (by simp))
                 (henv.reindex hctx fun l hl => by simp [Place.set, Nat.ne_of_lt hl])
             have ih := ihS hrest hctx' henv' hstore hstack hslive hbstack hbslive (hinner' id0)
@@ -1387,18 +1387,18 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           -- the resource that is provided. No provider answers it here, so the entry does.
           simp only [bind, Except.bind]
           have heM : e ∈ M := (hhave e he).of_none hfh
-          have hcellok : CellOk d M (Δ ++ [⟨e, [], fun l => l, []⟩])
-              (s.store.push { iface := e, given := some (some e) }) s.store.size
-              { iface := e, given := some (some e) } ⟨e, [], fun l => l, []⟩ :=
+          have hcellok : CellOk d M (Δ ++ [⟨d.base e, [], fun l => l, []⟩])
+              (s.store.push { iface := d.base e, given := some (some e) }) s.store.size
+              { iface := d.base e, given := some (some e) } ⟨d.base e, [], fun l => l, []⟩ :=
             CellOk.bare (by simp) (fun x' hx' => by cases hx'; exact heM)
-          have hst1 : StoreOk d M (Δ ++ [⟨e, [], fun l => l, []⟩])
-              (s.alloc { iface := e, given := some (some e) }).store := hstore.push hcellok
-          have hct : (Δ ++ [(⟨e, [], fun l => l, []⟩ : CellTy)])[s.store.size]?
-              = some ⟨e, [], fun l => l, []⟩ := by simp [hstore.1]
-          have hcnew : (s.alloc { iface := e, given := some (some e) }).store[s.store.size]?
-              = some { iface := e, given := some (some e) } := get_push_size
-          have henv' : EnvTy d (Δ ++ [⟨e, [], fun l => l, []⟩]) ((x, .res s.store.size) :: env)
-              ((x, Ty.res e [.free Γ.length]) :: Γ) (η.set Γ.length s.store.size) :=
+          have hst1 : StoreOk d M (Δ ++ [⟨d.base e, [], fun l => l, []⟩])
+              (s.alloc { iface := d.base e, given := some (some e) }).store := hstore.push hcellok
+          have hct : (Δ ++ [(⟨d.base e, [], fun l => l, []⟩ : CellTy)])[s.store.size]?
+              = some ⟨d.base e, [], fun l => l, []⟩ := by simp [hstore.1]
+          have hcnew : (s.alloc { iface := d.base e, given := some (some e) }).store[s.store.size]?
+              = some { iface := d.base e, given := some (some e) } := get_push_size
+          have henv' : EnvTy d (Δ ++ [⟨d.base e, [], fun l => l, []⟩]) ((x, .res s.store.size) :: env)
+              ((x, Ty.res (d.base e) [.free Γ.length]) :: Γ) (η.set Γ.length s.store.size) :=
             .cons (by rw [hxty]; exact .res hct rfl (by simp))
               ((henv.weaken _).reindex hctx fun l hl => by simp [Place.set, Nat.ne_of_lt hl])
           have ih := ihS hrest hctx' henv' hst1 (hstack.weaken _)
@@ -1411,7 +1411,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               · rw [hp]
                 exact (hal l h).push)
           cases hset : setup d fuel hs inner iface ((x, .res s.store.size) :: env) rest
-              (s.alloc { iface := e, given := some (some e) }) with
+              (s.alloc { iface := d.base e, given := some (some e) }) with
           | error err =>
             rw [hset] at ih
             have := ih.fuel
@@ -1422,7 +1422,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             rw [hset] at ih
             obtain ⟨ext3, evs3, hst3, hp3, hevs3, hmay3, hct3, hstop3⟩ := ih
             dsimp only [pure, Except.pure]
-            have hpA : Pending s.store (s.alloc { iface := e, given := some (some e) }).store
+            have hpA : Pending s.store (s.alloc { iface := d.base e, given := some (some e) }).store
                 [s.store.size] :=
               { kept := fun id hid => get_push_lt hid
                 grew := by simp [St.alloc]
@@ -1436,7 +1436,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                   subst hm
                   exact ⟨Nat.le_refl _, _, get_push_size, rfl⟩
                 sorted := by simp }
-            exact ⟨[⟨e, [], fun l => l, []⟩] ++ ext3, evs3,
+            exact ⟨[⟨d.base e, [], fun l => l, []⟩] ++ ext3, evs3,
               by simpa [List.append_assoc] using hst3,
               by simpa [List.append_assoc] using hpA.append hp3, hevs3,
               fun ev hm => hmay3 ev hm, by simpa [List.append_assoc] using hct3,

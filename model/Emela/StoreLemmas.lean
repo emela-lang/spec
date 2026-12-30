@@ -764,7 +764,7 @@ theorem resolve_ok {d : Decls} (hd : DeclsOk d) {Δ : StoreTy} {σ : Array Cell}
   | eff e op =>
     obtain ⟨sig, hsig, hacc, rfl, rfl⟩ := acquired_eff_inv hacq
     have hargs : ∀ g, g ∈ ta.resSet → Elem.res g ∈
-        runion [.eff e] (ta.resSet.map .res) ++ (d.openFails e op).map .err :=
+        runion [.eff e] (ta.resSet.map .res) ++ (d.openFails (d.base e) op).map .err :=
       fun g hg => List.mem_append.mpr (.inl (sub_r _ (List.mem_map.mpr ⟨g, hg, rfl⟩)))
     cases hfh : findHandler e hs with
     | none =>
@@ -778,22 +778,23 @@ theorem resolve_ok {d : Decls} (hd : DeclsOk d) {Δ : StoreTy} {σ : Array Cell}
       cases pr with
       | mark =>
         obtain ⟨ed, hed, _, _⟩ := effOpen_inv hsig
-        exact (hstack.not_mark hfh (reserved_false (hd.effPlain e ed hed)).2).elim
+        exact (hstack.not_mark hfh (reserved_false (base_plain hd hed)).2).elim
       | masked =>
         obtain ⟨ed, hed, _, _⟩ := effOpen_inv hsig
-        exact (hstack.not_masked hfh (hd.effPlain e ed hed)).elim
+        exact (hstack.not_masked hfh (base_plain hd hed)).elim
       | cell id =>
         obtain ⟨ct, hct, hcti⟩ := hstack.find_cell hfh
         obtain ⟨c, hc, hrel⟩ := hslive e id (findHandler_some hfh).1
-        subst hcti
-        rcases member_ok hstore hc hct hrel hsig hacc hva hargs hlive hs with
+        have hsig' := hsig
+        rw [← hcti] at hsig'
+        rcases member_ok hstore hc hct hrel hsig' hacc hva hargs hlive hs with
           ⟨evo, hm, hev⟩ | ⟨p, body, Γ', η', allowed, hm, h1, h2, h3, h4, h5, h6, h7, h8, h9,
           h10, h11, herr⟩
         · refine .inl ⟨evo, ?_, hev⟩
           simp [resolve, hsig, hfh, hm, orStuck, bind, Except.bind]
         · refine .inr ⟨p, body, c.env, c.inner, c.outer hs, none, Γ', η', allowed, ?_, h1, h2, h3, h4,
             h5, h6, h7, h8, h9, h10, h11, Cell.masked_outer, fun tag ht => List.mem_append.mpr
-              (.inr (List.mem_map.mpr ⟨tag, herr tag ht, rfl⟩))⟩
+              (.inr (List.mem_map.mpr ⟨tag, hcti ▸ herr tag ht, rfl⟩))⟩
           simp [resolve, hsig, hfh, hm, orStuck, bind, Except.bind]
   | res x op =>
     obtain ⟨i, set, sig, hx, hsig, hacc, rfl, rfl⟩ := acquired_res_inv hacq

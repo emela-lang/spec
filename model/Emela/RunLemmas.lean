@@ -233,11 +233,11 @@ theorem StackOk.none_of_host {d : Decls} {Δ : StoreTy} {hs : Stack} {e : Name}
 
 theorem StackOk.find_cell {d : Decls} {Δ : StoreTy} {hs outer : Stack} {e : Name} {id : Nat}
     (hok : StackOk d Δ hs) (hf : findHandler e hs = some (.cell id, outer)) :
-    ∃ ct, Δ[id]? = some ct ∧ ct.iface = e :=
+    ∃ ct, Δ[id]? = some ct ∧ ct.iface = d.base e :=
   hok.cell e id (findHandler_some hf).1
 
 theorem StackOk.push_cell {d : Decls} {Δ : StoreTy} {hs : Stack} {e : Name} {id : Nat}
-    {ct : CellTy} (hok : StackOk d Δ hs) (hct : Δ[id]? = some ct) (hi : ct.iface = e)
+    {ct : CellTy} (hok : StackOk d Δ hs) (hct : Δ[id]? = some ct) (hi : ct.iface = d.base e)
     (hplain : reserved e = false) : StackOk d Δ ((e, .cell id) :: hs) :=
   { cell := fun e' id' hp => by
       rcases List.mem_cons.mp hp with hp | hp

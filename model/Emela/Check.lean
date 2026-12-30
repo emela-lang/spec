@@ -186,6 +186,12 @@ def Decls.scopedFn (d : Decls) (f : Name) : Except String ScopedDecl :=
 
 /-! ## Expressions -/
 
+/-- Whether no capability in the type is one of a label: `use L` is not a type (E2106). -/
+def Ty.noLabel (d : Decls) : Ty → Bool
+  | .unit | .int => true
+  | .res i _ => !d.isLabel i
+  | .fn p ret _ => p.noLabel d && ret.noLabel d
+
 /-- The type of a parameter as the body sees it: a resource parameter is the resource of its own
 binder, at position `n`. -/
 def paramTy (n : Nat) : Ty → Ty
@@ -203,11 +209,12 @@ def acquired (d : Decls) (Γ : Ctx) (acq : Acq) (ta : Ty) : Except String (Name 
     -- The errors of its init are errors of the with that opens it.
     pure (sd.iface, ropen 0 ta.resSet sd.uses ++ sd.fails.map .err)
   | .eff e op => do
-    let sig ← d.effOpen e op
+    -- A label has the handler members of its underlying effect.
+    let sig ← d.effOpen (d.base e) op
     unless sig.param.accepts ta do throw s!"{e}.{op}: wrong argument type"
     -- The name of the effect. Which provider answers is not known here, so the resource may use
     -- every resource it was given. The `fails` of the member is the E of its init.
-    pure (sig.iface, runion [.eff e] (ta.resSet.map .res) ++ (d.openFails e op).map .err)
+    pure (sig.iface, runion [.eff e] (ta.resSet.map .res) ++ (d.openFails (d.base e) op).map .err)
   | .res x op =>
     match Γ.lookup x with
     | some (.res i set) => do
@@ -235,11 +242,12 @@ def infer (d : Decls) (Γ : Ctx) : Expr → Except String (Ty × RSet)
     let (u, r2) ← infer d ((x, t) :: Γ) body
     pure (u, runion r1 r2)
   | .effOp e op arg => do
-    let sig ← d.effOp e op
+    let sig ← d.effOp (d.base e) op
     let (ta, ra) ← infer d Γ arg
     unless sig.param.accepts ta do throw s!"{e}.{op}: wrong argument type"
-    -- Rule 1: the name of the effect enters R. The `fails` of the operation enters E.
-    pure (sig.ret, runion ra ([.eff e] ++ (d.opFails e op).map .err))
+    -- Rule 1: the name of the effect enters R, or that of the label. The `fails` of the operation
+    -- enters E.
+    pure (sig.ret, runion ra ([.eff e] ++ (d.opFails (d.base e) op).map .err))
   | .ext f arg => do
     let xd ← find "external fn" d.externs f
     let (ta, ra) ← infer d Γ arg
@@ -261,7 +269,7 @@ def infer (d : Decls) (Γ : Ctx) : Expr → Except String (Ty × RSet)
       pure (sig.ret, runion (runion rr ra) (set.map .res ++ (d.opFails iface op).map .err))
     | _ => throw s!"{op} is called on a value that is not a resource"
   | .lam x t body => do
-    unless t.written 0 do throw "the type of a parameter names a resource"
+    unless t.written 0 && t.noLabel d do throw "the type of a parameter names a resource or a label"
     let n := Γ.length
     let (u, r) ← infer d ((x, paramTy n t) :: Γ) body
     -- Making a function reaches nothing: the R of the body waits in the type, where the resource
@@ -279,7 +287,7 @@ def infer (d : Decls) (Γ : Ctx) : Expr → Except String (Ty × RSet)
   | .withBy e x body =>
     match Γ.lookup x with
     | some (.res i set) =>
-      if i = e then
+      if i = d.base e then
         -- `[effect.host]`: nothing but the entry provides a host effect or a host kind.
         if reserved e then throw s!"{e} is not provided by a with"
         else do
@@ -305,7 +313,7 @@ def infer (d : Decls) (Γ : Ctx) : Expr → Except String (Ty × RSet)
     -- E4402: a host effect, a host kind or External is not bound to a name.
     if reserved e then throw s!"{e} cannot be bound to a name"
     let n := Γ.length
-    let (t, rb) ← infer d ((x, .res e [.free n]) :: Γ) body
+    let (t, rb) ← infer d ((x, .res (d.base e) [.free n]) :: Γ) body
     -- Rule 3: the identity ends with this with, although what it names lives longer.
     if t.mentions (.free n) then throw s!"the identity {x} leaves the with that made it"
     -- spec#37: the identity leaves the R of the body, and the effect enters: the with requires it.
@@ -424,7 +432,7 @@ def checkSetup (d : Decls) (who : String) (iface : Name) : RSet → Ctx → Setu
   | allowed, Γ, .withBy e x rest =>
     match Γ.lookup x with
     | some (.res i set) =>
-      if i = e then
+      if i = d.base e then
         if reserved e then throw s!"{e} is not provided by a with"
         else do
           -- The resource that answers is one that the dyn handler may use.
@@ -439,7 +447,7 @@ def checkSetup (d : Decls) (who : String) (iface : Name) : RSet → Ctx → Setu
     -- The dyn handler requires the effect: it is provided where the dyn handler is opened.
     must (rsubset [.eff e] allowed) s!"the setup of {who} uses more than it states"
     checkSetup d who iface (allowed ++ [.res (.free Γ.length)])
-      ((x, .res e [.free Γ.length]) :: Γ) rest
+      ((x, .res (d.base e) [.free Γ.length]) :: Γ) rest
 
 /-- Checks the members of a `provide` against the scoped operations `sigs` of its interface. -/
 def checkOpens (d : Decls) (who : String) :
@@ -482,6 +490,8 @@ def checkScoped (d : Decls) (x : Name × ScopedDecl) : Except String Unit := do
   must (!x.2.static || (x.2.paramTy.isUnit && x.2.body.isStatic))
     s!"{x.1}: a static handler has no parameter, no setup and no release"
   must (!reserved x.2.iface) s!"{x.1}: no handler implements a host effect, a host kind or External"
+  must (!d.isLabel x.2.iface) s!"{x.1}: no handler implements a label (E4003)"
+  must (x.2.paramTy.noLabel d) s!"{x.1}: a capability type names a label (E2106)"
   must (isExternal x.2.ext && !isHost x.2.ext && x.2.ext != "release")
     s!"{x.1}: the External of its module"
   -- `[effect.external]`: the External of its module is removed in the bodies of the handler. It
@@ -489,7 +499,7 @@ def checkScoped (d : Decls) (x : Name × ScopedDecl) : Except String Unit := do
   checkImpl d x.1 x.2.iface x.2.param x.2.paramTy
     (ropen 0 [.free 0] x.2.uses ++ [.eff x.2.ext] ++ x.2.fails.map .err) x.2.body
 
-def checkEffect (x : Name × EffectDecl) : Except String Unit := do
+def checkEffect (d : Decls) (x : Name × EffectDecl) : Except String Unit := do
   must (x.2.ops.all OpSig.simple) s!"{x.1}: the model has only operations on Int and ()"
   must (x.2.opens.all fun sig => sig.param.argOk)
     s!"{x.1}: the model takes only Int, () or a resource as the argument of a scoped operation"
@@ -498,6 +508,20 @@ def checkEffect (x : Name × EffectDecl) : Except String Unit := do
   must (!reserved x.1) s!"{x.1}: a host effect, a host kind or External is not declared"
   must (x.2.opens.all fun sig => !reserved sig.iface)
     s!"{x.1}: no handler implements a host effect, a host kind or External"
+  must (x.2.opens.all fun sig => !d.isLabel sig.iface) s!"{x.1}: no handler implements a label (E4003)"
+  must (x.2.opens.all fun sig => sig.param.noLabel d)
+    s!"{x.1}: a capability type names a label (E2106)"
+
+/-- `effect L of E` (`[effect.label]`). -/
+def checkLabel (d : Decls) (x : Name × Name) : Except String Unit := do
+  must (!reserved x.1) s!"{x.1}: a host effect, a host kind or External is not declared"
+  must (d.effects.lookup x.1).isNone s!"{x.1} is declared twice"
+  -- E4201: the underlying effect is a declared one, so not a label, and has something to call or
+  -- to open.
+  must (match d.effects.lookup x.2 with
+      | some ed => !(ed.ops.isEmpty && ed.opens.isEmpty)
+      | none => false)
+    s!"{x.1}: the underlying effect is not one with an operation or a handler member"
 
 def checkExtern (x : Name × ExternDecl) : Except String Unit := do
   must ((x.2.param.simple || (x.2.param.callback && !x.2.pure)) && x.2.ret.simple)
@@ -511,7 +535,8 @@ def checkExtern (x : Name × ExternDecl) : Except String Unit := do
 /-- Checks the declarations themselves, without the rule for names in operations (below).
 `infer` trusts `requires` and `uses`; this is where they are checked against the bodies. -/
 def Decls.wfBase (d : Decls) : Except String Unit := do
-  checkAll d.effects checkEffect
+  checkAll d.effects (checkEffect d)
+  checkAll d.labels (checkLabel d)
   checkAll d.scopedFns (checkScoped d)
   checkAll d.externs checkExtern
 
@@ -629,7 +654,7 @@ def topOk (d : Decls) (own : Name → Bool) (iface : Name) : Ctx → Setup → B
   | _, .panic => true
   | Γ, .branch _ a b => topOk d own iface Γ a && topOk d own iface Γ b
   | Γ, .withBy _ _ rest => topOk d own iface Γ rest
-  | Γ, .withBind x e rest => topOk d own iface ((x, .res e [.free Γ.length]) :: Γ) rest
+  | Γ, .withBind x e rest => topOk d own iface ((x, .res (d.base e) [.free Γ.length]) :: Γ) rest
 
 mutual
 

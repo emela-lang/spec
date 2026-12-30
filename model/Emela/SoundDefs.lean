@@ -126,7 +126,7 @@ def SetupOk (d : Decls) : Name → RSet → Ctx → Setup → Prop
   | _, allowed, _, .fail tag => Elem.err tag ∈ allowed
   | _, _, _, .panic => True
   | iface, allowed, Γ, .withBy e x rest =>
-    ∃ set, Γ.lookup x = some (.res e set) ∧ reserved e = false ∧
+    ∃ set, Γ.lookup x = some (.res (d.base e) set) ∧ reserved e = false ∧
       rsubset (set.map .res) allowed = true ∧ SetupOk d iface (allowed ++ [.eff e]) Γ rest
   | iface, allowed, Γ, .branch c a b =>
     ∃ r, infer d Γ c = .ok (.int, r) ∧ rsubset r allowed = true ∧
@@ -134,7 +134,7 @@ def SetupOk (d : Decls) : Name → RSet → Ctx → Setup → Prop
   | iface, allowed, Γ, .withBind x e rest =>
     reserved e = false ∧ Elem.eff e ∈ allowed ∧
       SetupOk d iface (allowed ++ [.res (.free Γ.length)])
-        ((x, .res e [.free Γ.length]) :: Γ) rest
+        ((x, .res (d.base e) [.free Γ.length]) :: Γ) rest
 
 /-- What `checkOpens` checks: each member of a `provide` implements a scoped operation of its
 interface, and its body is in order; it may use what the `provide` may, and its own argument. -/
@@ -184,7 +184,7 @@ theorem SetupOk.withRes_iff {d : Decls} {iface : Name} {allowed : RSet} {Γ : Ct
 theorem SetupOk.withBy_iff {d : Decls} {iface : Name} {allowed : RSet} {Γ : Ctx} {x e : Name}
     {rest : Setup} :
     SetupOk d iface allowed Γ (.withBy e x rest) ↔
-    ∃ set, Γ.lookup x = some (.res e set) ∧ reserved e = false ∧
+    ∃ set, Γ.lookup x = some (.res (d.base e) set) ∧ reserved e = false ∧
       rsubset (set.map .res) allowed = true ∧ SetupOk d iface (allowed ++ [.eff e]) Γ rest := by
   rw [SetupOk]
 
@@ -193,7 +193,7 @@ theorem SetupOk.withBind_iff {d : Decls} {iface : Name} {allowed : RSet} {Γ : C
     SetupOk d iface allowed Γ (.withBind x e rest) ↔
     reserved e = false ∧ Elem.eff e ∈ allowed ∧
       SetupOk d iface (allowed ++ [.res (.free Γ.length)])
-        ((x, .res e [.free Γ.length]) :: Γ) rest := by
+        ((x, .res (d.base e) [.free Γ.length]) :: Γ) rest := by
   rw [SetupOk]
 
 theorem SetupOk.branch_iff {d : Decls} {iface : Name} {allowed : RSet} {Γ : Ctx} {c : Expr}
@@ -253,6 +253,11 @@ structure DeclsOk (d : Decls) : Prop where
     reserved sig.iface = false
   scopedPlain : ∀ f sd, d.scopedFn f = .ok sd → reserved sd.iface = false
   effPlain : ∀ e ed, find "effect" d.effects e = .ok ed → reserved e = false
+  /-- No label is declared with such a name, and no handler implements a label. -/
+  labelPlain : ∀ e, d.isLabel e = true → reserved e = false
+  opensBase : ∀ e ed, find "effect" d.effects e = .ok ed → ∀ sig ∈ ed.opens,
+    d.base sig.iface = sig.iface
+  scopedBase : ∀ f sd, d.scopedFn f = .ok sd → d.base sd.iface = sd.iface
   /-- The External of the module of a handler or of an external function is one. -/
   scopedExt : ∀ f sd, d.scopedFn f = .ok sd →
     isExternal sd.ext = true ∧ isHost sd.ext = false ∧ sd.ext ≠ maskName
@@ -274,9 +279,9 @@ structure DeclsOk (d : Decls) : Prop where
 def Live (σ : Array Cell) (id : Nat) : Prop := ∃ c, σ[id]? = some c ∧ c.released = false
 
 /-- Every provider around the running code is what it is listed as: a cell whose interface is
-the effect, or the mark of a module under the name of its External. -/
+the effect, or the underlying effect of the label, or the mark of a module under the name of its External. -/
 structure StackOk (d : Decls) (Δ : StoreTy) (hs : Stack) : Prop where
-  cell : ∀ e id, (e, Provider.cell id) ∈ hs → ∃ ct, Δ[id]? = some ct ∧ ct.iface = e
+  cell : ∀ e id, (e, Provider.cell id) ∈ hs → ∃ ct, Δ[id]? = some ct ∧ ct.iface = d.base e
   /-- Nothing around the running code provides a host effect or a host kind. -/
   plain : ∀ e p, (e, p) ∈ hs → isHost e = false
   /-- No resource provides an External, -/

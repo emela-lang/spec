@@ -19,6 +19,9 @@ import Emela.Rule14
 import Emela.Rule15
 import Emela.Rule16
 import Emela.Rule17
+import Emela.Items
+import Emela.Rule18
+import Emela.Rule19
 import Emela.SoundDefs
 import Emela.SetLemmas
 import Emela.TyLemmas
