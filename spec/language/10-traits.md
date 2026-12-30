@@ -220,6 +220,7 @@ dbg (15.1) is the only exception: it does not require Show and shows a value of 
 - A type that does not satisfy Show is represented in the same constructing form as a derived Show. Where an inner value's type satisfies Show, that part uses the Show implementation. The contents of opaque types are also shown.
 - A function value is shown as `<fn>`.
 - A value of an `@external type` is shown as `<external Name>`, where `Name` is the name of the type, on every target. Its contents belong to the host and are not shown. A State, a Semaphore, a Queue and a Generator, which the runtime holds, are shown as `<state>`, `<semaphore>`, `<queue>` and `<generator>` (8.8, 11.8, 11.9, `[api.std.generator]`).
+- A `HashMap` or `HashSet` (experimental `hash-collections`) that does not satisfy `Show` is shown by `dbg` as `<hash_map>` or `<hash_set>` on every target, in every module, whether or not the module enables `hash-collections` (`[api.std.hash-map]`, `[api.std.hash-set]`). When it satisfies `Show`, `dbg` displays its `Show` form by the first rule above.
 - This constructing form is only written to standard error, and a program has no way to receive it as a string. Strings shown to users are made with interpolation and Show.
 
 ## 10.7 What traits do not have `[trait.not]`

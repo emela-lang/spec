@@ -484,6 +484,69 @@ A collection of values. Immutable and in Ord order. The contents are a `Map[A, (
 
 impl (`[trait.builtin]`): `impl Set[A: Eq]: Eq`, `impl Set[A: Show]: Show` (`Set.from_list([1, 2])`).
 
+### Std.HashMap (`std/hash_map.emel`) `[api.std.hash-map]`
+
+The value layer (`[lib.layers]`). An immutable unordered mapping from keys to values requiring `K: Std.Hashing.Hash` for lookup and update.
+
+- In a module where `hash-collections` is not enabled (neither in its Pome's `[experimental]` nor via `--experimental-hash-collections`), `Std.HashMap` does not exist (E2004 on import), and method calls to its module functions are unavailable. Only the module and type names are hidden (`[module.pome]`): a `HashMap[K, V]` received from another Pome keeps its type, retains its `Eq` and `Show` implementations when its type arguments satisfy their respective bounds (so it can be bound, passed, returned, compared with `==`, and formatted with `Show`), and is shown by `dbg` as in `[trait.builtin]` (`<hash_map>` on every target, in every module, when `Show` is not satisfied, without exposing internal layout).
+- Enabling `hash-collections` (in `Pome.toml` `[experimental]` or via `--experimental-hash-collections`) also enables `hash-trait` for that Pome or run (`[intro.experimental]`, `Std.Hashing`).
+- Experimental (`hash-collections`). To prevent hash-bucket ordering from leaking into effects, failures, or output during normal use (`[target]`, `[open.list]` #36), `Std.HashMap` intentionally omits unordered `to_list`, `fold`, `each`, `any`, `all`, `keys`, `values`, `map_values`, and `filter`; callers convert with `to_map` or `to_sorted_list` when `K: Ord` is available. A non-total or panicking `Eq`, `Hash`, or `Ord` implementation can still observe internal comparison order through which defect triggers first; within a single compiler version that order is deterministic across JS, WASM, and native, while remaining unspecified across compiler versions.
+
+| Declaration | Signature | Implementation | Description |
+|---|---|---|---|
+| `HashMap` | Experimental (`hash-collections`). `opaque type HashMap[K, V]` | Emela | An unordered mapping from keys of type `K` to values of type `V` |
+| `empty` | Experimental (`hash-collections`). `empty[K, V]() -> HashMap[K, V]` | Emela | An empty `HashMap` |
+| `from_list` | Experimental (`hash-collections`). `from_list[K: Hash, V](pairs: List[(K, V)]) -> HashMap[K, V]` | Emela | Inserts pairs from left to right (as repeated `insert`); for repeated equal keys, the last pair's key and value are retained |
+| `insert` | Experimental (`hash-collections`). `insert[K: Hash, V](m: HashMap[K, V], key: K, value: V) -> HashMap[K, V]` | Emela | Inserts `(key, value)`; if an equal key is already present, replaces both the stored key and value with `key` and `value` |
+| `remove` | Experimental (`hash-collections`). `remove[K: Hash, V](m: HashMap[K, V], key: K) -> HashMap[K, V]` | Emela | Removes the entry matching `key`; unchanged if absent |
+| `update` | Experimental (`hash-collections`). `update[K: Hash, V](m: HashMap[K, V], key: K, f: fn(Option[V]) -> Option[V]) -> HashMap[K, V]` | Emela | Calls `f` once with the current value (`None` if absent); `Some(v)` inserts `(key, v)` or replaces both the stored key and value with `key` and `v`, and `None` removes the key |
+| `get` | Experimental (`hash-collections`). `get[K: Hash, V](m: HashMap[K, V], key: K) -> Option[V]` | Emela | The value of `key`, or `None` if absent |
+| `contains` | Experimental (`hash-collections`). `contains[K: Hash, V](m: HashMap[K, V], key: K) -> Bool` | Emela | Whether `key` is present |
+| `size` | Experimental (`hash-collections`). `size[K, V](m: HashMap[K, V]) -> Int` | Emela | The number of keys |
+| `is_empty` | Experimental (`hash-collections`). `is_empty[K, V](m: HashMap[K, V]) -> Bool` | Emela | Whether the map is empty |
+| `union` | Experimental (`hash-collections`). `union[K: Hash, V](a: HashMap[K, V], b: HashMap[K, V]) -> HashMap[K, V]` | Emela | All entries of `a` and `b`; for a key present in both, retains both the key and value from `a` |
+| `to_map` | Experimental (`hash-collections`). `to_map[K: Ord, V](m: HashMap[K, V]) -> Map[K, V]` | Emela | Converts stored entries to an ordered `Std.Map` |
+| `to_sorted_list` | Experimental (`hash-collections`). `to_sorted_list[K: Ord, V](m: HashMap[K, V]) -> List[(K, V)]` | Emela | Stored pairs sorted in ascending `Ord` key order |
+
+- Experimental (`hash-collections`). Keys' `Eq` implementation MUST form an equivalence relation (reflexive, symmetric, and transitive), in addition to the `Hash`/`Eq` consistency invariant (`Std.Hashing`). For keys whose `Eq` violates equivalence or `Hash`/`Eq` consistency, lookup, update, equality, and `union` results are unspecified without violating memory safety or cross-target determinism (no runtime check is required; violations are bugs in the trait implementation).
+- Experimental (`hash-collections`). `update` propagates the errors and effects of `f` (`[type.fn]`).
+- Experimental (`hash-collections`). Complexity counts collection operations excluding `Hash.hash`, `Eq.eq`, `Ord.compare`, `Show.show`, formatted output length, and callback `f`; expected bounds assume well-distributed hashes. `empty`, `size`, and `is_empty` are O(1). `get`, `contains`, `insert`, `remove`, and `update` are expected O(1) and worst-case O(n) under hash collisions. `from_list` is expected O(n) and worst-case O(n²). `union` is expected O(|a| + |b|) and worst-case O(1 + |a| + |b| + |a| * |b|). `Eq` (`==`) is O(1) when sizes differ, and otherwise expected O(n) and worst-case O(n²). `to_map`, `to_sorted_list`, and `Show` are O(n log n).
+- Experimental (`hash-collections`). Because `Std.Hashing.Hasher` is deterministic and non-cryptographic (`Std.Hashing`), untrusted external keys can trigger worst-case O(n) per-operation hash collisions; prefer `Std.Map` (guaranteed O(log n) worst-case) for untrusted keys.
+- Experimental (`hash-collections`). `to_map`, `to_sorted_list`, and `Show` emit the stored entries in ascending `Ord` key order. When `Eq.eq(a, b)` holds if and only if `Ord.compare(a, b) == Equal`, and equal keys and values produce identical `Show` output, two `Eq`-equal maps yield equal ordered conversions and identical `Show` strings regardless of insertion order or hash values.
+
+Experimental (`hash-collections`). impl: `impl HashMap[K: Hash, V: Eq]: Eq` (order-independent content equality: same keys with equal values), `impl HashMap[K: Hash + Ord + Show, V: Show]: Show` (`HashMap.from_list([(1, "a")])` in ascending `Ord` key order, with elements formatted as in `[trait.builtin]`, pasteable back as a valid expression whenever the element `Show` outputs are valid expressions and the required imports and type context are in scope; requiring `Hash` in the `Show` bound ensures empty maps do not fail with missing `Hash` when pasted back). `HashMap` does not implement `Ord` or `Hash`.
+
+### Std.HashSet (`std/hash_set.emel`) `[api.std.hash-set]`
+
+The value layer (`[lib.layers]`). An immutable unordered set of values requiring `A: Std.Hashing.Hash` for membership and update.
+
+- In a module where `hash-collections` is not enabled (neither in its Pome's `[experimental]` nor via `--experimental-hash-collections`), `Std.HashSet` does not exist (E2004 on import), and method calls to its module functions are unavailable. Only the module and type names are hidden (`[module.pome]`): a `HashSet[A]` received from another Pome keeps its type, retains its `Eq` and `Show` implementations when its type argument satisfies their respective bounds (so it can be bound, passed, returned, compared with `==`, and formatted with `Show`), and is shown by `dbg` as in `[trait.builtin]` (`<hash_set>` on every target, in every module, when `Show` is not satisfied, without exposing internal layout).
+- Enabling `hash-collections` also enables `hash-trait` (`[api.std.hash-map]`).
+- Experimental (`hash-collections`). `Std.HashSet` intentionally omits unordered `to_list`, `fold`, `each`, `any`, `all`, and `filter` for the same determinism reason as `Std.HashMap` (`[api.std.hash-map]`). A non-total or panicking `Eq`, `Hash`, or `Ord` implementation can still observe internal comparison order through which defect triggers first; within a single compiler version that order is deterministic across JS, WASM, and native, while remaining unspecified across compiler versions.
+
+| Declaration | Signature | Implementation | Description |
+|---|---|---|---|
+| `HashSet` | Experimental (`hash-collections`). `opaque type HashSet[A]` | Emela | An unordered set of values of type `A` |
+| `empty` | Experimental (`hash-collections`). `empty[A]() -> HashSet[A]` | Emela | An empty `HashSet` |
+| `from_list` | Experimental (`hash-collections`). `from_list[A: Hash](xs: List[A]) -> HashSet[A]` | Emela | Inserts elements from left to right (as repeated `insert`); for repeated equal elements, the last element is retained |
+| `insert` | Experimental (`hash-collections`). `insert[A: Hash](s: HashSet[A], x: A) -> HashSet[A]` | Emela | Adds `x`; if an equal element is already present, replaces it with `x` |
+| `remove` | Experimental (`hash-collections`). `remove[A: Hash](s: HashSet[A], x: A) -> HashSet[A]` | Emela | Removes the element matching `x`; unchanged if absent |
+| `contains` | Experimental (`hash-collections`). `contains[A: Hash](s: HashSet[A], x: A) -> Bool` | Emela | Whether `x` is present |
+| `size` | Experimental (`hash-collections`). `size[A](s: HashSet[A]) -> Int` | Emela | The number of elements |
+| `is_empty` | Experimental (`hash-collections`). `is_empty[A](s: HashSet[A]) -> Bool` | Emela | Whether the set is empty |
+| `union` | Experimental (`hash-collections`). `union[A: Hash](a: HashSet[A], b: HashSet[A]) -> HashSet[A]` | Emela | Elements in `a` or `b`; for an element present in both, retains the element from `a` |
+| `intersection` | Experimental (`hash-collections`). `intersection[A: Hash](a: HashSet[A], b: HashSet[A]) -> HashSet[A]` | Emela | Elements in both `a` and `b`, retaining the element from `a` |
+| `difference` | Experimental (`hash-collections`). `difference[A: Hash](a: HashSet[A], b: HashSet[A]) -> HashSet[A]` | Emela | Elements in `a` and not in `b`, retaining the elements from `a` |
+| `to_set` | Experimental (`hash-collections`). `to_set[A: Ord](s: HashSet[A]) -> Set[A]` | Emela | Converts stored elements to an ordered `Std.Set` |
+| `to_sorted_list` | Experimental (`hash-collections`). `to_sorted_list[A: Ord](s: HashSet[A]) -> List[A]` | Emela | Stored elements sorted in ascending `Ord` order |
+
+- Experimental (`hash-collections`). Elements' `Eq` implementation MUST form an equivalence relation (reflexive, symmetric, and transitive), in addition to the `Hash`/`Eq` consistency invariant (`Std.Hashing`). For elements whose `Eq` violates equivalence or `Hash`/`Eq` consistency, membership, update, equality, and set-operation results are unspecified without violating memory safety or cross-target determinism (no runtime check is required; violations are bugs in the trait implementation).
+- Experimental (`hash-collections`). Complexity counts collection operations excluding `Hash.hash`, `Eq.eq`, `Ord.compare`, `Show.show`, and formatted output length; expected bounds assume well-distributed hashes. `empty`, `size`, and `is_empty` are O(1). `contains`, `insert`, and `remove` are expected O(1) and worst-case O(n) under hash collisions. `from_list` is expected O(n) and worst-case O(n²). `union`, `intersection`, and `difference` are expected O(|a| + |b|) and worst-case O(1 + |a| + |b| + |a| * |b|). `Eq` (`==`) is O(1) when sizes differ, and otherwise expected O(n) and worst-case O(n²). `to_set`, `to_sorted_list`, and `Show` are O(n log n).
+- Experimental (`hash-collections`). Because `Std.Hashing.Hasher` is deterministic and non-cryptographic (`Std.Hashing`), untrusted external keys can trigger worst-case O(n) per-operation hash collisions; prefer `Std.Set` (guaranteed O(log n) worst-case) for untrusted keys.
+- Experimental (`hash-collections`). `to_set`, `to_sorted_list`, and `Show` emit the stored elements in ascending `Ord` order. When `Eq.eq(a, b)` holds if and only if `Ord.compare(a, b) == Equal`, and equal elements produce identical `Show` output, two `Eq`-equal sets yield equal ordered conversions and identical `Show` strings regardless of insertion order or hash values.
+
+Experimental (`hash-collections`). impl: `impl HashSet[A: Hash]: Eq` (order-independent content equality), `impl HashSet[A: Hash + Ord + Show]: Show` (`HashSet.from_list([1, 2])` in ascending `Ord` order, with elements formatted as in `[trait.builtin]`, pasteable back as a valid expression whenever the element `Show` outputs are valid expressions and the required imports and type context are in scope; requiring `Hash` in the `Show` bound ensures empty sets do not fail with missing `Hash` when pasted back). `HashSet` does not implement `Ord` or `Hash`.
+
 ### Std.Dynamic (`std/dynamic.emel`) `[api.std.dynamic]`
 
 | Declaration | Contents | Description |

@@ -37,7 +37,7 @@ Within std, modules are divided into four layers by their nature.
 
 | Layer | Nature | Contents |
 |---|---|---|
-| value | Pure and independent of the host | Instant, Duration, Path, Bytes, Array, Dynamic (values in no particular format, and Encode and Decode), Shape (the shapes of types, and Shaped), Json. Collections (Map, Set) in 0.24 |
+| value | Pure and independent of the host | Instant, Duration, Path, Bytes, Array, Dynamic (values in no particular format, and Encode and Decode), Shape (the shapes of types, and Shaped), Json. Collections (Map, Set) in 0.24. Experimental (`hash-collections`): HashMap, HashSet |
 | effect | Concurrency and state | State, Task, Exit, Cause, Semaphore, Queue, Generator, Seq. Schedule and Stream come in later versions |
 | platform | Effect declarations and the host handlers, and the value types used only with them | Console, Process (Args, Stdin, Stdout, Stderr, ExitCode), Clock, Random, Env, FileSystem, Http, Tcp, Command |
 | test | Replacements for testing | Handlers such as TestClock and TestConsole. They keep their state in State (8.8), so they are listed together with an item `State(...)` that provides it. Value comparison helpers, generators, and property testing are not placed in std (below) |
@@ -68,6 +68,7 @@ fn main() {
 }
 ```
 - Collections (Map, Set) are placed in 0.24 as `Std.Map` and `Std.Set`, on top of the traits (Eq, Ord, Show). This is because with the trait-less `==` and display of 0.20, comparison and display could vary with how a value was built even when the contents are the same. The form of the implementation and the ordering are in 18.1 #36.
+- Experimental (`hash-collections`). Unordered hash-based collections `Std.HashMap` (`[api.std.hash-map]`) and `Std.HashSet` (`[api.std.hash-set]`) provide expected O(1) lookup and update for keys implementing `Std.Hashing.Hash` while sealing iteration and `Show` non-determinism behind `Ord` conversions. They are introduced behind `Experimental` in `std` (rather than starting in `emela-lang/x`) so internal `Rootstock` backing helpers can be adopted if cross-target benchmarks require them while keeping `[target]` identical.
 - Collections are immutable.
 - A Map (`Std.Map`) maps keys to values, and a Set (`Std.Set`) is a collection of values. Both are ordered by key (the Ord order) and require `K: Ord` for keys. The contents are a balanced tree written in pure Emela, and the types are opaque. to_list, fold, keys, values, and display are in ascending key order, regardless of the order of construction or the shape of the tree.
 

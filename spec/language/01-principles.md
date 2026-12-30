@@ -50,5 +50,6 @@ An experimental feature is a part of the specification that is not yet stable. A
 | `scoped-with` | — | The statement `scoped with` (`[fn.block]`) |
 | `markup` | — | `.emelx` files, in which markup can be written (`[fn.markup]`) |
 | `dyn-handler` | — | Dynamic handlers (`dyn handler`), `provide { ... }`, static `handler` members, operations that capture their dependencies, and `dyn`/`provide` (`[effect.dyn-handler]`) |
+| `hash-collections` | — | Unordered hash-based collections `Std.HashMap` and `Std.HashSet` (`[api.std.hash-map]`, `[api.std.hash-set]`); enabling `hash-collections` also enables `hash-trait` |
 
 Each proposal that adds an experimental feature adds a row.
