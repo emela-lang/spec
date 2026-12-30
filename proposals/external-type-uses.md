@@ -3,7 +3,7 @@ title: A host type is not bound to a capability
 authors: [Allianaab2m]
 status: draft
 issue: emela-lang/spec#174
-touches: [kw.annotation, type.rules, ext.host-type, trait.builtin, grammar.decl, api.std.task, diag.list]
+touches: [kw.annotation, type.rules, ext.host-type, trait.builtin, grammar.decl, task.group, api.std.task, diag.list]
 requires: []
 related: [capability-identity, remove-callbacks, concurrency-primitives, bytes]
 ---
@@ -62,7 +62,7 @@ The cause is that the two parts of the declaration disagree on who makes the val
 - An `@external type` cannot have `uses E`. Writing it is a compile error (E5007).
 - The only types declared by a user that are boundary types are `@external type`s, so a capability-bound type is never a boundary type. The rules of `[ext.boundary]` do not change.
 - An `@intrinsic` type can have `uses E`. The runtime makes its values, and they record the capability as results of its operations.
-- `Task` is declared as `@intrinsic pub type Task[A] uses Tasks`. It is not in the list of boundary types, so writing it in the declaration of an external function or giving it to a type parameter of one is E5006, and writing it in the signature of an `@export` fn is E5101. Nothing else about the use of `Task` changes.
+- `Task` is declared as `@intrinsic pub type Task[A] uses Tasks`. It is not in the list of boundary types, so writing it in the declaration of an external function or giving it to a type parameter of one is E5006, and writing it as the type of a parameter or the return value that an `@export` fn exposes to the host is E5101. The first parameter of an entry adapter is not exposed (`[ext.entry]`), so its function type can still contain `Task`. Nothing else about the use of `Task` changes.
 - `dbg` shows a value of `Task` as `<task>` (`[trait.builtin]`), in line with `<state>` and `<queue>` for the State and the Queue that the runtime holds. Today the rule for an `@external type` makes it `<external Task>`.
 
 ### Binding a resource of the host to a capability
@@ -101,7 +101,7 @@ This works with the current compiler. `Handle` follows the rules of E4407 and E4
   - message: ``host type `Handle` cannot have a `uses` clause``
   - note: ``= note: the host makes its values, so they do not record a capability of `Files` ``
   - help: ``= help: declare the host type without `uses`, and wrap it: `pub opaque type Handle(raw: RawHandle) uses Files` ``
-- E1204 (a message and a help are added): for a type with a uses clause that has neither fields nor `@external` (`type Handle uses Files`), the diagnostic does not ask for `@external`, since following it would lead to E5007.
+- E1204 (a message and a help are added): for a type with a uses clause that has no fields, no `@external` and no `@intrinsic` (`type Handle uses Files`), the diagnostic does not ask for `@external`, since following it would lead to E5007.
   - message: ``a type with a `uses` clause needs fields``
   - help: ``= help: write its fields: `type Handle(raw: RawHandle) uses Files` ``
 
