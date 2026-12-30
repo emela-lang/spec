@@ -135,7 +135,7 @@ The column Earlier lists the codes of the earlier bands that a code replaces; a 
 | W2101 | W0201 | A type parameter with a type name shadows an outer type of the same name (2.3) | ``type parameter `Item` shadows an outer definition`` |
 | W2102 | W0202 | A definition or import in a module shadows a Prelude name of the same name | `` `Some` shadows a Prelude name `` |
 | E2201 | E0224 | `@intrinsic` used outside the bundled sources (3.5) | ``` `@intrinsic` can only be used in the bundled sources ``` |
-| E2202 | E0225 | `@intrinsic` on something other than an fn without a body, an effect, a handler without a body, or a type without fields (3.5) | ``` `@intrinsic` can only be used on a function without a body ``` |
+| E2202 | E0225 | `@intrinsic` on something other than an fn without a body, an effect, a handler without a body, or a type without fields (3.5). Experimental (`dyn-handler`): a top-level `dyn handler` without a body can have it too; a `dyn handler` with a body and a `dyn handler` member cannot (`[effect.dyn-handler]`) | ``` `@intrinsic` can only be used on a function without a body ``` |
 | E2203 | E0226 | `@test` on an fn with parameters, an fn without a body, or something other than a top-level fn, or `@test` with arguments (13.1) | ``test function `takes` cannot take parameters`` |
 | E2204 | E0227 | A test function is referred to from an fn or const that is not a test function (13.1). The note is ``= note: test functions are removed from normal builds (13.1)`` | ``test function `adds` can only be used from test functions`` |
 | E2301 | E0207 | A directory was given, but no `Pome.toml` was found | ``no `Pome.toml` found in `proj` or its ancestors`` |
