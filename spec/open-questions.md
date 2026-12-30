@@ -77,3 +77,4 @@ This is the list of points that are not yet agreed on. To decide one, write a pr
 - [x] 0.30: the label item `L`, the named label item `x = L by P` and `default` are removed; the item `L by P` becomes `X by S`, where X can be an effect and S a capability; and `use L` becomes a compile error (8.9)
 - [ ] The minor version after the one that adds `Io`: `uses {}` on an external function that is not a `suspend fn` becomes a compile error (E5002, 12.1)
 - [ ] The minor version after the one that adds the built-in handler State: `State.run` is removed (8.8)
+- [ ] 0.31: the deprecated forms of a handler are removed: fields, `init`, `release`, `Self(...)` and empty parentheses of a `handler`, handler members declared with parentheses, and handler members written as expressions in an init (W4004, W4005). An effect used by name in an operation of a `handler` becomes a compile error (E4301 in place of W4003), and E4005, E4006, E4014 and E4015 are retired (8.4)

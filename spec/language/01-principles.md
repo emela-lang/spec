@@ -49,6 +49,5 @@ An experimental feature is a part of the specification that is not yet stable. A
 | `ensure` | — | The ensure statement (`[fn.ensure]`) and the reserved words `ensure` and `instead` |
 | `scoped-with` | — | The statement `scoped with` (`[fn.block]`) |
 | `markup` | — | `.emelx` files, in which markup can be written (`[fn.markup]`) |
-| `dyn-handler` | — | Dynamic handlers (`dyn handler`), `provide { ... }`, static `handler` members, operations that capture their dependencies, and `dyn`/`provide` (`[effect.dyn-handler]`) |
 
 Each proposal that adds an experimental feature adds a row.
