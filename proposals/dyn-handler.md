@@ -319,7 +319,7 @@ impl_item         = "fn" lower_name ( "(" [ pat_param { "," pat_param } ] ")" bl
 provide_expr      = "provide" "{" { provide_item NL } "}"
 provide_item      = impl_item | "release" block
 
-supply            = type_ref [ "." type_name ] [ "[" type { "," type } "]" ] [ "(" [ args ] ")" ]
+supply            = type_ref [ "." type_name ] [ "[" type_arg { "," type_arg } "]" ] [ "(" [ args ] ")" ]
                   | lower_name "." type_name [ "(" [ args ] ")" ]
 with_item         = [ lower_name "=" ] supply
                   | type_ref [ "[" type_arg { "," type_arg } "]" ] "by" source
