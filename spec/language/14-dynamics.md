@@ -62,11 +62,13 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
   - It is decided on the spot, whatever runs outside the with.
   - Code stopped at a `yield` waits for a `next` of the generator whose capability it used, which can be a generator around the one that runs the code. It waits for something that the with that made that generator made. While that generator is being closed, no `next` comes, so when a release reaches a `yield` (`[api.std.generator]`), that with is exhausted once nothing else inside it can run.
   - A wait for the time of TestClock is not exhausted: the time advances when nothing else can run (`[effect.state]`).
+  - Experimental (`observable-state`). A wait in `changed` on a subscription of `ObservableState` counts as waiting for the item that opened the state (`[effect.watch]`). A with that opens only the subscription cannot find exhaustion on the strength of this wait. A writer outside that with can still answer it.
 - Global exhaustion is found by the runtime, when the host reports that it will deliver no more completions (`[target.js.host]`, `[target.native.event-loop]`) while calls of external functions still wait. Each of these calls ends with the defect ``the host will not complete `f` ``, with the name of the external function. A call in a release ends in the same way. The calls end in the order in which they started to wait. Nothing else is closed: code that waits for something else goes on waiting, and may then reach local exhaustion.
 
 ## 14.6 Values and memory `[dyn.memory]`
 
 - All values are immutable. Mutable state is limited to State (8.8), host objects held by handlers, Semaphore (11.8), Queue (11.9) and Generator (`[api.std.generator]`).
+- Experimental (`observable-state`). The mutable state of `[effect.watch]` consists of one current value, its version and the positions, waits and reservations of its live subscriptions. `dbg` shows the bundled state as `<observable-state>` and a subscription as `<watcher>`.
 - When memory is freed cannot be observed, and is unspecified.
 - If a program cannot obtain the memory it needs, the result is implementation-defined (`[target.unspecified]`), including whether it is a defect and therefore whether the releases of handlers run and whether the failure can be observed at `Exit.attempt` as a `Die` cause (`[task.cause]`). What, if anything, is written and the exit status are implementation-defined as well. A program MUST NOT depend on any of these.
 - Resources are cleaned up in the release of a handler. There are no destructors tied to freeing a value.

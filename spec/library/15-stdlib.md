@@ -42,6 +42,7 @@ Within std, modules are divided into four layers by their nature.
 | platform | Effect declarations and the host handlers, and the value types used only with them | Console, Process (Args, Stdin, Stdout, Stderr, ExitCode), Clock, Random, Env, FileSystem, Http, Tcp, Command |
 | test | Replacements for testing | Handlers such as TestClock and TestConsole. They keep their state in State (8.8), so they are listed together with an item `State(...)` that provides it. Value comparison helpers, generators, and property testing are not placed in std (below) |
 
+- Experimental (`observable-state`). The effect layer also includes `Std.Watch` (`[api.std.watch]`).
 - A module of the platform layer MAY declare value types that are independent of the host but have meaning only together with its effects (`Request` and `Response` of Http, `ExitCode` of Process). They are not listed in the value layer, which holds values that are useful on their own.
 - Tcp (`Std.Tcp`) is a TCP client. An open connection can be upgraded to TLS in place. Its declarations are in `[api.std.tcp]`. It does not listen for connections.
 - Command (`Std.Command`) runs another program and waits until it ends. Its declarations are in `[api.std.command]`. It does not give access to a program while it runs.

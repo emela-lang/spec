@@ -604,6 +604,30 @@ fn main() {
 }
 ```
 
+### Std.Watch (`std/watch.emel`) `[api.std.watch]`
+
+Experimental (`observable-state`). The two effects are ordinary effects. `ObservableState` is the bundled handler described in `[effect.watch]`. It has no requirements and its init has no errors. It introduces no host effect.
+
+```emel
+import Std.State.{State}
+
+pub effect Watch[A] {
+  fn peek() -> A
+  handler Subscribe(): Watcher[A]
+}
+
+pub effect Watcher[A] {
+  fn get() -> A
+  suspend fn changed() -> A
+  fn try_changed() -> Option[A]
+}
+
+@intrinsic
+pub handler ObservableState[A](initial: A): State[A] + Watch[A]
+```
+
+Experimental (`observable-state`). Only `changed` can suspend. `Watch[A]` is Immediate. `Watcher[A]` is not (`[type.effect-bound]`). `Watch[A]` gives read access and the ability to open subscriptions. `Watcher[A]` gives read access and the ability to receive changes on one subscription. Neither provides the operations of `State[A]`.
+
 ### Std.Console (`std/console.emel`, `std/console.c`) `[api.std.console]`
 
 The platform layer and the test layer (`[lib.layers]`).

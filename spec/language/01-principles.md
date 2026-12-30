@@ -45,6 +45,7 @@ An experimental feature is a part of the specification that is not yet stable. A
 | Name | Since | What it changes |
 |---|---|---|
 | `option-error-operators` | 0.29.2 | Postfix `!`, `?` and `?T?` operators, `Result[A, E]`, and `Option.Missing` |
+| `observable-state` | — | Subscriptions to changes in `Std.Watch` (`[effect.watch]`). The module is absent when disabled |
 | `unsigned-int` | 0.29.2 | The unsigned integer types `UInt8`, `UInt` and `UInt64`, their core modules, the functions of `Std.Dynamic` and `Std.Dynamic.Number` for them, and the variants of `Shape` for them (`[data.basic]`) |
 | `ensure` | — | The ensure statement (`[fn.ensure]`) and the reserved words `ensure` and `instead` |
 | `markup` | — | `.emelx` files, in which markup can be written (`[fn.markup]`) |

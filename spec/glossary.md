@@ -99,6 +99,8 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | sibling | 兄弟 |
 | completion, cancellation | 完了、取り消し |
 | queue | 待ち行列 |
+| subscription (a reader with a position in the changes to a state) | 購読 |
+| reservation (the right of one waiting call to receive the next delivery) | 受け取りの予約 |
 | bundled core, bundled std | 同梱の core、同梱の std |
 | external function | 外部関数 |
 | pure fn (an external function declared with `pure`, `[ext.decl]`). Not the same as a pure function, whose E and R are empty (`[type.judgment]`): the compiler checks that, and trusts a pure fn. Nor the same as the constraint Pure on effect sets (`[type.effect-bound]`) | pure fn |

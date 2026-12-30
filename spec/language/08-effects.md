@@ -428,6 +428,8 @@ fn make() uses { Logger } {
 
 Mutable state is represented by State, an effect in the bundled core. A state is opened by the built-in handler State as an item of a with, and lives until the end of that with. Values themselves stay immutable.
 
+Experimental (`observable-state`). `ObservableState` also provides `State`, together with a read-only view (`[effect.watch]`).
+
 ```emel
 pub effect State[S] {
   fn get() -> S
@@ -491,6 +493,37 @@ pub fn run[S, A, E, R](
   body: fn() -> A fails E uses { State[S], R },
 ) -> (A, S) fails E uses { R }
 ```
+
+### 8.8.1 Observing a state `[effect.watch]`
+
+Experimental (`observable-state`). `Std.Watch` (`[api.std.watch]`) provides a state with independently scoped subscriptions. The following rules describe the bundled handler `ObservableState` and the subscriptions it opens.
+
+```emel
+import Std.Task.{Tasks}
+import Std.Watch.{ObservableState}
+
+fn two_readers() -> (Int, Int) {
+  with obs = ObservableState(0) {
+    with a = obs.Subscribe(), b = obs.Subscribe(), tasks = Tasks() {
+      x = tasks.start(|| a.changed())
+      y = tasks.start(|| b.changed())
+      tasks.start(|| {
+        obs.set(1)
+        obs.set(2)
+      })
+      (x.join(), y.join())
+    }
+  }
+}
+```
+
+- Experimental (`observable-state`). `ObservableState(initial)` owns a single state with initial value `initial`. It implements `State[A]` and `Watch[A]` on the same capability (`[effect.use]`). `State.get`, `Watch.peek` and `Watcher.get` read the current value without waiting or consuming any change.
+- Experimental (`observable-state`). Each `set` and each successful `update` publishes once. Computing the new value, replacing the current value and answering waits run atomically (`[task.basic]`). A defect in the function passed to `update` leaves the value and all subscriptions unchanged. Publishing advances a logical version even if the value is unchanged. Versions are private, never repeat and require no comparison of values.
+- Experimental (`observable-state`). Opening `Subscribe()` creates a fresh subscription with the current version already seen. It provides `Watcher[A]`. Sharing this capability shares its position. Opening and releasing the subscription do not suspend. Its release removes the subscription. The state itself lasts until its own release. Neither release publishes a value.
+- Experimental (`observable-state`). A change is available when the current version is later than the version seen by the subscription and no call on it has a reservation. When available, `changed()` and `try_changed()` record the current version as seen and return the current value, wrapped in `Some` for `try_changed`. Otherwise `try_changed()` returns `None` and `changed()` waits. Testing and starting to wait are atomic.
+- Experimental (`observable-state`). A publication answers the oldest waiting `changed` on each subscription without a reservation. It reserves the next delivery for that call. All calls answered by the publication become runnable in the order in which they started waiting, across subscriptions. Further writes leave a reservation in place. A new wait on the same subscription joins the end of the line.
+- Experimental (`observable-state`). As the reserved call resumes, it reads the then current value, records its version as seen and clears the reservation atomically. The call returns that value. Intermediate versions are skipped. Other waiters on that subscription need another publication. In the example both calls return 2.
+- Experimental (`observable-state`). An interruption that takes effect before reservation removes just that wait. Once reserved the wait has been answered (`[task.interrupt]`). The delivery takes place before a pending interruption takes effect. Waiting occurs on the source (`[dyn.suspend]`). No wait requires a completion from the host.
 
 ## 8.9 Labels `[effect.label]`
 
