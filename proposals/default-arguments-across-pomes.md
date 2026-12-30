@@ -3,7 +3,7 @@ title: "Default values belong to the Pome of the call"
 authors: [Alliana]
 status: draft
 issue:
-touches: [fn.args, diag.list]
+touches: [fn.args, lsp.completion, diag.list]
 requires: [default-arguments]
 related: [experimental-features]
 ---
@@ -40,6 +40,7 @@ If the call compiles, the second Pome depends on an experimental feature that it
 
 - Whether a call can leave a parameter out is decided by the module of the call. In a module that does not enable `default-arguments`, no parameter has a default value: every call passes every parameter.
 - The declaration does not change. A Pome that enables the feature can publish fns with default values, and a Pome that does not enable it can call them with every argument, or use them as function values.
+- Signature help (`[lsp.completion]`) shows no default value in a module that does not enable the feature.
 
 ## Diagnostics
 
@@ -67,7 +68,5 @@ No program that uses only stable features changes. The rule applies only to a ca
 A language edition or feature gate that is chosen per compilation unit decides what can be written in that unit, not what the units that it uses have written.
 
 ## Open questions
-
-- Does signature help (`[lsp.completion]`) show default values in a module that does not enable the feature?
 
 ## Decision
