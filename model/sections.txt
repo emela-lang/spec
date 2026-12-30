@@ -28,3 +28,4 @@ dyn.order            Eval
 dyn.with             Eval, Rule9
 dyn.error            Eval, Rule14
 dyn.defect           Eval, Rule9, Rule14
+cmd.build            Eval, Rule16
