@@ -484,6 +484,53 @@ A collection of values. Immutable and in Ord order. The contents are a `Map[A, (
 
 impl (`[trait.builtin]`): `impl Set[A: Eq]: Eq`, `impl Set[A: Show]: Show` (`Set.from_list([1, 2])`).
 
+### Std.Hashing (`std/hashing.emel`) `[api.std.hashing]`
+
+The value layer (`[lib.layers]`). Deterministic, non-cryptographic value hashing, kept outside the Prelude (`[open.list]` #36).
+
+- In a module where `hash-trait` is not enabled (neither in its Pome's `[experimental]` nor via `--experimental-hash-trait`), the names declared by `Std.Hashing` do not exist: importing `Std.Hashing` is E2004, `Hash` in `derive` is resolved as if the feature did not declare it (E2101 when no `Hash` is in scope, E2106 if `Hash` resolves to a non-trait type name, and E3302 for a user-defined trait named `Hash`), and method calls to functions of `Std.Hashing` or `Hash.hash` are unavailable.
+- Only the names declared by `hash-trait` (`Std.Hashing` and its exports) and `derive Hash` are hidden when `hash-trait` is disabled (`[module.pome]`). Standard and derived `Hash` implementations exist program-wide: a module without `hash-trait` can call functions of another Pome that carry a `Hash` bound, and values of type `Hasher` received from another Pome keep their type and can be bound, passed, and returned (though method calls to `Std.Hashing` functions such as `h.write_int(1)` or `h.finish()` and to `Hash.hash` remain unavailable where `hash-trait` is disabled).
+- Experimental (`hash-trait`). The declarations below are provided by `Std.Hashing`; `write_uint8`, `write_uint`, and `write_uint64` additionally require `unsigned-int` to be enabled (`[intro.experimental]`, `[data.basic]`).
+
+| Declaration | Signature | Implementation | Description |
+|---|---|---|---|
+| `Hasher` | Experimental (`hash-trait`). `opaque type Hasher` | Emela | An immutable incremental hash state |
+| `Hash` | Experimental (`hash-trait`). `trait Hash: Eq { fn hash(self, state: Hasher) -> Hasher }` | Emela | Feeds a value into a `Hasher`. Derivable (`[trait.derive]`) |
+| `new` | Experimental (`hash-trait`). `new() -> Hasher` | Emela | An empty `Hasher` |
+| `finish` | Experimental (`hash-trait`). `finish(h: Hasher) -> Int64` | Emela | Finalizes `h` into a 64-bit signed hash value |
+| `hash_value` | Experimental (`hash-trait`). `hash_value[A: Hash](value: A) -> Int64` | Emela | Shorthand for `finish(Hash.hash(value, new()))` |
+| `write_int` | Experimental (`hash-trait`). `write_int(h: Hasher, x: Int) -> Hasher` | Emela | Feeds a 32-bit signed integer |
+| `write_int64` | Experimental (`hash-trait`). `write_int64(h: Hasher, x: Int64) -> Hasher` | Emela | Feeds a 64-bit signed integer |
+| `write_uint8` | Experimental (`hash-trait`). Also requires `unsigned-int`. `write_uint8(h: Hasher, x: UInt8) -> Hasher` | Emela | Feeds an 8-bit unsigned integer |
+| `write_uint` | Experimental (`hash-trait`). Also requires `unsigned-int`. `write_uint(h: Hasher, x: UInt) -> Hasher` | Emela | Feeds a 32-bit unsigned integer |
+| `write_uint64` | Experimental (`hash-trait`). Also requires `unsigned-int`. `write_uint64(h: Hasher, x: UInt64) -> Hasher` | Emela | Feeds a 64-bit unsigned integer |
+| `write_bool` | Experimental (`hash-trait`). `write_bool(h: Hasher, x: Bool) -> Hasher` | Emela | Feeds a `Bool` |
+| `write_string` | Experimental (`hash-trait`). `write_string(h: Hasher, s: String) -> Hasher` | Emela | Feeds the UTF-8 byte length followed by the UTF-8 bytes of `s` |
+| `write_bytes` | Experimental (`hash-trait`). `write_bytes(h: Hasher, b: Bytes) -> Hasher` | Emela | Feeds the byte length followed by the bytes of `b` |
+
+- Experimental (`hash-trait`). `Hasher` is pure and deterministic: for a given compiler version, the same sequence of `write_*` calls MUST produce the exact same `Int64` from `finish`, and `Hashing.hash_value` MUST produce the exact same `Int64` for equal values of all standard `Hash` types, on the JS, WASM, and native targets (`[target]`). The mixing function SHOULD distribute distinct input sequences well across 64-bit outputs so distinct sequences rarely collide. Exact outputs are implementation-defined across compiler versions and are not cryptographic hashes; programs MUST NOT rely on exact hash numbers across compiler versions or for security (such as resisting adversarial hash flooding).
+- Experimental (`hash-trait`). `write_string` and `write_bytes` are length-delimited (prefix-free), so writing `("ab", "c")` and writing `("a", "bc")` feed distinct sequences into `Hasher`. Whether `write_string(h, s)` and `write_bytes(h, Bytes.encode_utf8(s))` yield the same `Hasher` state is unspecified.
+- Experimental (`hash-trait`). `Hasher` does not implement `Eq`, `Ord`, or `Show`.
+- Experimental (`hash-trait`). Consistency invariant: for any two values `a` and `b` of a type implementing `Hash` with `Eq.eq(a, b) == True`, for every initial `Hasher` `h`, and for every finite sequence `w` of zero or more `write_*` calls, `Hashing.finish(w(Hash.hash(a, h)))` MUST equal `Hashing.finish(w(Hash.hash(b, h)))`. Implementations MUST NOT reset or discard `state` differently for equal values (such as returning `Hashing.new()` on one branch and `state` on another). Pairing `derive Hash` with a hand-written `Eq` that disagrees with structural field equality can violate this invariant; if a type with a non-structural `Eq` also implements `Hash`, its author MUST write a matching hand-written `Hash` implementation rather than `derive Hash`. Violating this invariant is a bug in the type's trait implementations; hash-based collections have unspecified lookup results for inconsistent keys without violating memory safety or cross-target determinism.
+- Experimental (`hash-trait`). Standard `Hash` implementations exist program-wide (so a module with `hash-trait` enabled and `unsigned-int` or `option-error-operators` disabled can still hash values of `UInt8`, `UInt`, `UInt64`, or `Result[A, E]` received from another Pome, for example with `Hashing.hash_value(x)`). Each writes into `h` as follows:
+  - `Bool`: `write_bool(h, self)`
+  - `Int`: `write_int(h, self)`
+  - `Int64`: `write_int64(h, self)`
+  - `UInt8`, `UInt`, `UInt64` (types from `unsigned-int`): `write_uint8(h, self)`, `write_uint(h, self)`, `write_uint64(h, self)`
+  - `String`: `write_string(h, self)`
+  - `Bytes`: `write_bytes(h, self)`
+  - `()`: returns `h` unchanged
+  - `Ordering`: `write_int(h, tag)` with `Less` = 0, `Equal` = 1, `Greater` = 2
+  - `Instant`: `write_int64(h, Instant.to_unix_milliseconds(self))`
+  - `Duration`: `write_int64(h, Duration.to_milliseconds(self))`
+  - Tuples `(A, B, ...)` whose element types satisfy `Hash`: threads `h` through each element from first to last with `Hash.hash`
+  - `Option[A: Hash]`: `Some(a)` writes `write_int(h, 0)` then `Hash.hash(a, ...)`; `None` writes `write_int(h, 1)` (matching declaration order `enum Option[A] { Some(A), None }`)
+  - `Result[A: Hash, E: Hash]` (type from `option-error-operators`): `Ok(a)` writes `write_int(h, 0)` then `Hash.hash(a, ...)`; `Err(e)` writes `write_int(h, 1)` then `Hash.hash(e, ...)` (matching declaration order `enum Result[A, E] { Ok(A), Err(E) }`)
+  - `List[A: Hash]` and `Array[A: Hash]`: writes `write_int(h, length)` then threads `h` through each element from index `0` to `length - 1` with `Hash.hash`
+  - `Map[K: Hash, V: Hash]`: writes `write_int(h, Map.size(self))` then threads `h` through each `(k, v)` in ascending `Ord` key order with `Hash.hash(k, ...)` then `Hash.hash(v, ...)`
+  - `Set[A: Hash]`: writes `write_int(h, Set.size(self))` then threads `h` through each element in ascending `Ord` order with `Hash.hash`
+- Experimental (`hash-trait`). `Float` does not implement `Hash` (IEEE 754 `Float` does not form an equivalence relation because `NaN != NaN`, mirroring its exclusion from `Ord`, `[trait.builtin]`). Function types do not implement `Eq` (`[trait.builtin]`) and therefore cannot implement `Hash`. An `@external type` without fields has no built-in `Eq` or `Hash` and cannot use `derive Hash` (E3308), though its defining module MAY write hand-written `Eq` and `Hash` implementations. Other std types such as `Dynamic`, `Number`, `Shape`, and platform-layer types are intentionally omitted from this initial experimental feature and may be added later.
+
 ### Std.Dynamic (`std/dynamic.emel`) `[api.std.dynamic]`
 
 | Declaration | Contents | Description |
