@@ -73,11 +73,9 @@ the stack of a running body, that the provider is live and has what it needs.
 
 ## Where the model differs
 
-- Static handlers are dyn handlers without a parameter and a release, whose body is a `provide`
-  with bindings in front. `spec/` lets an operation of a `handler` use an effect by name, and
-  resolves it at the with that opens the handler (`[effect.decl]`). The model writes that as
-  `with x = E` in front of the `provide`, and the operation uses `x`. Fields, `init` and
-  `Self(...)` are not modelled.
+- A static handler is a dyn handler without a parameter, a setup and a release. A `handler` with
+  fields, an `init` or a `release`, and `Self(...)`, are not modelled: `dyn-handler` deprecates them
+  when it is stable.
 - Callbacks (`Rule16`) are modelled as `spec/` has them. #124 proposes to remove them.
 
 ## What is not modelled

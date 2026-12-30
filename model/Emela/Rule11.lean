@@ -266,40 +266,64 @@ def ownMemberBind : ScopedDecl :=
         (.cons "ReadOnly" "u" (prov [⟨"read", "m", .var "m"⟩]) .nil)) }
 #guard byNameOnly (withDyns [("ownClock", ownMemberBind)])
 
+/-! ## A static handler -/
+
+-- The operations of a static handler, and of a static member of it, use effects by name: `Noisy`
+-- and `Sys` of `Sample`. The with that opens the handler requires them.
+#guard ["Noisy", "Stamped", "Loud", "Sys"].all fun h =>
+  (decls.scopedFns.lookup h).any fun sd => sd.static && strictDecl decls sd
+#guard rOf decls (withEff "Noisy" now) == some [.eff "Log"]
+-- The Log is that of the with that opens the handler, and not that of the place of the call:
+-- in `with SystemClock { with Noisy { with Stamped { Clock.now() } } }` the line goes to the Log
+-- outside, and not to `Stamped`, which would ask a Clock.
+def atOpen : Expr := withEff "SystemClock" (withEff "Noisy" (withEff "Stamped" now))
+#guard eventsOf decls atOpen == some [.eff "Log" "info"]
+-- An effect that the declaration does not state is still an error, and not E4301.
+def unstated : ScopedDecl :=
+  ({ eff := "Clock", ops := [⟨"now", "u", seq "t" (info (.int 0)) (.int 1)⟩] } : Static).decl
+#guard Rule5.rejected (withDyns [("Unstated", unstated)])
+#guard !byNameOnly (withDyns [("Unstated", unstated)])
+-- The same operation in a dyn handler is E4301.
+#guard byNameOnly (withDyns [("DynNoisy",
+  ({ eff := "Clock", isDyn := true, requires := [.eff "Log"],
+     ops := [⟨"now", "u", seq "t" (info (.int 0)) (.int 1)⟩] } : Static).decl)])
+
 /-! ## The members written directly in a static handler -/
 
-/-- A static handler of Files whose dyn handler member uses Log by name: E4301. The binding in
-front of the `provide` stands for the name in the model.
+/-- A static handler of Files whose dyn handler member uses Log by name: E4301.
     handler LoggedFiles: Files { dyn handler open(path) { provide { fn read(n) { Log.info(n); n } } } } -/
-def loggedStatic (member : Setup) (isDyn : Bool := false) : ScopedDecl :=
-  ({ eff := "Files", isDyn := isDyn, requires := [.eff "Log"], binds := [("log", "Log")],
+def loggedStatic (member : Setup) : ScopedDecl :=
+  ({ eff := "Files", requires := [.eff "Log"],
      opens := .cons "open" "path" member .nil } : Static).decl
-def logOp : Setup := prov [⟨"read", "n", seq "u" (infoOn "log" (.var "n")) (.var "n")⟩]
+def logOp : Setup := prov [⟨"read", "n", seq "u" (info (.var "n")) (.var "n")⟩]
 #guard byNameOnly (withDyns [("LoggedFiles", loggedStatic logOp)])
 -- In the setup and in the release of the member, too,
 #guard byNameOnly (withDyns [("LoggedFiles",
-  loggedStatic (.let_ "t" (infoOn "log" (.int 0)) (prov [⟨"read", "n", .var "n"⟩])))])
+  loggedStatic (.let_ "t" (info (.int 0)) (prov [⟨"read", "n", .var "n"⟩])))])
 #guard byNameOnly (withDyns [("LoggedFiles",
-  loggedStatic (prov [⟨"read", "n", .var "n"⟩] (infoOn "log" (.int 0))))])
--- and when the effect is given by name to a use inside.
+  loggedStatic (prov [⟨"read", "n", .var "n"⟩] (info (.int 0))))])
+-- and when the operation or the setup binds it.
 #guard byNameOnly (withDyns [("LoggedFiles", loggedStatic (prov
-  [⟨"read", "n", .withBy "Log" "log" (seq "u" (info (.var "n")) (.var "n"))⟩]))])
+  [⟨"read", "n", .withBind "log" "Log" (seq "u" (infoOn "log" (.var "n")) (.var "n"))⟩]))])
+#guard byNameOnly (withDyns [("LoggedFiles", loggedStatic
+  (.withBind "log" "Log" (prov [⟨"read", "n", seq "u" (infoOn "log" (.var "n")) (.var "n")⟩])))])
 -- As a dyn handler that binds Log, it checks: dyn handler LoggedFiles() -> Files.
-#guard !Rule5.rejected (withDyns [("LoggedFiles", loggedStatic logOp true)])
+#guard !Rule5.rejected (withDyns [("LoggedFiles",
+  ({ eff := "Files", isDyn := true, requires := [.eff "Log"], binds := [("log", "Log")],
+     opens := .cons "open" "path"
+       (prov [⟨"read", "n", seq "u" (infoOn "log" (.var "n")) (.var "n")⟩]) .nil } : Static).decl)])
 -- A member that uses no effect by name can be in a static handler.
 #guard !Rule5.rejected (withDyns [("LoggedFiles", loggedStatic (prov [⟨"read", "n", .var "path"⟩]))])
 -- The host effects are bound without being written, in such a member as anywhere.
 #guard !Rule5.rejected (withDyns [("HostFiles",
   ({ eff := "Files", requires := [.eff "Io"],
      opens := .cons "open" "path" (prov [⟨"read", "n", .ext "host_now" .unit⟩]) .nil } : Static).decl)])
--- A static member keeps the rule of the operations of a static handler: `Sys` of `Sample`.
-#guard (decls.scopedFns.lookup "Sys").any fun sd => sd.static && strictDecl decls sd
 
 /-- An effect with a static member that has a dyn member: `effect Outer { handler Inner: Files }`. -/
 def nested (member : Setup) : Decls :=
   let inner : Setup := prov [] .unit (.cons "open" "path" member .nil)
   let h : Static :=
-    { eff := "Outer", requires := [.eff "Log"], binds := [("log", "Log")], opens := .cons "Inner" "u" inner .nil }
+    { eff := "Outer", requires := [.eff "Log"], opens := .cons "Inner" "u" inner .nil }
   let d := withDyns [("Nest", h.decl)]
   { d with effects := ("Outer", { opens := [⟨"Inner", .unit, "Files", true⟩] }) :: d.effects }
 -- A dyn member of a static member is written directly in a handler as well.

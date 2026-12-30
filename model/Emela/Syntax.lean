@@ -199,16 +199,11 @@ def Opens.find (op : Name) : Opens → Option (Name × Setup)
   | .nil => none
   | .cons o p body rest => if o = op then some (p, body) else rest.find op
 
-/-- The body of a static handler member: a `provide` alone, without a release. -/
+/-- The body of a static handler or of a static handler member: a `provide` alone, without a
+release. -/
 def Setup.isStatic : Setup → Bool
   | .provide _ .unit _ => true
   | _ => false
-
-/-- The body of a top-level static handler: the bindings of the effects that its operations use
-(`[effect.decl]`: they are satisfied at the with that opens the handler), and its `provide`. -/
-def Setup.isStaticTop : Setup → Bool
-  | .withBind _ _ rest => rest.isStaticTop
-  | b => b.isStatic
 
 /-- What a `provide` gave: the operations of the resource, its `release` block and its
 members. -/

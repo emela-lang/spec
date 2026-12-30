@@ -10,9 +10,9 @@ outside, with every handler and dyn handler of the tests that a program can open
 handlers at the place of the call makes no difference, neither in what leaves the program nor in
 how the run ends.
 
-It holds for an operation that uses an effect by name too, which `Decls.wf` rejects in a dyn
-handler (`Rule11`): the name reaches the provider at the with that opens the handler, as it does
-in the operations of a `handler` (`[effect.decl]`).
+It holds for an operation that uses an effect by name too: the name reaches the provider at the
+with that opens the handler. A static handler may be written so (`[effect.decl]`), and a dyn
+handler may not (`Rule11`).
 -/
 
 namespace Emela.Rule17
@@ -170,8 +170,8 @@ def tried : List (Name × ScopedDecl) := allDecls.scopedFns.filter (·.1 != "spi
 
 /-! ## An effect used by name
 
-The checker rejects these declarations. `infer` and `run` take declarations as they are, so the
-programs can be run all the same. -/
+The checker rejects the first two declarations. `infer` and `run` take declarations as they are, so
+the programs can be run all the same. -/
 
 def withDyns (ds : List (Name × ScopedDecl)) : Decls :=
   { allDecls with scopedFns := ds ++ allDecls.scopedFns }
@@ -195,15 +195,10 @@ def dBareByName : Decls := withDyns [bare, ("ticker", Rule11.tickerByName)]
 #guard Rule11.byNameOnly dBareByName && !Rule5.rejected (withDyns [bare])
 #guard around.all fun w => sameIn dBareByName "Noisy" (openR "bare" (.int 0)) readR w
 
--- and one that binds the Clock of the with, when that Clock is a handler whose operation uses Log
--- by name: the lines go to the Log around the with that opened the Clock.
-def noisyByName : ScopedDecl :=
-  ({ eff := "Clock", requires := [.eff "Log"],
-     ops := [⟨"now", "u", seq "t" (info (.int 0)) (.int 1)⟩] } : Static).decl
-def dNoisy : Decls := withDyns [("NoisyByName", noisyByName)]
-#guard Rule11.byNameOnly dNoisy
-#guard around.all fun w => sameIn dNoisy "NoisyByName" (openR "ticker" (.int 0)) readR w
-#guard eventsOf dNoisy (withEff "FileLog" (withEff "NoisyByName"
+-- and one that binds the Clock of the with, when that Clock is a static handler whose operation
+-- uses Log by name, which the checker accepts: the lines go to the Log around the with that opened the Clock.
+#guard around.all fun w => sameIn allDecls "Noisy" (openR "ticker" (.int 0)) readR w
+#guard eventsOf allDecls (withEff "FileLog" (withEff "Noisy"
     (openR "ticker" (.int 0) (withEff "Stamped" readR)))) == some [.eff "Io" "host_write"]
 
 -- What the with requires is the same for the two forms.
