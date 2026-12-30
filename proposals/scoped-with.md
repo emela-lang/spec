@@ -1,7 +1,7 @@
 ---
 title: scoped with, a with whose body is the rest of its block
 authors: [bea4dev]
-status: accepted
+status: implemented
 issue:
 touches: [intro.experimental, grammar.expr, kw.contextual, fn.block, fn.loop, effect.with, fmt.block, diag.list]
 requires: []
