@@ -43,6 +43,18 @@ module scenarios {
       .then(turnWith(-1)).then(unwind)
       .expect(and { not(releaseNotCut), s.owing == 0, safe })
 
+  /// [task.basic] Task 3 starts to wait for t before task 2 does, and is answered first.
+  run joinersInOrderTest =
+    init
+      .then(openTasks).then(startIn(0))                          // t = task 1
+      .then(openTasks).then(startIn(1)).then(startIn(1)).then(hostWith(-1))
+      .then(turnWith(-1)).then(hostWith(-1))
+      .then(turnWith(-1)).then(hostWith(-1))                     // task 2 waits for the host
+      .then(turnWith(-1)).then(joinOf(1, -1))                    // task 3 joins t
+      .then(completeOf(2)).then(turnWith(-1)).then(joinOf(1, -1))   // then task 2 does
+      .then(completeOf(1)).then(turnWith(-1)).then(end)
+      .expect(s.runq == List(3, 2) and safe)
+
   /// F4. A task fails after the last wait of the body was answered. The body ends with a value.
   run valueAfterFailureTest =
     init

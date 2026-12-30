@@ -39,8 +39,23 @@ ok   |                            | 6 | 4 | 2 | 3 | false | safe                
 fails| m_not_passed_on            | 7 | 4 | 2 | 2 | false | backgroundPassesOn       | background group start host fail
 fails| m_background_interrupts    | 5 | 3 | 2 | 2 | false | interruptedOnlyByGroup   | background start host
 fails| m_late_start_runs          | 7 | 4 | 2 | 3 | false | lateStartDoesNotRun      | background group start host fail
+ok   |                            | 9 | 4 | 2 | 2 | false | safe                     | group start join host
+ok   |                            | 7 | 3 | 2 | 3 | false | safe                     | group start host fail panic
+ok   |                            | 7 | 2 | 1 | 3 | false | safe                     | with attempt group start host panic
+fails| m_answered_first           | 6 | 3 | 1 | 2 | false | tasksRunInOrder          | group start host
+fails| m_started_first            | 6 | 4 | 2 | 2 | false | tasksRunInOrder          | group start host
+fails| m_body_first               | 6 | 3 | 1 | 2 | false | interruptedInOrder       | group start host fail
+fails| m_joiners_by_start         | 8 | 3 | 2 | 2 | false | joinersInOrder           | group start join host
+fails| m_release_defect_lost      | 4 | 3 | 2 | 3 | false | releaseDefectIsResult    | $ALL
+fails| m_last_defect              | 4 | 3 | 2 | 3 | false | releaseDefectIsResult    | $ALL
+fails| m_task_defect_lost         | 7 | 3 | 2 | 3 | false | taskDefectIsResult       | group start host fail panic
+fails| m_attempt_in_unwinding     | 7 | 2 | 1 | 3 | false | attemptNotInUnwinding    | with attempt group start host panic
+fails| m_failure_lost             | 4 | 3 | 2 | 3 | false | resultIsBody             | $ALL
+fails| m_release_can_fail         | 4 | 3 | 2 | 3 | false | releaseDoesNotFail       | $ALL
+fails| m_background_closes        | 5 | 3 | 1 | 2 | false | backgroundStarts         | background start host
 fails| r_release_holds_all        | 6 | 3 | 2 | 3 | false | bodyOfFailedGroupUnwinds | $ALL
 fails| r_failure_enters_release   | 6 | 3 | 2 | 3 | false | releaseNotInterrupted    | $ALL
+fails| r_background_reports       | 7 | 3 | 2 | 2 | false | interruptedNotReported   | background group start host fail
 fails| r_join_unwinds             | 9 | 4 | 2 | 3 | false | interruptedOnlyByGroup   | with group start join fail
 ok   | r_join_unwinds             | 9 | 4 | 2 | 3 | false | noHang                   | with group start join fail
 ok   | r_join_interrupts          | 6 | 4 | 3 | 4 | false | safeProposed             | $ALL

@@ -81,6 +81,12 @@ interrupted from outside", and for a generator, for "it is being closed".
 | `lateStartDoesNotRun` | `[task.background]` "A task started after the with was interrupted from outside ... is interrupted before it starts running" |
 | `interruptedNotReported` | `[task.background]` "`on_failure` is not called for a task interrupted because the with was interrupted" (not under `r_background_reports`) |
 | `releaseDoesNotFail` | `[dyn.defect]` "A release cannot end with an error" |
+| `tasksRunInOrder` | `[task.basic]` "The tasks that can run run in the order in which they became able to run", and started tasks "in the order in which they were started" |
+| `interruptedInOrder` | `[task.basic]` "The tasks of a group or a background are interrupted in the order in which they were started. When a task of a group fails, the body is interrupted after them" |
+| `joinersInOrder` | `[task.basic]` "they are answered in the order in which they started to wait" (for the end of a task that several tasks join) |
+| `releaseDefectIsResult` | `[dyn.defect]` "the defect of the release is the result of the with", and "the first defect is the result" when the body ended with one |
+| `taskDefectIsResult` | `[task.group]` "If a task ends with a defect while the body is unwinding because of an interruption from outside, that defect becomes the result" (when it is the first failure of the group) |
+| `attemptNotInUnwinding` | `[task.cause]` "attempt during unwinding does not receive Die either" |
 
 ## What was checked
 
@@ -90,19 +96,19 @@ generator, `next` and `yield`, which have lines of their own: with them the stat
 
 | Operations | Tasks (with main) | Groups (also the deepest nesting) | Frames of a task | Kinds of operations | States |
 |---|---|---|---|---|---|
-| 8 | 4 | 3 | 4 | all | 4,404,688 |
+| 8 | 4 | 3 | 4 | all | 4,404,692 |
 | 9 | 4 | 2 | 3 | with, group, start, join, fail | 185,819 |
 | 9 | 3 | 2 | 2 | escape, group, start, host, fail | 93,026 |
 | 5 | 4 | 3 | 4 | all, background, generator, `next`, `yield` | 280,729 |
 | 7 | 4 | 2 | 3 | background, group, start, host, fail, panic | 112,584 |
 | 7 | 4 | 2 | 3 | generator, group, start, next, yield, host, fail | 39,132 |
-| 6, inside a dyn handler (#111) | 3 | 2 | 4 | all | 1,111,641 |
-| 7, inside a dyn handler (#111) | 4 | 2 | 4 | group, start, join, host, fail | 340,766 |
+| 6, inside a dyn handler (#111) | 3 | 2 | 4 | all | 1,111,653 |
+| 7, inside a dyn handler (#111) | 4 | 2 | 4 | group, start, join, host, fail | 340,852 |
 
 The longest shortest path in the first line has 25 steps. Beyond these sizes there is only a random
-search, with every kind of operation: `quint run` found no violation in 300,000 executions of up to
+search, with every kind of operation: `quint run` found no violation in 30,000 executions of up to
 100 steps, with 40 operations, 7 tasks, 5 groups and 6 frames. Half of them are of `safe`, and half
-of `safeDrafts` with its three switches (seeds 1, 2 and 3 for each, 50,000 executions a seed). Many
+of `safeDrafts` with its three switches (seeds 1, 2 and 3 for each, 5,000 executions a seed). Many
 of these executions end early, because the main task may end at any step.
 
 Apalache (`quint verify` without `--backend tlc`) reads the model, but is too slow for it. With 3
@@ -130,10 +136,21 @@ Each switch breaks one rule. The invariant on the right then fails.
 | `m_not_passed_on` | The release of a background does not pass an interruption on | `backgroundPassesOn` |
 | `m_background_interrupts` | The release of a background interrupts its tasks | `interruptedOnlyByGroup` |
 | `m_late_start_runs` | A task started after the interruption runs | `lateStartDoesNotRun` |
+| `m_answered_first` | A task whose wait is answered runs before those that can already run | `tasksRunInOrder` |
+| `m_started_first` | A started task runs before those that can already run | `tasksRunInOrder` |
+| `m_body_first` | The failure of a task interrupts the body before the siblings | `interruptedInOrder` |
+| `m_joiners_by_start` | The tasks that join a task are answered in the order in which they were started | `joinersInOrder` |
+| `m_release_defect_lost` | A defect in a release is dropped | `releaseDefectIsResult` |
+| `m_last_defect` | A defect in a release replaces that of the body | `releaseDefectIsResult` |
+| `m_task_defect_lost` | The defect of a task is dropped while the body unwinds from outside | `taskDefectIsResult` |
+| `m_attempt_in_unwinding` | An attempt receives a defect during unwinding | `attemptNotInUnwinding` |
+| `m_failure_lost` | The with of a group whose body failed ends with a value | `resultIsBody` |
+| `m_release_can_fail` | `fail` is possible in a release | `releaseDoesNotFail` |
+| `m_background_closes` | A start on a background is a defect after a task of it has ended | `backgroundStarts` |
+| `r_background_reports` | See "Rules that settle some of them" | `interruptedNotReported` |
 | `r_join_unwinds` | See F1 | `interruptedOnlyByGroup` |
 
-No switch breaks `resultIsBody`, `releaseDoesNotFail` or `backgroundStarts`, so nothing shows that
-these three can fail.
+Every invariant in the table above fails under some switch.
 
 ## Findings
 
@@ -176,7 +193,7 @@ Two rules for the join of F1 were tried. Both remove the hang in the sizes check
   failure goes up to the with of the group, and not further. `safeProposed` holds: every invariant
   above, `noHang`, and `interruptedOnlyInsideClosed` in place of `interruptedOnlyByGroup`, which says
   that a task is interrupted only when its group or a group around it has closed. Checked with 8
-  operations of all kinds, 4 tasks, 3 groups and 4 frames (4,404,580 states), and with 9 operations
+  operations of all kinds, 4 tasks, 3 groups and 4 frames (4,404,584 states), and with 9 operations
   of the kinds group, start, join and fail, 5 tasks and 3 groups (224,993 states).
 
 **F3. `[dyn.with]`: "A release does not run, or is cut off, only in these cases"**
@@ -291,8 +308,7 @@ F2 is reachable in this form as well. Section 9 names escape only, not attempt (
 Besides the readings above, where the text is silent:
 
 - When a task ends, these become able to run in this order: the tasks it started, its siblings, the
-  body, the tasks that join it, the release of its group. The tasks that join it are taken in the
-  order in which they were started, not in the order in which they began to wait.
+  body, the tasks that join it, the release of its group.
 - A join that has no value (F1) waits until its task is interrupted.
 - After a join cuts off a release (F3), the with ends as its body did. If that was with a value, the
   interruption takes effect at the next suspension point.
