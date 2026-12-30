@@ -53,16 +53,9 @@ theorem find_mem {α : Type} {what : String} {k : Name} {v : α} : ∀ {l : List
         simpa [find, List.lookup, hne] using h
       exact List.mem_cons_of_mem _ (ih h')
 
-theorem Ty.argOk_inv {t : Ty} (h : t.argOk = true) : t.simple = true ∨ ∃ i, t = .res i [] := by
-  cases t with
-  | unit => exact .inl rfl
-  | int => exact .inl rfl
-  | res i set =>
-    right
-    simp [Ty.argOk] at h
-    subst h
-    exact ⟨i, rfl⟩
-  | fn p u r => simp [Ty.argOk] at h
+theorem Ty.argOk_inv {t : Ty} (h : t.argOk = true) :
+    t.simple = true ∨ t.isRes = true ∧ t.written 0 = true := by
+  simpa [Ty.argOk] using h
 
 theorem checkOp_ok {d : Decls} {who : String} {Γ : Ctx} {allowed : RSet}
     {fails : List (Name × List Name)} {impls : List OpImpl}
@@ -115,6 +108,15 @@ theorem checkSetup_ok {d : Decls} {who : String} {iface : Name} {allowed : RSet}
     exact SetupOk.withRes_iff.mpr ⟨ta, ra, ifc, racq, harg, must_ok hra, hacq, must_ok hracq,
       checkSetup_ok rest h⟩
 
+  | .withState x a e rest, h => by
+    simp only [checkSetup] at h
+    obtain ⟨⟨t, r⟩, he, h⟩ := bind_ok h
+    dsimp only at h
+    obtain ⟨_, hr, h⟩ := bind_ok h
+    obtain ⟨_, hc, h⟩ := bind_ok h
+    obtain ⟨_, hs, h⟩ := bind_ok h
+    exact SetupOk.withState_iff.mpr ⟨t, r, he, must_ok hr, must_ok hc, must_ok hs,
+      checkSetup_ok rest h⟩
   | .fail tag, h => by
     rw [SetupOk]
     simp only [checkSetup] at h
@@ -139,6 +141,7 @@ theorem checkSetup_ok {d : Decls} {who : String} {iface : Name} {allowed : RSet}
         · simp [checkSetup, hx, hi, throw, throwThe, MonadExceptOf.throw] at h
       | unit => simp [checkSetup, hx, throw, throwThe, MonadExceptOf.throw] at h
       | int => simp [checkSetup, hx, throw, throwThe, MonadExceptOf.throw] at h
+      | state a set => simp [checkSetup, hx, throw, throwThe, MonadExceptOf.throw] at h
       | fn p u r' => simp [checkSetup, hx, throw, throwThe, MonadExceptOf.throw] at h
   | .branch c a b, h => by
     simp only [checkSetup] at h

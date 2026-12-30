@@ -19,6 +19,8 @@ theorem HasTy.weaken {d : Decls} {Δ : StoreTy} {v : Val} {t : Ty} (ext : StoreT
   | .int => .int
   | .res hc hi hm =>
     .res (by simp [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hc).1, hc]) hi hm
+  | .state hc hi hm =>
+    .state (by simp [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hc).1, hc]) hi hm
   | .clo henv hctx hinf hsub => .clo (EnvTy.weaken ext henv) hctx hinf hsub
 
 theorem EnvTy.weaken {d : Decls} {Δ : StoreTy} {env : Env} {Γ : Ctx} {η : Place} (ext : StoreTy) :
@@ -69,7 +71,21 @@ theorem HasTy.subsume {d : Decls} {Δ : StoreTy} {v : Val} {a b : Ty} (h : HasTy
     cases b <;> simp [Ty.sub] at hs
     obtain ⟨rfl, hsub⟩ := hs
     exact .res hc hi (hsub _ hm)
+  | state hc hi hm =>
+    cases b <;> simp [Ty.sub] at hs
+    obtain ⟨rfl, hsub⟩ := hs
+    exact .state hc hi (hsub _ hm)
   | clo henv hctx hinf hsub => exact .clo henv hctx hinf (Ty.sub_trans hsub hs)
+
+/-- A value of the type of a state is a state that holds values of just that content. -/
+theorem HasTy.state_inv {d : Decls} {Δ : StoreTy} {v : Val} {a : Ty} {set : List Reg}
+    (h : HasTy d Δ v (.state a set)) :
+    ∃ id ct, v = .res id ∧ Δ[id]? = some ct ∧ ct.content = some a ∧ Reg.free id ∈ set := by
+  cases h with
+  | state hc hi hm => exact ⟨_, _, rfl, hc, hi, hm⟩
+  | clo henv hctx hinf hsub =>
+    obtain ⟨_, u, r', _, rfl, _⟩ := infer_lam_inv hinf
+    simp [Ty.placed, Ty.sub] at hsub
 
 theorem HasTy.res_inv {d : Decls} {Δ : StoreTy} {v : Val} {i : Name} {set : List Reg}
     (h : HasTy d Δ v (.res i set)) :
@@ -95,15 +111,15 @@ theorem HasTy.fn_inv {d : Decls} {Δ : StoreTy} {v : Val} {p u : Ty} {r : RSet}
     ∃ x body env Γ η uc rc, v = .clo x body env ∧ EnvTy d Δ env Γ η ∧ CtxOk Γ ∧
       p.written 0 = true ∧ infer d ((x, paramTy Γ.length p) :: Γ) body = .ok (uc, rc) ∧
       ((uc.close Γ.length 0).placed η).sub u = true ∧
-      rsubset (rplaced η (rclose Γ.length 0 rc)) r = true := by
+      rsubset (rplaced η (rclose Γ.length 0 rc)) r = true ∧ uc.holds (.free Γ.length) = false := by
   cases h with
   | clo henv hctx hinf hsub =>
-    obtain ⟨hw, uc, rc, hb, rfl, _⟩ := infer_lam_inv hinf
+    obtain ⟨hw, uc, rc, hb, rfl, _, hh⟩ := infer_lam_inv hinf
     simp only [Ty.placed, Ty.sub, Bool.and_eq_true, beq_iff_eq] at hsub
     obtain ⟨⟨hp, hu⟩, hr⟩ := hsub
     rw [Ty.written_placed hw] at hp
     subst hp
-    exact ⟨_, _, _, _, _, uc, rc, rfl, henv, hctx, hw, hb, hu, hr⟩
+    exact ⟨_, _, _, _, _, uc, rc, rfl, henv, hctx, hw, hb, hu, hr, hh⟩
 
 /-- Whatever the host answers with has the type. -/
 theorem HasTy.answer {d : Decls} {Δ : StoreTy} {t : Ty} {host : List Int} (h : t.simple = true) :
@@ -112,6 +128,7 @@ theorem HasTy.answer {d : Decls} {Δ : StoreTy} {t : Ty} {host : List Int} (h : 
   | unit => exact .unit
   | int => exact .int
   | res i s => simp [Ty.simple] at h
+  | state a s => simp [Ty.simple] at h
   | fn p u r => simp [Ty.simple] at h
 
 /-- A value given to a parameter of a simple type has that type. -/
@@ -162,12 +179,12 @@ theorem Have.cons {hs : Stack} {M : List Name} {x : Name} (h : Have hs M x)
     (p : Name × Provider) : Have (p :: hs) M x :=
   h.app [p]
 
-theorem StoreOk.cell {d : Decls} {Δ : StoreTy} {σ : Array Cell} (h : StoreOk d M Δ σ) {id : Nat}
+theorem StoreOk.cell {d : Decls} {Δ : StoreTy} {σ : Array Cell} (h : StoreOk d M Δ σ μ) {id : Nat}
     {ct : CellTy} (hct : Δ[id]? = some ct) : ∃ c, σ[id]? = some c ∧ CellOk d M Δ σ id c ct := by
   have hid : id < σ.size := by
     rw [h.1]
     exact (List.getElem?_eq_some_iff.mp hct).1
-  exact ⟨σ[id], by simp [hid], h.2 id _ ct (by simp [hid]) hct⟩
+  exact ⟨σ[id], by simp [hid], h.cells id _ ct (by simp [hid]) hct⟩
 
 /-- A cell that agrees still agrees when more is known and no live cell has died. -/
 theorem CellOk.weaken {d : Decls} {Δ : StoreTy} {σ σ' : Array Cell} {id : Nat} {c : Cell}
@@ -194,6 +211,75 @@ theorem CellOk.weaken {d : Decls} {Δ : StoreTy} {σ σ' : Array Cell} {id : Nat
     baseOlder := h.baseOlder,
     baseLive := fun hr e j hm => hlive _ (h.baseLive hr e j hm),
     needs := h.needs, cbOk := h.cbOk }
+
+theorem get_push_lt {σ : Array Cell} {c : Cell} {id : Nat} (h : id < σ.size) :
+    (σ.push c)[id]? = σ[id]? := by
+  simp [Array.getElem?_push, Nat.ne_of_lt h]
+
+theorem get_push_size {σ : Array Cell} {c : Cell} : (σ.push c)[σ.size]? = some c := by simp
+
+theorem get_modify_ne {σ : Array Cell} {f : Cell → Cell} {i j : Nat} (h : i ≠ j) :
+    (σ.modify i f)[j]? = σ[j]? := by
+  simp [Array.getElem?_modify, h]
+
+theorem get_modify_eq {σ : Array Cell} {f : Cell → Cell} {i : Nat} :
+    (σ.modify i f)[i]? = σ[i]?.map f := by
+  simp [Array.getElem?_modify]
+
+/-- Releasing a cell keeps the store in agreement when every cell acquired after it is already
+released: no live cell uses it. -/
+theorem StoreOk.release {d : Decls} {Δ : StoreTy} {σ : Array Cell} (h : StoreOk d M Δ σ μ) {id : Nat}
+    (hrel : ∀ id', id < id' → id' < σ.size → ∃ c, σ[id']? = some c ∧ c.released = true) :
+    StoreOk d M Δ (σ.modify id fun c => { c with released := true }) μ := by
+  refine ⟨by simp [h.1], ?_, h.mem⟩
+  intro j c' ct' hc' hct'
+  by_cases hj : id = j
+  · subst hj
+    rw [get_modify_eq] at hc'
+    cases hc0 : σ[id]? with
+    | none => simp [hc0] at hc'
+    | some c0 =>
+      simp [hc0] at hc'
+      subst hc'
+      have hok := h.cells id c0 ct' hc0 hct'
+      exact { iface := hok.iface, ctx := hok.ctx, env := hok.env, impl := hok.impl,
+              scope := hok.scope, older := hok.older, live := fun hr => by simp at hr,
+              notGiven := hok.notGiven, host := hok.host, innerDep := hok.innerDep,
+              innerOk := hok.innerOk, baseOk := hok.baseOk, baseOlder := hok.baseOlder,
+              baseLive := fun hr => by simp at hr,
+              needs := hok.needs, cbOk := hok.cbOk }
+  · rw [get_modify_ne hj] at hc'
+    have hok := h.cells j c' ct' hc' hct'
+    refine { iface := hok.iface, ctx := hok.ctx, env := hok.env, impl := hok.impl,
+             scope := hok.scope, older := hok.older, live := ?_,
+             notGiven := hok.notGiven, host := hok.host, innerDep := hok.innerDep,
+             innerOk := hok.innerOk, baseOk := hok.baseOk, baseOlder := hok.baseOlder,
+             baseLive := ?_, needs := hok.needs, cbOk := hok.cbOk }
+    rotate_left
+    · -- What was provided around its with is older than it, so it is not what is released.
+      intro hr e j' hm
+      have hlt := hok.baseOlder e j' hm
+      have hl := hok.baseLive hr e j' hm
+      by_cases hid : j' = id
+      · rw [hid] at hlt
+        obtain ⟨c'', hc'', hr''⟩ := hrel j hlt (lt_of_get hc')
+        rw [hc'] at hc''
+        cases hc''
+        rw [hr] at hr''
+        cases hr''
+      · obtain ⟨c'', hc'', hr''⟩ := hl
+        exact ⟨c'', by rw [get_modify_ne (Ne.symm hid)]; exact hc'', hr''⟩
+    intro hr l hl
+    have hlt := hok.older l hl
+    by_cases hid : ct'.place l = id
+    · rw [hid] at hlt
+      obtain ⟨c'', hc'', hr''⟩ := hrel j hlt (lt_of_get hc')
+      rw [hc'] at hc''
+      cases hc''
+      rw [hr] at hr''
+      cases hr''
+    · obtain ⟨c'', hc'', hr''⟩ := hok.live hr l hl
+      exact ⟨c'', by rw [get_modify_ne (Ne.symm hid)]; exact hc'', hr''⟩
 
 /-! ## Providers -/
 
@@ -618,12 +704,53 @@ theorem Cut.here : Cut M s (.fuel s.events) := ⟨[], by simp, by simp⟩
 theorem Post.error {err : Err} (h : Post d M Δ s τ ρ m (.error err)) : Cut M s err := h
 
 /-- A run that changes nothing of the store. -/
-theorem Post.ok {v : Val} {evs : List Event} {s' : St} (hst : StoreOk d M Δ s.store)
+theorem Post.ok {v : Val} {evs : List Event} {s' : St} (hst : StoreOk d M Δ s.store s.mem)
     (hv : HasTy d Δ v τ)
     (hmay : ∀ ev, ev ∈ evs → EvOk M ev) (hs : s'.store = s.store := by rfl)
-    (hevs : s'.events = s.events ++ evs := by rfl) : Post d M Δ s τ ρ m (.ok (v, s')) :=
-  ⟨[], evs, .inr (by simpa using hv), by simpa [hs] using hst, by rw [hs]; exact Frame.refl _,
+    (hevs : s'.events = s.events ++ evs := by rfl) (hm : s'.mem = s.mem := by rfl) :
+    Post d M Δ s τ ρ m (.ok (v, s')) :=
+  ⟨[], evs, .inr (by simpa using hv), by simpa [hs, hm] using hst, by rw [hs]; exact Frame.refl _,
     hevs, hmay⟩
+
+/-- The body of a with that opened a cell, seen from outside the with: the cell ends with it. -/
+theorem Post.ended {ct : CellTy} {c : Cell} {s1 : St} {res : Except Err (Val × St)}
+    (hsz : s.store.size = Δ.length) (hs1 : s1.store = s.store.push c) (hev1 : s1.events = s.events)
+    (h : Post d M (Δ ++ [ct]) s1 τ ρ m res) :
+    Post d M Δ s τ ρ m (match res with
+      | .error err => .error err
+      | .ok (v, s2) => .ok (v, s2.release s.store.size)) := by
+  cases res with
+  | error err => exact Cut.rebase (evs1 := []) (by simp [hev1]) (by simp) h
+  | ok vs =>
+    obtain ⟨v, s2⟩ := vs
+    obtain ⟨ext, evs, hv, hst, hfr, hevs, hmay⟩ := h
+    rw [hs1] at hfr
+    have hsz1 : (s.store.push c).size = s.store.size + 1 := by simp
+    have hgrew := hfr.grew
+    rw [hsz1] at hgrew
+    have hst3 : StoreOk d M (Δ ++ [ct] ++ ext) (s2.release s.store.size).store
+        (s2.release s.store.size).mem :=
+      hst.release (fun id' h1' h2' => hfr.released id' (by rw [hsz1]; omega) h2')
+    refine ⟨[ct] ++ ext, evs, by simpa [List.append_assoc] using hv,
+      by simpa [List.append_assoc] using hst3, ?_, (by rw [hevs, hev1] : s2.events = _), hmay⟩
+    exact
+      { kept := fun id hid => by
+          show (s2.store.modify s.store.size _)[id]? = _
+          rw [get_modify_ne (by omega), hfr.kept id (by rw [hsz1]; omega)]
+          exact get_push_lt hid
+        grew := by
+          show _ ≤ (s2.store.modify s.store.size _).size
+          simp
+          omega
+        released := fun id hlo hhi => by
+          have hhi' : id < s2.store.size := by simpa [St.release] using hhi
+          show ∃ c', (s2.store.modify s.store.size _)[id]? = some c' ∧ _
+          by_cases hid : id = s.store.size
+          · subst hid
+            rw [get_modify_eq, hfr.kept _ (by rw [hsz1]; omega), get_push_size]
+            exact ⟨_, rfl, rfl⟩
+          · obtain ⟨c', hc', hr'⟩ := hfr.released id (by rw [hsz1]; omega) hhi'
+            exact ⟨c', by rw [get_modify_ne (Ne.symm hid)]; exact hc', hr'⟩ }
 
 /-- A run whose value has a type has every type above it, and a run that ends within a set ends
 within every larger one. -/
@@ -661,7 +788,7 @@ theorem Post.remask {m' : Bool} {res : Except Err (Val × St)} (hm : m' = true �
 
 /-- The rest of a run, seen from where the run began: what the first part did is added. -/
 theorem Post.rebase {ext1 : StoreTy} {evs1 : List Event} {s1 : St}
-    {res : Except Err (Val × St)} (_hst1 : StoreOk d M (Δ ++ ext1) s1.store)
+    {res : Except Err (Val × St)} (_hst1 : StoreOk d M (Δ ++ ext1) s1.store s1.mem)
     (hfr1 : Frame s.store s1.store) (hev1 : s1.events = s.events ++ evs1)
     (hmay1 : ∀ ev, ev ∈ evs1 → EvOk M ev)
     (h : Post d M (Δ ++ ext1) s1 τ ρ m res) : Post d M Δ s τ ρ m res := by
@@ -703,7 +830,7 @@ theorem PostOpen.remask {iface : Name} {hs' : Stack} {res : Except Err (Opened �
 
 /-- Acquiring after a run, seen from where the run began. -/
 theorem PostOpen.rebase {iface : Name} {ext1 : StoreTy} {evs1 : List Event} {s1 : St}
-    {res : Except Err (Opened × List Nat × St)} (_hst1 : StoreOk d M (Δ ++ ext1) s1.store)
+    {res : Except Err (Opened × List Nat × St)} (_hst1 : StoreOk d M (Δ ++ ext1) s1.store s1.mem)
     (hfr1 : Frame s.store s1.store) (hev1 : s1.events = s.events ++ evs1)
     (hmay1 : ∀ ev, ev ∈ evs1 → EvOk M ev)
     (h : PostOpen d M (Δ ++ ext1) s1 hs ρ iface res) : PostOpen d M Δ s hs ρ iface res := by
@@ -722,7 +849,7 @@ theorem PostOpen.rebase {iface : Name} {ext1 : StoreTy} {evs1 : List Event} {s1 
 
 /-- A run that ended with an error of its E, with a defect, or interrupted. -/
 theorem Post.failed {ext : StoreTy} {evs : List Event} {s1 : St} {o : Stop}
-    (hst : StoreOk d M (Δ ++ ext) s1.store) (hfr : Frame s.store s1.store)
+    (hst : StoreOk d M (Δ ++ ext) s1.store s1.mem) (hfr : Frame s.store s1.store)
     (hev : s1.events = s.events ++ evs) (hmay : ∀ ev, ev ∈ evs → EvOk M ev)
     (ho : StopOk M ρ m o) :
     Post d M Δ s τ ρ m (.ok (.stop o, s1)) :=
@@ -730,7 +857,7 @@ theorem Post.failed {ext : StoreTy} {evs : List Event} {s1 : St} {o : Stop}
 
 /-- A dyn handler that ended before it acquired anything. -/
 theorem PostOpen.failed {iface : Name} {ext : StoreTy} {evs : List Event} {s1 : St} {o : Stop}
-    (hst : StoreOk d M (Δ ++ ext) s1.store) (hfr : Frame s.store s1.store)
+    (hst : StoreOk d M (Δ ++ ext) s1.store s1.mem) (hfr : Frame s.store s1.store)
     (hev : s1.events = s.events ++ evs) (hmay : ∀ ev, ev ∈ evs → EvOk M ev)
     (ho : StopOk M ρ (masked hs) o) :
     PostOpen d M Δ s hs ρ iface (.ok (.stopped o, [], s1)) :=

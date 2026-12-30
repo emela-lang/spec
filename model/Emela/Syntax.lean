@@ -72,6 +72,12 @@ inductive Ty where
   | int
   /-- A resource of the interface `iface`. `set` is the resources the value may be. -/
   | res (iface : Name) (set : List Reg)
+  /-- `use State[content]` (`[effect.state]`): the capability of a state that holds a value of the
+  type `content`. `set` is the states the value may be. The content is read and written, so a
+  state can be used only at the type it was opened with. The resources that `content` names are
+  those of binders outside the with that opened the state: never the parameter of a function type
+  around it. -/
+  | state (content : Ty) (set : List Reg)
   /-- `fn(_: param) -> ret uses { uses }`. In `ret` and `uses`, `Reg.bound 0` is the resource
   given to the parameter. -/
   | fn (param ret : Ty) (uses : RSet)
@@ -121,6 +127,14 @@ inductive Expr where
   /-- `e escape { tag -> h }`, and `e escape { _ -> h }` for `none`: the value of `e`, or that of
   `h` when `e` ends with that error (`[error.escape]`). -/
   | escape (tag : Option Name) (e h : Expr)
+  /-- `with x = State(e) { body }` (`[effect.state]`): opens a state whose value is that of `e`,
+  and binds `x` to its capability until this with ends. `content` is the type argument of State:
+  the compiler infers it, and here it is written, with the resources it names. -/
+  | withState (x : Name) (content : Ty) (e body : Expr)
+  /-- `recv.get()`, on a state. -/
+  | stGet (recv : Expr)
+  /-- `recv.set(arg)`, on a state. -/
+  | stSet (recv arg : Expr)
   deriving Repr
 
 /-! ## Declarations -/
@@ -177,6 +191,9 @@ inductive Setup where
   /-- `with x = E { rest }` (emela-lang/spec#37): binds `x` to what provides the effect `E` by
   name where the dyn handler is opened. The operations of the `provide` see it. -/
   | withBind (x : Name) (e : Name) (rest : Setup)
+  /-- `with x = State(e) { rest }`: a with that encloses the `provide` and opens a state. The
+  operations, the members and the release see it, and it ends after the resource provided. -/
+  | withState (x : Name) (content : Ty) (e : Expr) (rest : Setup)
   /-- A path of the body that ends with the error `tag` instead of reaching a `provide`. -/
   | fail (tag : Name)
   /-- A path of the body that ends with a defect. -/

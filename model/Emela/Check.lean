@@ -43,6 +43,9 @@ def Ty.close (n : Nat) : Nat → Ty → Ty
   | _, .unit => .unit
   | _, .int => .int
   | k, .res iface set => .res iface (set.map (Reg.close n k))
+  -- The content names nothing that ends inside: the checker rejects a function whose result type
+  -- has a state with the parameter in its content (`Ty.holds`).
+  | k, .state a set => .state a (set.map (Reg.close n k))
   -- The type of a parameter is written by the programmer and names no resource.
   | k, .fn p ret uses => .fn p (ret.close n (k + 1)) (rclose n (k + 1) uses)
 
@@ -61,18 +64,27 @@ def Ty.open (s : List Reg) : Nat → Ty → Ty
   | _, .unit => .unit
   | _, .int => .int
   | k, .res iface set => .res iface (regsOpen k s set)
+  | k, .state a set => .state a (regsOpen k s set)
   | k, .fn p ret uses => .fn p (ret.open s (k + 1)) (ropen (k + 1) s uses)
 
 /-- Whether the resource `g` is anywhere in the type: in the set of a resource type, or in the R
 of a function type. A value of such a type can reach `g`. -/
 def Ty.mentions (g : Reg) : Ty → Bool
   | .res _ set => set.contains g
+  | .state a set => a.mentions g || set.contains g
   | .fn p ret uses => p.mentions g || ret.mentions g || uses.contains (.res g)
+  | _ => false
+
+/-- Whether the content of a state that is in the type mentions the resource `g`. -/
+def Ty.holds (g : Reg) : Ty → Bool
+  | .state a _ => a.mentions g
+  | .fn _ ret _ => ret.holds g
   | _ => false
 
 /-- The resources a value of this type is. -/
 def Ty.resSet : Ty → List Reg
   | .res _ set => set
+  | .state _ set => set
   | _ => []
 
 def Ty.simple : Ty → Bool
@@ -83,8 +95,10 @@ def Ty.isUnit : Ty → Bool
   | .unit => true
   | _ => false
 
+/-- A capability: of a resource, or of a state. -/
 def Ty.isRes : Ty → Bool
   | .res .. => true
+  | .state .. => true
   | _ => false
 
 /-- A type that the programmer can write under `k` function types: it names no resource of the
@@ -95,6 +109,9 @@ def Ty.written (k : Nat) : Ty → Bool
   | .res _ set => set.all fun
       | .bound j => j < k
       | .free _ => false
+  | .state a set => a.written 0 && set.all fun
+      | .bound j => j < k
+      | .free _ => false
   | .fn p ret uses =>
     p.written 0 && ret.written (k + 1) && uses.all fun
       | .res (.bound j) => j < k + 1
@@ -102,10 +119,35 @@ def Ty.written (k : Nat) : Ty → Bool
       | .eff _ => true
       | .err _ => true
 
+/-- A type that can be the content of a state, under `k` function types: the resources of the
+context that it names are among those that `ok` accepts. -/
+def Ty.scoped (ok : Nat → Bool) (k : Nat) : Ty → Bool
+  | .unit | .int => true
+  | .res _ set => set.all fun
+      | .bound j => j < k
+      | .free l => ok l
+  | .state a set => a.scoped ok 0 && set.all fun
+      | .bound j => j < k
+      | .free l => ok l
+  | .fn p ret uses =>
+    p.written 0 && ret.scoped ok (k + 1) && uses.all fun
+      | .res (.bound j) => j < k + 1
+      | .res (.free l) => ok l
+      | .eff _ => true
+      | .err _ => true
+
+/-- Whether `a` can be the content of a state opened in the context `Γ`: it names only resources
+that the types of `Γ` name. What is bound later, the with that opens the state cannot name, so a
+capability made inside it cannot be put in the state (`[effect.escape]`, E4405). -/
+def Ty.contentOk (Γ : Ctx) (a : Ty) : Bool :=
+  a.scoped (fun l => Γ.any fun q => q.2.mentions (.free l)) 0
+
 /-- `a` can be used where `b` is expected: a resource that is one of fewer, a function with a
 smaller R. -/
 def Ty.sub : Ty → Ty → Bool
   | .res i s, .res j t => i == j && s.all fun g => t.contains g
+  -- What is put in through one type is taken out through the other: the content is the same.
+  | .state a s, .state b t => a == b && s.all fun g => t.contains g
   | .fn p u r, .fn q v s => p == q && u.sub v && rsubset r s
   | a, b => a == b
 
@@ -114,6 +156,7 @@ A resource parameter accepts every resource of its interface: which one it is sh
 def Ty.accepts (param arg : Ty) : Bool :=
   match param, arg with
   | .res i _, .res j _ => i == j
+  | .state a _, .state b _ => a == b
   | p, a => a.sub p
 
 /-- A callback (`[ext.boundary]`): a function on Int and (), whose R has only what the host
@@ -190,6 +233,7 @@ def Decls.scopedFn (d : Decls) (f : Name) : Except String ScopedDecl :=
 binder, at position `n`. -/
 def paramTy (n : Nat) : Ty → Ty
   | .res iface _ => .res iface [.free n]
+  | .state a _ => .state a [.free n]
   | t => t
 
 /-- The interface of the resource that `acq` gives for an argument of type `ta`, and what
@@ -264,6 +308,9 @@ def infer (d : Decls) (Γ : Ctx) : Expr → Except String (Ty × RSet)
     unless t.written 0 do throw "the type of a parameter names a resource"
     let n := Γ.length
     let (u, r) ← infer d ((x, paramTy n t) :: Γ) body
+    -- The proof relies on this. No program is known that only this rejects: a state whose content
+    -- names the parameter is opened inside the function, and does not leave its with.
+    if u.holds (.free n) then throw "the content of a state names the parameter of a function"
     -- Making a function reaches nothing: the R of the body waits in the type, where the resource
     -- of the parameter becomes the parameter of the function type.
     pure (.fn t (u.close n 0) (rclose n 0 r), [])
@@ -326,13 +373,36 @@ def infer (d : Decls) (Γ : Ctx) : Expr → Except String (Ty × RSet)
     -- The effect leaves the R of the body; what acquiring needs enters.
     pure (t, runion (runion ra racq) (rremove (.eff iface) rb))
 
+  | .withState x a e body => do
+    let (te, re) ← infer d Γ e
+    unless a.contentOk Γ do throw s!"the content of the state {x} names a resource not bound here"
+    unless te.sub a do throw s!"State({x}): wrong type of the initial value"
+    let n := Γ.length
+    let (t, rb) ← infer d ((x, .state a [.free n]) :: Γ) body
+    -- Rule 3: the state ends with this with.
+    if t.mentions (.free n) then throw s!"the state {x} leaves the with that made it"
+    pure (t, runion re (rremove (.res (.free n)) rb))
+  | .stGet recv => do
+    let (tr, rr) ← infer d Γ recv
+    match tr with
+    -- Rule 1: every state the receiver may be enters R.
+    | .state a set => pure (a, runion rr (set.map .res))
+    | _ => throw "get is called on a value that is not a state"
+  | .stSet recv arg => do
+    let (tr, rr) ← infer d Γ recv
+    match tr with
+    | .state a set =>
+      let (ta, ra) ← infer d Γ arg
+      -- E4405: a capability made inside the with of the state is not one of those its content names.
+      unless ta.sub a do throw "set: wrong type"
+      pure (.unit, runion (runion rr ra) (set.map .res))
+    | _ => throw "set is called on a value that is not a state"
+
 /-! ## Declarations -/
 
-/-- The type of the argument of a scoped fn or of a scoped operation: Int, () or a resource. -/
-def Ty.argOk : Ty → Bool
-  | .unit | .int => true
-  | .res _ set => set.isEmpty
-  | _ => false
+/-- The type of the argument of a scoped fn or of a scoped operation: Int, (), a resource, or a
+state whose content names no resource. -/
+def Ty.argOk (t : Ty) : Bool := t.simple || (t.isRes && t.written 0)
 
 def OpSig.simple (sig : OpSig) : Bool := sig.param.simple && sig.ret.simple
 
@@ -411,6 +481,13 @@ def checkSetup (d : Decls) (who : String) (iface : Name) : RSet → Ctx → Setu
     checkSetup d who iface (allowed ++ [.res (.free Γ.length)])
       ((x, .res ifc [.free Γ.length]) :: Γ) rest
 
+  | allowed, Γ, .withState x a e rest => do
+    let (t, r) ← infer d Γ e
+    must (rsubset r allowed) s!"the setup of {who} uses more than it states"
+    must (a.contentOk Γ) s!"{who}: the content of the state {x} names a resource not bound here"
+    must (t.sub a) s!"{who}: wrong type of the initial value of the state {x}"
+    checkSetup d who iface (allowed ++ [.res (.free Γ.length)])
+      ((x, .state a [.free Γ.length]) :: Γ) rest
   | allowed, _, .fail tag =>
     -- The error is one of the `fails` of the dyn handler.
     must (allowed.contains (.err tag)) s!"the setup of {who} fails with more than it declares"
@@ -590,6 +667,10 @@ def memOk (d : Decls) (own : Name → Bool) (iface : Name) : List Name → Ctx �
         okIn own loc ra && okIn own loc racq && memOk d own iface loc ((x, .res ifc [.free Γ.length]) :: Γ) rest
       | .error _ => false
     | .error _ => false
+  | loc, Γ, .withState x a e rest =>
+    match infer d Γ e with
+    | .ok (_, r) => okIn own loc r && memOk d own iface loc ((x, .state a [.free Γ.length]) :: Γ) rest
+    | .error _ => false
   | _, _, .fail _ => true
   | _, _, .panic => true
   | loc, Γ, .branch c a b =>
@@ -625,6 +706,7 @@ def topOk (d : Decls) (own : Name → Bool) (iface : Name) : Ctx → Setup → B
       | .ok (ifc, _) => topOk d own iface ((x, .res ifc [.free Γ.length]) :: Γ) rest
       | .error _ => false
     | .error _ => false
+  | Γ, .withState x a _ rest => topOk d own iface ((x, .state a [.free Γ.length]) :: Γ) rest
   | _, .fail _ => true
   | _, .panic => true
   | Γ, .branch _ a b => topOk d own iface Γ a && topOk d own iface Γ b

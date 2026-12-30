@@ -13,6 +13,7 @@ theorem Ty.sub_refl (t : Ty) : t.sub t = true := by
   | unit => simp [Ty.sub]
   | int => simp [Ty.sub]
   | res iface set => simp [Ty.sub]
+  | state a set _ => simp [Ty.sub]
   | fn p ret uses _ ihr => simp [Ty.sub, ihr, rsubset_refl]
 
 theorem Ty.sub_res_inv {a : Ty} {j : Name} {t : List Reg} (h : a.sub (.res j t) = true) :
@@ -40,6 +41,14 @@ theorem Ty.sub_trans {a b c : Ty} (h1 : a.sub b = true) (h2 : b.sub c = true) :
     cases b <;> simp [Ty.sub] at h1
     exact h2
   | res i s =>
+    cases b <;> simp [Ty.sub] at h1
+    cases c <;> simp [Ty.sub] at h2
+    obtain ⟨rfl, hs⟩ := h1
+    obtain ⟨rfl, ht⟩ := h2
+    simp only [Ty.sub, beq_self_eq_true, Bool.true_and, List.all_eq_true, List.contains_iff_mem]
+    intro g hg
+    exact ht g (hs g hg)
+  | state a s _ =>
     cases b <;> simp [Ty.sub] at h1
     cases c <;> simp [Ty.sub] at h2
     obtain ⟨rfl, hs⟩ := h1
@@ -103,6 +112,14 @@ theorem Ty.written_no_free {l : Nat} : ∀ {t : Ty} {k : Nat}, t.written k = tru
     intro hmem
     have := h _ hmem
     simp at this
+  | state a set iha =>
+    intro k h
+    simp only [Ty.written, Bool.and_eq_true, List.all_eq_true] at h
+    have hmem : Reg.free l ∉ set := by
+      intro hmem
+      have := h.2 _ hmem
+      simp at this
+    simp [Ty.mentions, iha h.1, hmem]
   | fn p ret uses ihp ihr =>
     intro k h
     simp only [Ty.written, Bool.and_eq_true, List.all_eq_true] at h
@@ -126,6 +143,13 @@ theorem Ty.placed_of_no_free {η : Place} : ∀ {t : Ty}, (∀ l, t.mentions (.f
     intro l hl
     have := h l
     simp [Ty.mentions, hl] at this
+  | state a set iha =>
+    intro h
+    have ha : ∀ l, a.mentions (.free l) = false := fun l => by
+      have := h l; simp [Ty.mentions] at this; exact this.1
+    have hs : ∀ l, Reg.free l ∉ set := fun l => by
+      have := h l; simp [Ty.mentions] at this; exact this.2
+    simp only [Ty.placed, iha ha, regs_placed_id hs]
   | fn p ret uses ihp ihr =>
     intro h
     have hp : ∀ l, p.mentions (.free l) = false := fun l => by
@@ -150,6 +174,13 @@ theorem Ty.written_wf : ∀ {t : Ty} {k : Nat}, t.written k = true → t.wf k :=
     simp only [Ty.written, List.all_eq_true] at h
     intro j hj
     have := h _ hj
+    simpa using this
+  | state a set iha =>
+    intro k h
+    simp only [Ty.written, Bool.and_eq_true, List.all_eq_true] at h
+    refine ⟨iha h.1, ?_⟩
+    intro j hj
+    have := h.2 _ hj
     simpa using this
   | fn p ret uses _ ihr =>
     intro k h
@@ -177,6 +208,16 @@ theorem Ty.placed_congr {η η' : Place} : ∀ {t : Ty},
     cases g with
     | free l => simp [Reg.placed, h l (by simp [Ty.mentions, hg])]
     | bound k => rfl
+  | state a set iha =>
+    intro h
+    simp only [Ty.placed]
+    rw [iha (fun l hl => h l (by simp [Ty.mentions, hl]))]
+    congr 1
+    apply List.map_congr_left
+    intro g hg
+    cases g with
+    | free l => simp [Reg.placed, h l (by simp [Ty.mentions, hg])]
+    | bound k => rfl
   | fn p ret uses ihp ihr =>
     intro h
     simp only [Ty.placed]
@@ -194,6 +235,12 @@ theorem Ty.mentions_under {n l : Nat} : ∀ {t : Ty}, t.under n → t.mentions (
     intro hu h
     simp [Ty.mentions] at h
     exact hu l h
+  | state a set iha =>
+    intro hu h
+    simp [Ty.mentions] at h
+    rcases h with h | h
+    · exact iha hu.1 h
+    · exact hu.2 l h
   | fn p ret uses ihp ihr =>
     intro hu h
     obtain ⟨hp, hr, huses⟩ := hu
@@ -212,6 +259,10 @@ theorem Ty.under_of_mentions {n : Nat} : ∀ {t : Ty},
   | res i set =>
     intro h l hl
     exact h l (by simp [Ty.mentions, hl])
+  | state a set iha =>
+    intro h
+    exact ⟨iha fun l hl => h l (by simp [Ty.mentions, hl]),
+      fun l hl => h l (by simp [Ty.mentions, hl])⟩
   | fn p ret uses ihp ihr =>
     intro h
     exact ⟨ihp fun l hl => h l (by simp [Ty.mentions, hl]),
@@ -229,6 +280,14 @@ theorem Ty.sub_placed {η : Place} : ∀ {a b : Ty}, a.sub b = true →
   | unit => intro b h; cases b <;> simp [Ty.sub] at h; simp [Ty.placed, Ty.sub]
   | int => intro b h; cases b <;> simp [Ty.sub] at h; simp [Ty.placed, Ty.sub]
   | res i s =>
+    intro b h
+    cases b <;> simp [Ty.sub] at h
+    obtain ⟨rfl, hs⟩ := h
+    simp only [Ty.placed, Ty.sub, beq_self_eq_true, Bool.true_and, List.all_eq_true,
+      List.contains_iff_mem, List.mem_map]
+    rintro g ⟨g', hg', rfl⟩
+    exact ⟨g', hs g' hg', rfl⟩
+  | state a s _ =>
     intro b h
     cases b <;> simp [Ty.sub] at h
     obtain ⟨rfl, hs⟩ := h
@@ -280,6 +339,7 @@ theorem Ty.placed_open {η : Place} {s : List Reg} : ∀ {t : Ty} {k : Nat},
   | unit => intro k; rfl
   | int => intro k; rfl
   | res i set => intro k; simp [Ty.open, Ty.placed, regsOpen_placed]
+  | state a set _ => intro k; simp [Ty.open, Ty.placed, regsOpen_placed]
   | fn p ret uses _ ihr => intro k; simp [Ty.open, Ty.placed, ihr, ropen_placed]
 
 theorem Ty.sub_open {S S' : List Reg} (hS : ∀ g, g ∈ S → g ∈ S') : ∀ {a b : Ty} {k : Nat},
@@ -289,6 +349,16 @@ theorem Ty.sub_open {S S' : List Reg} (hS : ∀ g, g ∈ S → g ∈ S') : ∀ {
   | unit => intro b k h; cases b <;> simp [Ty.sub] at h; simp [Ty.open, Ty.sub]
   | int => intro b k h; cases b <;> simp [Ty.sub] at h; simp [Ty.open, Ty.sub]
   | res i s =>
+    intro b k h
+    cases b <;> simp [Ty.sub] at h
+    obtain ⟨rfl, hs⟩ := h
+    simp only [Ty.open, Ty.sub, beq_self_eq_true, Bool.true_and, List.all_eq_true,
+      List.contains_iff_mem]
+    intro g hg
+    rcases mem_regsOpen.mp hg with ⟨hg, hne⟩ | ⟨hb, hgs⟩
+    · exact mem_regsOpen.mpr (.inl ⟨hs g hg, hne⟩)
+    · exact mem_regsOpen.mpr (.inr ⟨hs _ hb, hS g hgs⟩)
+  | state a s _ =>
     intro b k h
     cases b <;> simp [Ty.sub] at h
     obtain ⟨rfl, hs⟩ := h
@@ -353,6 +423,12 @@ theorem Ty.open_wf_id {S : List Reg} : ∀ {t : Ty} {k : Nat}, t.wf k → t.open
     rw [regsOpen_id]
     intro hk
     exact Nat.lt_irrefl _ (h k hk)
+  | state a set _ =>
+    intro k h
+    simp only [Ty.open]
+    rw [regsOpen_id]
+    intro hk
+    exact Nat.lt_irrefl _ (h.2 k hk)
   | fn p ret uses _ ihr =>
     intro k h
     obtain ⟨_, hr, hu⟩ := h
@@ -373,6 +449,14 @@ theorem Ty.close_wf {n : Nat} : ∀ {t : Ty} {k : Nat}, t.wf k → (t.close n k)
     rcases Reg.close_eq_bound hgj with ⟨_, rfl⟩ | rfl
     · exact Nat.lt_succ_self _
     · exact Nat.lt_succ_of_lt (h j hg)
+  | state a set _ =>
+    intro k h
+    refine ⟨h.1, fun j hj => ?_⟩
+    simp only [List.mem_map] at hj
+    obtain ⟨g, hg, hgj⟩ := hj
+    rcases Reg.close_eq_bound hgj with ⟨_, rfl⟩ | rfl
+    · exact Nat.lt_succ_self _
+    · exact Nat.lt_succ_of_lt (h.2 j hg)
   | fn p ret uses _ ihr =>
     intro k h
     obtain ⟨hp, hr, hu⟩ := h
@@ -397,6 +481,15 @@ theorem Ty.open_wf {S : List Reg} (hS : ∀ g, g ∈ S → ∃ l, g = .free l) :
       omega
     · obtain ⟨l, hl⟩ := hS _ hgs
       cases hl
+  | state a set _ =>
+    intro k h
+    refine ⟨h.1, fun j hj => ?_⟩
+    rcases mem_regsOpen.mp hj with ⟨hg, hne⟩ | ⟨_, hgs⟩
+    · have hlt := h.2 j hg
+      have hjk : j ≠ k := fun e => hne (by rw [e])
+      omega
+    · obtain ⟨l, hl⟩ := hS _ hgs
+      cases hl
   | fn p ret uses _ ihr =>
     intro k h
     obtain ⟨hp, hr, hu⟩ := h
@@ -416,6 +509,10 @@ theorem Ty.resSet_free {t : Ty} (h : t.wf 0) : ∀ g, g ∈ t.resSet → ∃ l, 
     cases g with
     | free l => exact ⟨l, rfl⟩
     | bound j => exact absurd (h j hg) (Nat.not_lt_zero _)
+  | state a set =>
+    cases g with
+    | free l => exact ⟨l, rfl⟩
+    | bound j => exact absurd (h.2 j hg) (Nat.not_lt_zero _)
   | _ => simp [Ty.resSet] at hg
 
 /-! ## Closing, placing and opening -/
@@ -499,40 +596,65 @@ theorem r_close_open {η : Place} {n id k : Nat} : ∀ {r : RSet},
 /-- Closing the resource of a parameter, then putting the place of the argument back, is placing
 with that place. -/
 theorem Ty.placed_close_open {η : Place} {n id : Nat} : ∀ {t : Ty} {k : Nat}, t.wf k →
+    t.holds (.free n) = false →
     ((t.close n k).placed η).open [.free id] k = t.placed (η.set n id) := by
   intro t
   induction t with
-  | unit => intro k _; rfl
-  | int => intro k _; rfl
+  | unit => intro k _ _; rfl
+  | int => intro k _ _; rfl
   | res i set =>
-    intro k h
+    intro k h hh
     simp only [Ty.close, Ty.placed, Ty.open, regs_close_open h]
+  | state a set _ =>
+    intro k h hh
+    have ha : a.placed η = a.placed (η.set n id) := Ty.placed_congr fun l hl => by
+      have hne : l ≠ n := by
+        intro e
+        subst e
+        simp only [Ty.holds] at hh
+        rw [hh] at hl
+        cases hl
+      simp [Place.set, hne]
+    simp only [Ty.close, Ty.placed, Ty.open, regs_close_open h.2, ha]
   | fn p ret uses _ ihr =>
-    intro k h
+    intro k h hh
     obtain ⟨hp, hr, hu⟩ := h
-    simp only [Ty.close, Ty.placed, Ty.open, ihr hr, r_close_open hu, Ty.written_placed hp]
+    simp only [Ty.close, Ty.placed, Ty.open, ihr hr hh, r_close_open hu, Ty.written_placed hp]
 
 /-! ## Which resources a type names -/
 
 theorem Ty.mentions_close {n l : Nat} : ∀ {t : Ty} {k m : Nat}, t.wf m →
+    t.holds (.free n) = false →
     (t.close n k).mentions (.free l) = true → t.mentions (.free l) = true ∧ l ≠ n := by
   intro t
   induction t with
-  | unit => intro k m _ h; simp [Ty.close, Ty.mentions] at h
-  | int => intro k m _ h; simp [Ty.close, Ty.mentions] at h
+  | unit => intro k m _ _ h; simp [Ty.close, Ty.mentions] at h
+  | int => intro k m _ _ h; simp [Ty.close, Ty.mentions] at h
   | res i set =>
-    intro k m _ h
+    intro k m _ _ h
     simp only [Ty.close, Ty.mentions, List.contains_iff_mem, List.mem_map] at h
     obtain ⟨g, hg, hgl⟩ := h
     obtain ⟨rfl, hne⟩ := Reg.close_eq_free hgl
     exact ⟨by simp [Ty.mentions, hg], hne⟩
+  | state a set _ =>
+    intro k m _ hh h
+    simp only [Ty.close, Ty.mentions, Bool.or_eq_true, List.contains_iff_mem, List.mem_map] at h
+    rcases h with h | ⟨g, hg, hgl⟩
+    · refine ⟨by simp [Ty.mentions, h], ?_⟩
+      intro e
+      subst e
+      simp only [Ty.holds] at hh
+      rw [hh] at h
+      cases h
+    · obtain ⟨rfl, hne⟩ := Reg.close_eq_free hgl
+      exact ⟨by simp [Ty.mentions, hg], hne⟩
   | fn p ret uses _ ihr =>
-    intro k m hwf h
+    intro k m hwf hh h
     obtain ⟨hp, hr, _⟩ := hwf
     simp only [Ty.close, Ty.mentions, Bool.or_eq_true, List.contains_iff_mem] at h
     rcases h with (h | h) | h
     · rw [Ty.written_no_free hp] at h; cases h
-    · obtain ⟨hm, hne⟩ := ihr hr h
+    · obtain ⟨hm, hne⟩ := ihr hr hh h
       exact ⟨by simp [Ty.mentions, hm], hne⟩
     · obtain ⟨g, hg, hgl⟩ := res_mem_rclose.mp h
       obtain ⟨rfl, hne⟩ := Reg.close_eq_free hgl
@@ -550,6 +672,14 @@ theorem Ty.mentions_open {S : List Reg} {l : Nat} : ∀ {t : Ty} {k : Nat},
     rcases mem_regsOpen.mp h with ⟨hg, _⟩ | ⟨_, hs⟩
     · exact .inl (by simp [Ty.mentions, hg])
     · exact .inr hs
+  | state a set _ =>
+    intro k h
+    simp only [Ty.open, Ty.mentions, Bool.or_eq_true, List.contains_iff_mem] at h
+    rcases h with h | h
+    · exact .inl (by simp [Ty.mentions, h])
+    · rcases mem_regsOpen.mp h with ⟨hg, _⟩ | ⟨_, hs⟩
+      · exact .inl (by simp [Ty.mentions, hg])
+      · exact .inr hs
   | fn p ret uses _ ihr =>
     intro k h
     simp only [Ty.open, Ty.mentions, Bool.or_eq_true, List.contains_iff_mem] at h
@@ -561,5 +691,38 @@ theorem Ty.mentions_open {S : List Reg} {l : Nat} : ∀ {t : Ty} {k : Nat},
     · rcases res_mem_ropen.mp h with ⟨hg, _⟩ | ⟨_, hs⟩
       · exact .inl (by simp [Ty.mentions, hg])
       · exact .inr hs
+
+/-! ## The content of a state -/
+
+theorem Ty.scoped_ok {ok : Nat → Bool} : ∀ {t : Ty} {k : Nat}, t.scoped ok k = true →
+    t.wf k ∧ ∀ l, t.mentions (.free l) = true → ok l = true := by
+  intro t
+  induction t with
+  | unit => intro k _; exact ⟨trivial, fun l h => by simp [Ty.mentions] at h⟩
+  | int => intro k _; exact ⟨trivial, fun l h => by simp [Ty.mentions] at h⟩
+  | res i set =>
+    intro k h
+    simp only [Ty.scoped, List.all_eq_true] at h
+    refine ⟨fun j hj => by simpa using h _ hj, fun l hl => ?_⟩
+    simp only [Ty.mentions, List.contains_iff_mem] at hl
+    simpa using h _ hl
+  | state a set iha =>
+    intro k h
+    simp only [Ty.scoped, Bool.and_eq_true, List.all_eq_true] at h
+    refine ⟨⟨(iha h.1).1, fun j hj => by simpa using h.2 _ hj⟩, fun l hl => ?_⟩
+    simp only [Ty.mentions, Bool.or_eq_true, List.contains_iff_mem] at hl
+    rcases hl with hl | hl
+    · exact (iha h.1).2 l hl
+    · simpa using h.2 _ hl
+  | fn p ret uses _ ihr =>
+    intro k h
+    simp only [Ty.scoped, Bool.and_eq_true, List.all_eq_true] at h
+    obtain ⟨⟨hp, hr⟩, hu⟩ := h
+    refine ⟨⟨hp, (ihr hr).1, fun j hj => by simpa using hu _ hj⟩, fun l hl => ?_⟩
+    simp only [Ty.mentions, Bool.or_eq_true, List.contains_iff_mem] at hl
+    rcases hl with (hl | hl) | hl
+    · rw [Ty.written_no_free hp] at hl; cases hl
+    · exact (ihr hr).2 l hl
+    · simpa using hu _ hl
 
 end Emela

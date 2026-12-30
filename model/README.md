@@ -29,7 +29,7 @@ or when a theorem or a definition depends on anything but the three axioms of Le
 | `Emela/Check.lean` | The checker: `infer` gives the type and the R of an expression, `Decls.wf` checks the declarations |
 | `Emela/Eval.lean` | The interpreter: `run` gives what leaves the program, the store, and how the run ended |
 | `Emela/Sample.lean` | The declarations the tests use |
-| `Emela/Rule1.lean` … `Rule18.lean` | One rule each: examples that are accepted and rejected, and generated programs whose run is compared with their R |
+| `Emela/Rule1.lean` … `Rule19.lean` | One rule each: examples that are accepted and rejected, and generated programs whose run is compared with their R |
 | `Emela/SoundDefs.lean` … `WfLemmas.lean` | The proof of soundness |
 | `Emela/Host.lean` | The theorems about the host, errors and interruption |
 | `Emela/Axioms.lean` | The axioms each theorem depends on |
@@ -53,6 +53,7 @@ The rules, and the proposals they come from:
 | `Rule16` | Callbacks that the host keeps (`[ext.boundary]`) |
 | `Rule17` | What an operation does does not depend on where it is called (#111, section 6 of "Meaning") |
 | `Rule18` | A program that does not end, and one that does what the host answers |
+| `Rule19` | State (`[effect.state]`): no capability leaves its with through a state |
 
 ## What is proved
 
@@ -79,6 +80,10 @@ The answers of the host are a list, given before the run (`St.host`), and `0` af
 is every host, also one that answers by what the program did before: a run with a given amount of
 fuel gets finitely many answers, and they are such a list.
 
+What a state holds is typed by the place of the state, and the type does not change while the
+state lives. So a value that is read has the type that the checker gave, and the capabilities in
+it are in R where it is used.
+
 The proof is by induction on the fuel of the interpreter. Its invariant says, for every provider on
 the stack of a running body, that the provider is live and has what it needs.
 
@@ -90,13 +95,19 @@ the stack of a running body, that the provider is live and has what it needs.
 - Two function types are the same only when their effect sets are written in the same order and with
   the same repetitions, in the parameter of a function and in the arms of an `escape`. In `spec/` a
   set has no order. The model rejects more programs for this.
+- A state (`Rule19`) has a name, and the type of what it holds is written with the resources that
+  the compiler would infer. `with State(0) { ... }`, which provides `State[S]` by name, is written
+  `with x = State(0)`: a handler that uses a state is a dyn handler that is given it, or opens it
+  around its `provide`. A parameter of type `use State[S]` takes only a state whose content names
+  no capability. `update(f)` is a `get` and a `set`; that nothing runs between them is a matter of
+  tasks.
 - Callbacks (`Rule16`) are modelled as `spec/` has them, but a pure fn takes none
   (`[ext.boundary]` allows one that has only host kinds). #124 proposes to remove callbacks.
 
 ## What is not modelled
 
 Tasks and groups (so an interruption arrives from outside, at a moment the test chooses), type
-parameters and set variables, function types in the parameters of operations, labels, layers,
+parameters and set variables, errors with fields, function types in the parameters of operations, labels, layers,
 generators, traits, an external function that does not return or answers with a value that is not of
 its type, and every diagnostic that is a warning.
 
