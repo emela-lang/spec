@@ -30,7 +30,7 @@ This section defines what the host and users can observe about the JS target. Th
 - Loading `main.mjs` does not require `node:fs` or any other module of the JS host.
 - `main.mjs` is the entry module of the JS host when `import.meta.main` is `true` in it. On a JS host that does not define `import.meta.main`, `main.mjs` is taken to be the entry module when the real path of `process.argv[1]` (symbolic links resolved) is the path of `main.mjs`. On such a host, and only there, a JS host started with code to evaluate and the path of `main.mjs` as `process.argv[1]` (`node -e 'import("./main.mjs")' main.mjs`) launches `main`, and a JS host started through a symbolic link with `--preserve-symlinks-main` does not.
 - An `@export(js, "name")` exposes the fn as the named export `name` of `main.mjs`. `@export(js, "default", "name")` makes it the property `name` of the default export of `main.mjs`, an object. On the `js` target, the middle argument of the three-argument form MUST be `"default"`, and the name of the two-argument form MUST NOT be `"default"`, which is the default export itself (E1301).
-- An exported fn that may suspend is a function that returns a Promise. The Promise resolves to the return value, and rejects with the defect if the launch ends with a defect. A fn that does not suspend returns its value and throws on a defect.
+- An exported fn that may suspend, which is one whose R is not Immediate (`Io`, and not only `Immediate[Io]`), is a function that returns a Promise. The Promise resolves to the return value, and rejects with the defect if the launch ends with a defect. Any other exported fn returns its value and throws on a defect.
 
 ## 16.6.3 Boundary values `[target.js.value]`
 

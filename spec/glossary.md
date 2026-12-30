@@ -33,6 +33,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | generator, step (a generator), close (a generator) | ジェネレータ、進める、閉じる | A computation that stops at a call of `yield`, continuing it with `next`, and interrupting it where it stopped ([api.std.generator]) |
 | line continuation | 行の継続 | [lex.continuation] |
 | requirement, requires(H) | 依存、依存(H) | Effects a handler needs |
+| what an item needs, needs(H) | 必要とするもの、必要(H) | The requirements and the captured capabilities of the items of a with that enter its R ([type.rules]) |
 | captured capabilities, captures(H) | 取り込んだ capability、取り込み(H) | Capabilities in the types of the arguments of an item of a with ([type.rules]) |
 | dependency | 依存（Pome） | A Pome that another Pome uses |
 | free | 解放（メモリ） | Returning memory |
@@ -67,7 +68,10 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | system handler (`System*`) | 本物のハンドラ |
 | test handler (`Test*`) | テスト用のハンドラ |
 | effect set | 効果の集合 |
-| host effect (an effect whose only handler is the host: `Async`, `Io`) | host effect |
+| host effect (an effect whose only handler is the host: `Io`) | host effect |
+| may suspend (an effect) | 中断しうる |
+| non-waiting side, waiting side (of an effect or a capability in R) | 待たない側、待つ側 |
+| wait for (an item of a with, for an effect that it provides) | 発火する |
 | host kind (a requirement that the host of a launch is of a kind: `ProcessHost`, `PageHost`). Not a kind (種) of a type parameter, and not a host type (`[ext.host-type]`): a host type is the type of a value of the host, and a host kind is an element of R | host の種類 |
 | error set | エラーの集合 |
 | divert (postfix `!`), rejoin (postfix `?`) | 流出、還流 |
@@ -172,4 +176,4 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | design flaw | 設計の不具合 |
 | last resort | 逃げ道 |
 
-Used as they are: defect, escape, fail, fails, use, uses, with, handler, layer, effect, Immediate, Pure, Async, Io, task, fiber, Tasks, Queue, Prelude, Pome, trait, Tier.
+Used as they are: defect, escape, fail, fails, use, uses, with, handler, layer, effect, Immediate, Pure, Io, task, fiber, Tasks, Queue, Prelude, Pome, trait, Tier.

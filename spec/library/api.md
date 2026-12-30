@@ -19,7 +19,7 @@ This document defines the API of the `.emel` sources bundled with the compiler. 
 | `Ordering` | `enum Ordering { Less, Equal, Greater }` | Emela | The result of a comparison |
 | `panic` | `panic(message: String) -> Never` | intrinsic | Raises a defect |
 | `todo` | `todo() -> Never` | intrinsic | A defect with `not yet implemented` |
-| `dbg` | `dbg[A](value: A) -> A uses { Io }` | intrinsic | Writes the debug representation to standard error and returns the value. Does not require Show. For a type that satisfies Show, the same as `inspect`; for a type that does not, the constructed form (values inside that satisfy Show use Show, functions are `<fn>`) |
+| `dbg` | `dbg[A](value: A) -> A uses { Immediate[Io] }` | intrinsic | Writes the debug representation to standard error and returns the value. Does not require Show. For a type that satisfies Show, the same as `inspect`; for a type that does not, the constructed form (values inside that satisfy Show use Show, functions are `<fn>`) |
 | `inspect` | `inspect[A: Show](value: A) -> String` | intrinsic | The debug representation. The result of the Show implementation; a String is enclosed in `"` even at the top level |
 | `ParseError` | `error ParseError(input: String)` | Emela | A malformed input to `Int.parse`, `Float.parse`, `Bool.parse`, `Instant.parse` (`[api.std.instant]`), `Duration.parse` (`[api.std.duration]`), `Number.parse` (`[api.std.dynamic.number]`), or `decode_query` (`[api.std.http.request]`). `input` is the whole input |
 | `Result` | Experimental (`option-error-operators`). `enum Result[A, E] { Ok(A), Err(E) }` | Emela | A success value or a single error value (`[api.result]`). `E` MUST be a single error type (E3202) |
@@ -638,7 +638,7 @@ The platform layer and the test layer (`[lib.layers]`). What the process has exa
 | `SystemArgs` | `handler SystemArgs: Args` | The arguments given by the host. Has no state |
 | error | `InvalidInput`, `StdinFailure(message: String)` | InvalidInput when standard input is not valid UTF-8. StdinFailure when the host cannot read standard input; `message` is the host's text |
 | `Stdin` | `effect Stdin { suspend fn read_line() -> Option[String] fails InvalidInput \| StdinFailure; suspend fn read_text() -> String fails InvalidInput \| StdinFailure }` | Reads standard input as text (UTF-8). `read_line` returns the next line without its line terminator, and `None` at the end of the input. `read_text` returns the rest of the input, line terminators included, and `""` at the end of the input |
-| `SystemStdin` | `handler SystemStdin: Stdin` | The standard input of the process. `process.stdin` on JS and file descriptor 0 on native. Requires Async and `Io`. Has no state |
+| `SystemStdin` | `handler SystemStdin: Stdin` | The standard input of the process. `process.stdin` on JS and file descriptor 0 on native. Requires `Io`. Has no state |
 | `StdinLines` | `type StdinLines(lines: List[String])` | The state of TestStdin: the lines not read yet |
 | `TestStdin` | `handler TestStdin: Stdin` | Kept in `State[StdinLines]` and resumes immediately. Does not raise InvalidInput or StdinFailure |
 | `Stdout` | `effect Stdout { fn print(text: String) -> (); fn print_line(text: String) -> () }` | Writes to the standard output of the process. `print` writes `text` as is, and `print_line` writes `text` followed by `\n`. Does not fail |
@@ -654,7 +654,7 @@ The platform layer and the test layer (`[lib.layers]`). What the process has exa
 | `exit_code_to_int` | `exit_code_to_int(code: ExitCode) -> Int` | The number of the exit code. Implemented in Emela |
 | `EXIT_SUCCESS` | `const EXIT_SUCCESS: ExitCode` | `exit_code(0)` |
 | `EXIT_FAILURE` | `const EXIT_FAILURE: ExitCode` | `exit_code(1)` |
-| `Process` | `layer Process { Platform(), SystemArgs, SystemStdin, SystemStdout, SystemStderr, SystemEnv, SystemFileSystem, SystemTcp() }` | Platform and the System handlers that need a process. Requires the host effects Async and `Io` and the host kind ProcessHost (`[effect.host]`) |
+| `Process` | `layer Process { Platform(), SystemArgs, SystemStdin, SystemStdout, SystemStderr, SystemEnv, SystemFileSystem, SystemTcp() }` | Platform and the System handlers that need a process. Requires the host effect `Io` and the host kind ProcessHost (`[effect.host]`) |
 
 - The System handlers of this section require the host kind `ProcessHost` (`[effect.host-kind]`).
 
@@ -682,7 +682,7 @@ Stdin:
 Stdout and Stderr:
 
 - Stdout and Stderr are the output streams of the process; Console (`[api.std.console]`) writes lines meant for people. Stdout and Stderr write text without adding a line ending (`print`), and are meant for data that goes to a pipe or a file and for prompts.
-- Stdout and Stderr are Immediate (9.5): their operations do not suspend.
+- Stdout and Stderr cannot suspend (`[effect.immediate]`): their operations are fn operations.
 - What is written to one stream arrives in the order written. SystemStdout and `print_line` of SystemConsole write to standard output through the same path, and SystemStderr, `print_error_line` of SystemConsole and `dbg` write to standard error through the same path, so writes mixed between them keep their order. The order relative to output that an external function writes to the host directly is not specified.
 - Before SystemStderr, `print_error_line` of SystemConsole or `dbg` writes to standard error, what has been written to standard output is handed to the host, so that the two streams directed to the same destination keep the order written. Before an operation of SystemStdin waits for input, what has been written to standard output is handed to the host.
 - When the program ends, in any of the ways of `[cmd.build]`, everything written so far is written out before the exit code is set.
@@ -735,7 +735,7 @@ fn main() {
 | Declaration | Contents | Description |
 |---|---|---|
 | `Clock` | `effect Clock { suspend fn sleep(ms: Int) -> (); fn now() -> Instant }` | Waits (a negative value is the same as 0). The current point in time |
-| `SystemClock` | `handler SystemClock: Clock` | `sleep` waits on `setTimeout` through an `@external suspend fn` (an interruption clears the timer, `[ext.call]`), and `now` is `Date.now()` (`timespec_get` on native). On native, `sleep` waits on a timer of the runtime's event loop (`em_after`); when interrupted, it completes at once and clears the timer (`[ext.c-host]`). Has no state. Requires Async (`[effect.async]`) and `Io` (`[effect.host-access]`) |
+| `SystemClock` | `handler SystemClock: Clock` | `sleep` waits on `setTimeout` through an `@external suspend fn` (an interruption clears the timer, `[ext.call]`), and `now` is `Date.now()` (`timespec_get` on native). On native, `sleep` waits on a timer of the runtime's event loop (`em_after`); when interrupted, it completes at once and clears the timer (`[ext.c-host]`). Has no state. `sleep` requires `Io`, and `now` requires `Immediate[Io]` (`[effect.host-access]`) |
 | `TestClock` | `handler TestClock: Clock` | The time is a virtual time in `State[Instant]` (`[effect.state]`). `sleep(ms)` waits for the virtual time to advance, and `now` is that time |
 
 - The time that sleep waits follows the precision of the timer, and its accuracy is not guaranteed.
@@ -897,12 +897,12 @@ The client effect, its errors, and the entry adapter for HTTP services. Requests
 | `Http` | `effect Http { suspend fn send(request: Request) -> Response fails InvalidUrl \| ConnectionFailed \| ResponseNotText }` | Sends a request. 4xx and 5xx are not failures |
 | `get` | `get(url: String) -> Response fails ... uses { Http }` | Sends a GET |
 | `post` | `post(url: String, body: String) -> Response fails ... uses { Http }` | Sends a POST with a body |
-| `SystemHttp` | `handler SystemHttp: Http` | JS `fetch`. Follows redirects and does not store cookies. Requires Async and `Io` |
+| `SystemHttp` | `handler SystemHttp: Http` | JS `fetch`. Follows redirects and does not store cookies. Requires `Io` |
 | `TestServer` | `type TestServer(respond: fn(Request, Int) -> Option[Response], sent: List[Request])` | The counterpart of TestHttp. `respond` takes a request and its count (from 0) |
 | `TestHttp` | `handler TestHttp: Http` | The state is `State[TestServer]`. Appends the request to `sent` and resumes immediately with the response from `respond`. `None` means ConnectionFailed |
 | `Incoming` | `@external type Incoming` | The request as the host handed it over. Used only when writing an export by hand |
 | `Outgoing` | `@external type Outgoing` | The response for the host to send |
-| `serve` | `serve[E, F](app: fn(Request) -> Response fails E uses { Spawn[F, { Async }], Async, ProcessHost }, incoming: Incoming) -> Outgoing uses { Async, ProcessHost }` | An entry adapter (`[ext.entry]`). `@entry(Http.serve)` makes the fn the entry of an HTTP service (`[lib.http-service]`) |
+| `serve` | `serve[E, F](app: fn(Request) -> Response fails E uses { Spawn[F, { Io }], Io, ProcessHost }, incoming: Incoming) -> Outgoing uses { Io, ProcessHost }` | An entry adapter (`[ext.entry]`). `@entry(Http.serve)` makes the fn the entry of an HTTP service (`[lib.http-service]`) |
 
 - `request`, `add_header`, `header`, `headers`, `encode_query`, `require_ok`, and `response` remain for one minor version with `@deprecated`, pointing to their new places (`Request.new`, `Request.add_header`, `Response.header`, `Response.header_values`, `Request.encode_query`, `Response.require_ok`, `Response.new`).
 - The message of ConnectionFailed is the text of the host's exception. If cause information is available, the cause's code and text, joined by a space, are appended after `: ` (`fetch failed: ECONNREFUSED connect ECONNREFUSED 127.0.0.1:1234`). The text depends on the host.
@@ -980,7 +980,7 @@ The platform layer (`[lib.layers]`). A TCP client: it opens connections, reads a
 | `VERIFY_FULL` | `const VERIFY_FULL = Full(roots: SystemRoots)` | The usual check |
 | `Tcp` | `effect Tcp` | `connect`, `read`, `write`, `upgrade_tls` and `close`, below |
 | `read_exact` | `fn read_exact(conn: Connection, n: Int) -> Bytes fails ConnectionClosed \| TcpFailure uses { Tcp }` | Exactly `n` bytes, below |
-| `SystemTcp` | `handler SystemTcp: Tcp` | `node:net` and `node:tls` on JS, POSIX sockets on native, `wasi:sockets@0.3.0` on WASM. Requires Async, `Io` and ProcessHost. Bundled in `Process` (`[api.std.process]`) |
+| `SystemTcp` | `handler SystemTcp: Tcp` | `node:net` and `node:tls` on JS, POSIX sockets on native, `wasi:sockets@0.3.0` on WASM. Requires `Io` and ProcessHost. Bundled in `Process` (`[api.std.process]`) |
 
 ```emel
 pub effect Tcp {
@@ -1008,7 +1008,7 @@ pub fn read_exact(conn: Connection, n: Int) -> Bytes fails ConnectionClosed | Tc
 - There is no timeout. Write it with `Task.timeout` (`[task.combinators]`). When a fiber waiting in `connect`, `read`, `write` or `upgrade_tls` is interrupted, the wait is abandoned (`[ext.call]`, `[ext.c-host]`). The connection stays open.
 - The release of `SystemTcp` closes the connections it opened that are still open. A connection can be used only inside the with of the handler that opened it. Passing a connection to an operation, `close` included, after that with has ended, or passing it to another handler than the one that opened it, is a defect (``a connection was used outside the with of the handler that opened it``).
 - Two concurrent `read`s on the same connection, or two concurrent `write`s, are a defect (``two reads of a connection ran at once``, ``two writes of a connection ran at once``). A `read` and a `write` on the same connection MAY run concurrently.
-- Tcp is not Immediate (`[type.effect-bound]`), so it cannot be used inside the callback of an external function.
+- All operations of Tcp are suspend fn, so it cannot be used inside the callback of an external function (`[type.effect-bound]`).
 - `SystemTcp` requires the host kind ProcessHost (`[effect.host-kind]`): a page of a web browser has no TCP. It uses `node:net` and `node:tls` on JS. On native it resolves names with `getaddrinfo` on another thread and waits on non-blocking sockets with `em_on_readable` and `em_on_writable` (`[ext.c-host]`). On WASM it uses `wasi:sockets@0.3.0`, and performs TLS inside the component (`[target.wasm.external]`). `upgrade_tls` has no native implementation yet, and calling it on native is a compile error (E5001).
 
 impl (`[trait.derive]`): Every error has `derive Show` (their contents are shown when they reach main or a test; `[dyn.error]`).
@@ -1074,7 +1074,7 @@ The value layer (`[lib.layers]`). Pure functions that build path strings. Only `
 |---|---|---|
 | `Platform` | `layer Platform { SystemConsole, SystemClock, SystemRandom, SystemHttp }` | The System handlers that every host has. Requires no host kind. To replace some of them, list the replacements after it, as in `with Platform(), TestClock { ... }` |
 
-- The order of the list has no meaning (`[effect.layer]`). SystemClock and SystemHttp require Async, so Async remains in the R of `with Platform() { ... }`. Every handler of the layer requires `Io` (`[effect.host-access]`), so `Io` remains too. In main and test functions, the runtime provides both.
+- The order of the list has no meaning (`[effect.layer]`). Every handler of the layer requires `Immediate[Io]` or `Io` (`[effect.host-access]`). The R of `with Platform() { ... }` has `Immediate[Io]`, and `Io` when the body can wait through Clock or Http (`[type.rules]`). In main and test functions, the runtime provides both.
 
 ```emel
 import Std.Platform.{Platform}

@@ -273,7 +273,6 @@ fn first_long(out: use Yield[String, ()], lines: List[String]) -> () {
 - A function that takes only the capability is written by its name (`for x <- ticks { ... }`). One that takes more is called in an anonymous function (`for line <- |out| first_long(out, lines) { ... }`), and code written in place is the body of one (`for x <- |out| { ... } { ... }`).
 - The capability is made anew for each `for`. A local fn, and an anonymous function bound to a variable, are not generalized over the capability that they take (6.3), so passing one that was defined outside the `for` as e makes the capability leave the `for` (E4405). A top-level fn, or an anonymous function written as e, takes it.
 - `break` is an expression of type Never. It ends the innermost `for` that lexically encloses it, and takes no value. It is not an error, so no `escape` catches it. Outside a `for`, and inside an anonymous function, a local fn or the right side of another `for` in the body of a `for`, it is a compile error (E3113).
-- In the implementation of an fn operation whose R is not Immediate, a `for` is E4303 also when it only walks a List, because `next` is a suspend fn (`[effect.decl]`). Written in a function of its own, whose R is Immediate, it is allowed.
 
 ## 6.9 Local functions `[fn.local]`
 
