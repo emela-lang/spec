@@ -254,10 +254,16 @@ A conversion to Int is a defect if the result is outside the range of Int or the
 | `compare` | `compare(a: Float, b: Float) -> Ordering` | Emela | NaN is greater than any other value; two NaNs are Equal, and ±0.0 are Equal to each other |
 | `min` / `max` | `(a: Float, b: Float) -> Float` | Emela | Chooses according to compare. The first argument if Equal. If one is NaN, min returns the other and max returns NaN |
 | `abs` | `abs(x: Float) -> Float` | Emela | Absolute value. -0.0 becomes +0.0, and NaN stays as is |
+| `fma` | Experimental (`float-fma`). `fma(a: Float, b: Float, c: Float) -> Float` | intrinsic | Correctly rounded `a * b + c` with a single rounding (IEEE 754 `fusedMultiplyAdd`) |
 
 - `floor`, `ceil`, `round`, and `truncate` are a defect if the rounded result is outside the range of Int, or if the value is NaN or ±Infinity. They neither wrap around nor saturate.
 - `round` rounds 0.5 away from 0 (`Float.round(2.5)` is 3, `Float.round(-2.5)` is -3).
 - `parse` reads digits, `.` and a fractional part, `e` and an exponent, a leading sign, `Infinity`, `-Infinity`, and `NaN`. `1.`, `.5`, and `inf` are ParseError.
+- Experimental (`float-fma`). `fma(a, b, c)` computes the IEEE 754-2019 `fusedMultiplyAdd` operation in binary64 with a single `roundTiesToEven` rounding and gradual underflow (subnormals). It is not a defect for any arguments. Subject to the existing compiler-flag exception of `[target.native.cc]` and `[cmd.compiler]`, for every non-NaN result `fma` MUST produce the exact same IEEE 754 binary64 bits (including the sign of a zero) on every target for the same arguments as `[target]` requires, and when the result is NaN every target MUST return a NaN whose sign and payload are unspecified. Special values follow IEEE 754-2019 clause 6 (using mathematical notation for `±0.0`, `±Infinity`, and `+0.0` to show signs):
+  - Experimental (`float-fma`). Returns a NaN if any of `a`, `b`, or `c` is NaN, if one of `a`, `b` is `±0.0` and the other is `±Infinity` (regardless of `c`), or if the exact product `a * b` and `c` are infinities of opposite sign.
+  - Experimental (`float-fma`). For finite `a` and `b`, the exact mathematical product `a * b` is finite even if it exceeds binary64 range (for example, `fma(1.0e308, 1.0e308, -Infinity)` is `-Infinity`, `fma(1.0e308, 2.0, -1.0e308)` is `1.0e308`, and `fma(1.0e308, 1.0e308, 0.0)` overflows to `+Infinity`). If the exact product `a * b` is an infinity (with sign `sign(a) XOR sign(b)`) and `c` is finite or an infinity of the same sign, the result is that infinity; if `a` and `b` are finite and `c` is `±Infinity`, the result is `c`.
+  - Experimental (`float-fma`). If the exact mathematical value `a * b + c` is nonzero and rounds to zero, the result is a zero with the sign of `a * b + c` (for example, `fma(-1.0e-200, 1.0e-200, 0.0)` is `-0.0` and `fma(1.0e-200, 1.0e-200, -0.0)` is `+0.0`).
+  - Experimental (`float-fma`). If the exact mathematical value `a * b + c` is zero, the result is `-0.0` if and only if the IEEE 754 product `a * b` is `-0.0` (at least one of `a`, `b` is zero and `a`, `b` have opposite signs) and `c` is `-0.0`; otherwise the result is `+0.0` (including exact cancellation such as `fma(1.0, 1.0, -1.0)` and `fma(-0.0, -0.0, -0.0)`).
 
 ## std `[api.std]`
 

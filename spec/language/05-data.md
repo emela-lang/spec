@@ -29,6 +29,7 @@ There is no index access syntax (`xs[0]`). An element is taken with a function s
 
 - Experimental (`unsigned-int`). In a module whose Pome does not enable the feature, the names that the feature declares are not found, as if they were not declared: the Prelude types `UInt8`, `UInt` and `UInt64`, the core modules of the same names (`[api.uint8]`, `[api.uint]`, `[api.uint64]`), the functions of `Std.Dynamic` and `Std.Dynamic.Number` for them (`[api.std.dynamic]`, `[api.std.dynamic.number]`), and the variants `UInt8`, `UInt` and `UInt64` of `Shape` (`[api.std.shape]`). A module's own definition of one of these names does not shadow the Prelude (no W2102).
 - Experimental (`unsigned-int`). Only the names are hidden. A value of these types that such a module gets from a module of another Pome (a return value, a field, an element) has its type as usual: it can be bound, passed, returned and compared, and an integer literal gets that type from its context (`[lex.literal]`).
+- In a module where `float-fma` is not enabled (neither in its Pome's `[experimental]` nor via `--experimental-float-fma`), `fma` of `Float` (`[api.float]`) does not exist, as if it were not declared: `Float.fma` and `import Float.{fma}` are E2102, and method lookup (`a.fma(b, c)` and `by a.fma`, `[type.rules]`, `[trait.impl]`) does not find it (E3107 unless a visible trait provides `fma` for `Float`). Only the name is hidden (`[module.pome]`): a module without `float-fma` can still call functions of another Pome that use `Float.fma` internally.
 
 ## 5.3 type `[data.type]`
 
