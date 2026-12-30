@@ -494,7 +494,9 @@ theorem ExternDecl.cbNeeds_host {x : ExternDecl}
     · simp only [Ty.callback, Bool.and_eq_true, List.all_eq_true] at h
       have := h.2 el hel
       cases el with
-      | eff e => exact ⟨e, rfl, this⟩
+      | eff e =>
+        simp only [Bool.and_eq_true] at this
+        exact ⟨e, rfl, this.1⟩
       | res g => simp at this
       | err t => simp at this
   | unit => rw [hp] at hel; simp at hel

@@ -1688,6 +1688,10 @@ theorem drain_ok {d : Decls} (hd : DeclsOk d) : ∀ (fuel i : Nat) {Δ : StoreTy
           rw [hev] at hpost
           obtain ⟨ext1, evs1, _, hst1, hfr1, hev1, hmay1⟩ := hpost
           simp only [bind, Except.bind]
+          by_cases hdf : v.isDefect = true
+          · simp only [hdf, ite_true, pure, Except.pure]
+            exact ⟨ext1, evs1, hst1, hfr1, hev1, hmay1⟩
+          rw [ite_eq_right hdf]
           have ih' := ih (i + 1) hst1
           cases hdr : drain d fuel (i + 1) s1 with
           | error err =>
@@ -1705,6 +1709,20 @@ theorem drain_ok {d : Decls} (hd : DeclsOk d) : ∀ (fuel i : Nat) {Δ : StoreTy
             rcases List.mem_append.mp hm with h | h
             · exact hmay1 ev h
             · exact hmay2 ev h
+
+theorem callbacks_ok {d : Decls} (hd : DeclsOk d) (fuel : Nat) (v : Val) {Δ : StoreTy} {s : St}
+    (hst : StoreOk d M Δ s.store) :
+    match callbacks d fuel v s with
+    | .error .fuel => True
+    | .error _ => False
+    | .ok s' => ∃ ext evs, StoreOk d M (Δ ++ ext) s'.store ∧ Frame s.store s'.store ∧
+        s'.events = s.events ++ evs ∧ ∀ ev, ev ∈ evs → EvOk M ev := by
+  unfold callbacks
+  by_cases h : v.isDefect = true
+  · rw [ite_eq_left h]
+    exact ⟨[], [], by simpa using hst, Frame.refl _, by simp, by simp⟩
+  · rw [ite_eq_right h]
+    exact drain_ok hd fuel 0 hst
 
 /-- A program that checks in the empty context, with effect set `r`, and is run with no provider
 around it. Unless the fuel runs out, it ends: it does not get stuck, and it does not use a
@@ -1724,8 +1742,8 @@ theorem sound_closed {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
   have hrun : run d [] e fuel k
       = (match eval d fuel [] [] e { intr := k } with
         | .error err => .error err
-        | .ok (_, s) =>
-          match drain d fuel 0 s with
+        | .ok (v, s) =>
+          match callbacks d fuel v s with
           | .error err => .error err
           | .ok s => .ok (s.events, s.store)) := rfl
   rw [hrun]
@@ -1742,8 +1760,8 @@ theorem sound_closed {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
     obtain ⟨ext, evs, _, hst, hfr, hevs, hmay⟩ := hs
     dsimp only
     -- Then the host calls the callbacks it kept.
-    have hdrain := drain_ok (M := M) hd fuel 0 hst
-    cases hdr : drain d fuel 0 s' with
+    have hdrain := callbacks_ok (M := M) hd fuel v hst
+    cases hdr : callbacks d fuel v s' with
     | error err =>
       rw [hdr] at hdrain
       cases err with

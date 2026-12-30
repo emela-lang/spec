@@ -511,8 +511,14 @@ def finish (d : Decls) : Nat → List Nat → St → Except Err (Bool × St)
 
 end
 
+/-- Whether the code ended with a defect. -/
+def Val.isDefect : Val → Bool
+  | .stop .defect => true
+  | _ => false
+
 /-- The host calls the callbacks it keeps, after the code that passed them has ended: each one
-once, in the order in which they were passed, those that a callback passes included. A callback
+once, in the order in which they were passed, those that a callback passes included. A defect in
+one ends the program, and the rest are not called (`[cmd.build]`). A callback
 of an external function of a module runs as the host's call into that module: the External of
 the module is removed there (`[effect.external]`). -/
 def drain (d : Decls) : Nat → Nat → St → Except Err St
@@ -524,8 +530,13 @@ def drain (d : Decls) : Nat → Nat → St → Except Err St
       match c.cb with
       | none => drain d fuel (i + 1) s
       | some (m, x, p, body) => do
-        let (_, s) ← eval d fuel ((x, p.someVal) :: c.env) [(m, .mark)] body s
-        drain d fuel (i + 1) s
+        let (v, s) ← eval d fuel ((x, p.someVal) :: c.env) [(m, .mark)] body s
+        if v.isDefect then pure s else drain d fuel (i + 1) s
+
+/-- What the host does after a program that ended with `v`: it calls the callbacks it kept, but
+not after a defect. -/
+def callbacks (d : Decls) (fuel : Nat) (v : Val) (s : St) : Except Err St :=
+  if v.isDefect then .ok s else drain d fuel 0 s
 
 /-- The environment and the store for a context whose variables are resources given from outside.
 The resource at position `l` of the context is at place `l` of the store. -/
@@ -544,8 +555,8 @@ def run (d : Decls) (Γ : Ctx) (e : Expr) (fuel : Nat := 1000) (intr : Option Na
   let (env, st) := given Γ
   match eval d fuel env [] e { st with intr := intr } with
   | .error err => .error err
-  | .ok (_, s) =>
-    match drain d fuel 0 s with
+  | .ok (v, s) =>
+    match callbacks d fuel v s with
     | .error err => .error err
     | .ok s => .ok (s.events, s.store)
 

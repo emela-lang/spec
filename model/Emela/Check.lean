@@ -117,12 +117,13 @@ def Ty.accepts (param arg : Ty) : Bool :=
   | p, a => a.sub p
 
 /-- A callback (`[ext.boundary]`): a function on Int and (), whose R has only what the host
-gives, the host effects and the host kinds. It has no effect of the program and no capability:
-the host may keep it, and call it after the with of a capability has ended. -/
+gives, the host kinds and Io. It has no Async, as it is Immediate (`[type.effect-bound]`): the
+host does not wait for it. It has no effect of the program and no capability: the host may keep
+it, and call it after the with of a capability has ended. -/
 def Ty.callback : Ty → Bool
   | .fn p ret uses => p.simple && ret.simple && uses.all fun el =>
       match el with
-      | .eff x => isHost x
+      | .eff x => isHost x && x != "Async"
       | _ => false
   | _ => false
 

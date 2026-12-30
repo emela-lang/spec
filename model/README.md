@@ -17,7 +17,7 @@ lake build
 
 The toolchain is the one in `lean-toolchain`; the model has no dependencies. The build runs every
 test (`#guard`) and checks every proof. It fails when a test fails, when a proof does not check,
-or when a theorem depends on anything but the three axioms of Lean's library
+or when a theorem or a definition depends on anything but the three axioms of Lean's library
 (`Emela/Axioms.lean`), an open proof (`sorry`) included. CI builds it when `model/` changes
 (`.github/workflows/model.yml`).
 
@@ -76,7 +76,11 @@ the stack of a running body, that the provider is live and has what it needs.
 - A static handler is a dyn handler without a parameter, a setup and a release. A `handler` with
   fields, an `init` or a `release`, and `Self(...)`, are not modelled: `dyn-handler` deprecates them
   when it is stable.
-- Callbacks (`Rule16`) are modelled as `spec/` has them. #124 proposes to remove them.
+- Two function types are the same only when their effect sets are written in the same order and with
+  the same repetitions, in the parameter of a function and in the arms of an `escape`. In `spec/` a
+  set has no order. The model rejects more programs for this.
+- Callbacks (`Rule16`) are modelled as `spec/` has them, but a pure fn takes none
+  (`[ext.boundary]` allows one that has only host kinds). #124 proposes to remove callbacks.
 
 ## What is not modelled
 
