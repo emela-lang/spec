@@ -31,6 +31,8 @@ Write one for a change that alters meaning (`spec/README.md`, "Changing the spec
 
 A typo, a wording fix, or an inconsistency whose answer is fixed by the rest of the specification needs no proposal. It is a pull request here that changes only `spec/`, reviewed and merged the same way, and it is not recorded in `spec/history.md`.
 
+A change that a proposal has already decided for a later version, such as making an experimental feature stable, needs no new proposal either. Unlike the above, it alters meaning, so its pull request adds an entry to `spec/history.md` that names the sections it changes and the proposal that decided it.
+
 A problem that is not yet shaped as a proposal (a gap, a request, an idea to discuss) can be filed as an issue in this repository first. When it becomes a proposal, its pull request refers to the issue.
 
 ## Language
