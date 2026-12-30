@@ -331,7 +331,7 @@ end
 theorem acquired_fn_inv {d : Decls} {Γ : Ctx} {f : Name} {ta : Ty} {iface : Name} {racq : RSet}
     (h : acquired d Γ (.fn f) ta = .ok (iface, racq)) :
     ∃ sd, d.scopedFn f = .ok sd ∧ sd.paramTy.accepts ta = true ∧ iface = sd.iface ∧
-      racq = ropen 0 ta.resSet sd.uses ++ sd.fails.map .err := by
+      racq = runion (ropen 0 ta.resSet sd.uses) (ta.resSet.map .res) ++ sd.fails.map .err := by
   cases h0 : d.scopedFn f with
   | error err => simp [acquired, h0, bind, Except.bind] at h
   | ok sd =>
@@ -485,9 +485,11 @@ theorem acquired_ok {d : Decls} (hd : DeclsOk d) {Γ : Ctx} {acq : Acq} {ta : Ty
     obtain ⟨sd, h0, _, _, rfl⟩ := acquired_fn_inv h
     intro g hg
     rcases List.mem_append.mp hg with hg | hg
-    · rcases res_mem_ropen.mp hg with ⟨hg, hne⟩ | ⟨_, hs⟩
-      · exact absurd (hd.scopedUses f sd h0 g hg) hne
-      · exact .inl hs
+    · rcases mem_runion.mp hg with hg | hg
+      · rcases res_mem_ropen.mp hg with ⟨hg, hne⟩ | ⟨_, hs⟩
+        · exact absurd (hd.scopedUses f sd h0 g hg) hne
+        · exact .inl hs
+      · exact .inl (by simpa using hg)
     · simp at hg
   | eff e op =>
     obtain ⟨sig, _, _, _, rfl⟩ := acquired_eff_inv h

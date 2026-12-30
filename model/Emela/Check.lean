@@ -206,8 +206,9 @@ def acquired (d : Decls) (Γ : Ctx) (acq : Acq) (ta : Ty) : Except String (Name 
     let sd ← d.scopedFn f
     unless sd.paramTy.accepts ta do throw s!"{f}: wrong argument type"
     -- What the dyn handler uses, with the resources of the argument in the place of its parameter.
-    -- The errors of its init are errors of the with that opens it.
-    pure (sd.iface, ropen 0 ta.resSet sd.uses ++ sd.fails.map .err)
+    -- The resources of the argument are in R whatever it does with them (captures(H),
+    -- `[type.rules]`). The errors of its init are errors of the with that opens it.
+    pure (sd.iface, runion (ropen 0 ta.resSet sd.uses) (ta.resSet.map .res) ++ sd.fails.map .err)
   | .eff e op => do
     -- A label has the handler members of its underlying effect.
     let sig ← d.effOpen (d.base e) op

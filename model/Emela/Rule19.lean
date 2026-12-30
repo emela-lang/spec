@@ -13,11 +13,18 @@ open Sample Rule18
 
 /-! ## The row of `with` in `[type.rules]` -/
 
-/-- The capabilities and the errors that `acq` adds for an argument of type `ta`: captures(H), and
-the E of the init. What it requires by name is `Flat.req`. -/
+/-- The capabilities and the errors that `acq` adds for an argument of type `ta`: captures(H),
+which has every capability of the argument, the capability that a member is opened of, and the E of
+the init. What it requires by name is `Flat.req`. It is written here without `acquired`. -/
 def besides (d : Decls) (Γ : Ctx) (acq : Acq) (ta : Ty) : Except String RSet := do
-  let (_, r) ← acquired d Γ acq ta
-  pure (r.filter fun | .eff _ => false | _ => true)
+  let fails ← match acq with
+    | .fn f => do pure ((← d.scopedFn f).fails.map Elem.err)
+    | .eff e op => pure ((d.openFails (d.base e) op).map .err)
+    | .res c op =>
+      match Γ.lookup c with
+      | some (.res i set) => pure (set.map .res ++ (d.openFails i op).map .err)
+      | _ => throw s!"{c} is not a capability"
+  pure (ta.resSet.map .res ++ fails)
 
 /-- E and R of what the items evaluate outside the with, in `Γ`, and captures and the E of the
 inits, for the items `fs` that are left. -/
@@ -150,6 +157,22 @@ def readN : Expr := .effOp "ReadFile" "read" (.int 1)
 -- The outer variable of that name is what the item means.
 #guard hasW [.open_ (some "a") (.fn "cell") (.int 1), .open_ (some "y") (.fn "buffer") (.var "a")]
   (.int 0) [ra, .eff "Clock"]
+
+/-! ## The capabilities of an argument are in R, used or not (captures(H)) -/
+
+/-- `dyn handler idle(src: use ReadFile) -> ReadFile`, which does nothing with `src`. -/
+def declsIdle : Decls :=
+  let idle : ScopedDecl :=
+    { param := "src", paramTy := .res "ReadFile" [], iface := "ReadFile", body := prov [⟨"read", "n", .var "n"⟩] }
+  { decls18 with scopedFns := ("idle", idle) :: decls18.scopedFns }
+#guard !Rule5.rejected declsIdle
+def idleOf (e : Expr) : List Item := [.open_ none (.fn "idle") e]
+def rIdle (its : List Item) : Option RSet :=
+  (desugar declsIdle layers Γ its readN).toOption.bind fun e => (infer declsIdle Γ e).toOption.map (·.2)
+#guard (rIdle (idleOf (.var "a"))).any (rsame · [ra])
+#guard ((rowOf declsIdle layers Γ (idleOf (.var "a")) readN).toOption).any (rsame · [ra])
+-- An item that a later one overrides captures nothing.
+#guard (rIdle (idleOf (.var "a") ++ idleOf (.var "b"))).any (rsame · [rb])
 
 /-! ## `X by S` -/
 

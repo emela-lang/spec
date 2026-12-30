@@ -726,19 +726,7 @@ theorem resolve_ok {d : Decls} (hd : DeclsOk d) {Δ : StoreTy} {σ : Array Cell}
     have himpl := hd.scopedFn f sd hsd
     obtain ⟨hext, hnh, _⟩ := hd.scopedExt f sd hsd
     obtain ⟨Γ', η', hbody, hctx', henv', hscope', hgood'⟩ := impl_ok himpl hacc hva
-      (fun h0 g hg => by
-        have h0' : Elem.res (.free 0) ∈ ropen 0 [.free 0] sd.uses := by
-          rcases List.mem_append.mp h0 with h | h
-          · rcases List.mem_append.mp h with h | h
-            · exact h
-            · simp at h
-          · simp at h
-        have hb : Elem.res (.bound 0) ∈ sd.uses := by
-          rcases res_mem_ropen.mp h0' with ⟨hg', _⟩ | ⟨hb, _⟩
-          · have := hd.scopedUses f sd hsd _ hg'
-            cases this
-          · exact hb
-        exact List.mem_append.mpr (.inl (res_mem_ropen.mpr (.inr ⟨hb, hg⟩))))
+      (fun _ g hg => List.mem_append.mpr (.inl (sub_r _ (List.mem_map.mpr ⟨g, hg, rfl⟩))))
       hlive
     -- The body runs as a body of a handler of its module: the mark of the module is in front.
     refine .inr ⟨sd.param, sd.body, [], [(sd.ext, .mark)], hs, none, Γ', η', _, ?_, hbody, hctx',
@@ -749,7 +737,7 @@ theorem resolve_ok {d : Decls} (hd : DeclsOk d) {Δ : StoreTy} {σ : Array Cell}
       rcases List.mem_append.mp hx with h | h
       · rcases List.mem_append.mp h with h | h
         · exact (hI x (List.mem_append.mpr
-            (.inl (eff_mem_ropen.mpr (eff_mem_ropen.mp h))))).cons _
+            (.inl (sub_l _ (eff_mem_ropen.mpr (eff_mem_ropen.mp h)))))).cons _
         · simp at h
           subst h
           exact .inl ⟨.mark, by simp⟩
@@ -758,7 +746,7 @@ theorem resolve_ok {d : Decls} (hd : DeclsOk d) {Δ : StoreTy} {σ : Array Cell}
       intro tag ht
       rcases List.mem_append.mp ht with h | h
       · rcases List.mem_append.mp h with h | h
-        · exact List.mem_append.mpr (.inl (err_mem_ropen.mpr (err_mem_ropen.mp h)))
+        · exact List.mem_append.mpr (.inl (sub_l _ (err_mem_ropen.mpr (err_mem_ropen.mp h))))
         · simp at h
       · exact List.mem_append.mpr (.inr h)
   | eff e op =>
