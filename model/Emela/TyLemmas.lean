@@ -86,7 +86,7 @@ theorem regs_placed_id {η : Place} {set : List Reg} (h : ∀ l, Reg.free l ∉ 
     | bound k => rfl
   simpa using this
 
-theorem rplaced_id {η : Place} {r : RSet} (h : ∀ l, Elem.res (.free l) ∉ r) : rplaced η r = r := by
+theorem rplaced_id {η : Place} {r : RSet} (h : ∀ l, rnames (.free l) r = false) : rplaced η r = r := by
   have : rplaced η r = r.map id := by
     apply List.map_congr_left
     intro el hel
@@ -94,9 +94,13 @@ theorem rplaced_id {η : Place} {r : RSet} (h : ∀ l, Elem.res (.free l) ∉ r)
     | eff e => rfl
     | res g =>
       cases g with
-      | free l => exact absurd hel (h l)
+      | free l => have := h l; rw [rnames_iff.mpr (.inl hel)] at this; cases this
       | bound k => rfl
     | err tag0 => simp
+    | carry t0 g =>
+      cases g with
+      | free l => have := h l; rw [rnames_iff.mpr (.inr ⟨t0, hel⟩)] at this; cases this
+      | bound k => rfl
   simpa using this
 
 theorem Ty.written_no_free {l : Nat} : ∀ {t : Ty} {k : Nat}, t.written k = true →
@@ -124,10 +128,15 @@ theorem Ty.written_no_free {l : Nat} : ∀ {t : Ty} {k : Nat}, t.written k = tru
     intro k h
     simp only [Ty.written, Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨hp, hr⟩, hu⟩ := h
-    have hmem : Elem.res (.free l) ∉ uses := by
-      intro hmem
-      have := hu _ hmem
-      simp at this
+    have hmem : rnames (.free l) uses = false := by
+      cases hn : rnames (.free l) uses with
+      | false => rfl
+      | true =>
+        rcases rnames_iff.mp hn with hmem | ⟨t, hmem⟩
+        · have := hu _ hmem
+          simp at this
+        · have := hu _ hmem
+          simp at this
     simp [Ty.mentions, ihp hp, ihr hr, hmem]
 
 theorem Ty.placed_of_no_free {η : Place} : ∀ {t : Ty}, (∀ l, t.mentions (.free l) = false) →
@@ -156,7 +165,7 @@ theorem Ty.placed_of_no_free {η : Place} : ∀ {t : Ty}, (∀ l, t.mentions (.f
       have := h l; simp [Ty.mentions] at this; exact this.1.1
     have hr : ∀ l, ret.mentions (.free l) = false := fun l => by
       have := h l; simp [Ty.mentions] at this; exact this.1.2
-    have hu : ∀ l, Elem.res (.free l) ∉ uses := fun l => by
+    have hu : ∀ l, rnames (.free l) uses = false := fun l => by
       have := h l; simp [Ty.mentions] at this; exact this.2
     simp only [Ty.placed, ihp hp, ihr hr, rplaced_id hu]
 
@@ -188,8 +197,11 @@ theorem Ty.written_wf : ∀ {t : Ty} {k : Nat}, t.written k = true → t.wf k :=
     obtain ⟨⟨hp, hr⟩, hu⟩ := h
     refine ⟨hp, ihr hr, ?_⟩
     intro j hj
-    have := hu _ hj
-    simpa using this
+    rcases rnames_iff.mp hj with hj | ⟨t, hj⟩
+    · have := hu _ hj
+      simpa using this
+    · have := hu _ hj
+      simpa using this
 
 /-! ## `placed` -/
 
@@ -330,8 +342,12 @@ theorem ropen_placed {η : Place} {k : Nat} {s : List Reg} : ∀ {r : RSet},
       cases g with
       | free l => simp [Reg.placed]
       | bound j => by_cases hj : j = k <;> simp [Reg.placed, hj]
-
     | err tag0 => simp
+    | carry t0 g =>
+      cases g with
+      | free l => simp [Reg.placed]
+      | bound j => by_cases hj : j = k <;> simp [Reg.placed, hj]
+
 theorem Ty.placed_open {η : Place} {s : List Reg} : ∀ {t : Ty} {k : Nat},
     (t.open s k).placed η = (t.placed η).open (s.map (Reg.placed η)) k := by
   intro t
@@ -392,26 +408,33 @@ theorem regsOpen_id {k : Nat} {S : List Reg} : ∀ {set : List Reg}, Reg.bound k
       have : j ≠ k := fun hj => h.1 (by rw [hj])
       simp [this]
 
-theorem ropen_id {k : Nat} {S : List Reg} : ∀ {r : RSet}, Elem.res (.bound k) ∉ r →
+theorem ropen_id {k : Nat} {S : List Reg} : ∀ {r : RSet}, rnames (.bound k) r = false →
     ropen k S r = r := by
   intro r
   induction r with
   | nil => intro _; simp [ropen]
   | cons el rest ih =>
     intro h
-    simp only [List.mem_cons, not_or] at h
+    simp only [rnames, List.any_cons, Bool.or_eq_false_iff] at h
+    have ih := ih h.2
     simp only [ropen] at ih ⊢
-    simp only [List.flatMap_cons, ih h.2]
+    simp only [List.flatMap_cons, ih]
     cases el with
     | eff e => simp
+    | err tag0 => simp
     | res g =>
       cases g with
       | free l => simp
       | bound j =>
-        have : j ≠ k := fun hj => h.1 (by rw [hj])
+        have : j ≠ k := by simpa using h.1
+        simp [this]
+    | carry t0 g =>
+      cases g with
+      | free l => simp
+      | bound j =>
+        have : j ≠ k := by simpa using h.1
         simp [this]
 
-    | err tag0 => simp
 theorem Ty.open_wf_id {S : List Reg} : ∀ {t : Ty} {k : Nat}, t.wf k → t.open S k = t := by
   intro t
   induction t with
@@ -434,8 +457,9 @@ theorem Ty.open_wf_id {S : List Reg} : ∀ {t : Ty} {k : Nat}, t.wf k → t.open
     obtain ⟨_, hr, hu⟩ := h
     simp only [Ty.open, ihr hr]
     rw [ropen_id]
-    intro hk
-    exact Nat.lt_irrefl _ (hu (k + 1) hk)
+    cases hk : rnames (.bound (k + 1)) uses with
+    | false => rfl
+    | true => exact absurd (hu (k + 1) hk) (Nat.lt_irrefl _)
 
 theorem Ty.close_wf {n : Nat} : ∀ {t : Ty} {k : Nat}, t.wf k → (t.close n k).wf (k + 1) := by
   intro t
@@ -462,7 +486,7 @@ theorem Ty.close_wf {n : Nat} : ∀ {t : Ty} {k : Nat}, t.wf k → (t.close n k)
     obtain ⟨hp, hr, hu⟩ := h
     refine ⟨hp, ihr hr, ?_⟩
     intro j hj
-    obtain ⟨g, hg, hgj⟩ := res_mem_rclose.mp hj
+    obtain ⟨g, hg, hgj⟩ := rnames_rclose.mp hj
     rcases Reg.close_eq_bound hgj with ⟨_, rfl⟩ | rfl
     · exact Nat.lt_succ_self _
     · exact Nat.lt_succ_of_lt (hu j hg)
@@ -495,7 +519,7 @@ theorem Ty.open_wf {S : List Reg} (hS : ∀ g, g ∈ S → ∃ l, g = .free l) :
     obtain ⟨hp, hr, hu⟩ := h
     refine ⟨hp, ihr hr, ?_⟩
     intro j hj
-    rcases res_mem_ropen.mp hj with ⟨hg, hne⟩ | ⟨_, hgs⟩
+    rcases rnames_ropen.mp hj with ⟨hg, hne⟩ | ⟨_, hgs⟩
     · have hlt := hu j hg
       have hjk : j ≠ k + 1 := fun e => hne (by rw [e])
       omega
@@ -538,61 +562,37 @@ theorem regs_close_open {η : Place} {n id k : Nat} : ∀ {set : List Reg},
       have : j ≠ k := Nat.ne_of_lt (h j (List.mem_cons_self ..))
       simp [Reg.close, Reg.placed, this]
 
-theorem rclose_cons_err {n k : Nat} {t : Name} {r : RSet} :
-    rclose n k (.err t :: r) = .err t :: rclose n k r := rfl
-
-theorem rplaced_cons_err {η : Place} {t : Name} {r : RSet} :
-    rplaced η (.err t :: r) = .err t :: rplaced η r := rfl
-
-theorem ropen_cons_err {k : Nat} {s : List Reg} {t : Name} {r : RSet} :
-    ropen k s (.err t :: r) = .err t :: ropen k s r := by simp [ropen]
-
-theorem rclose_cons_eff {n k : Nat} {e : Name} {r : RSet} :
-    rclose n k (.eff e :: r) = .eff e :: rclose n k r := rfl
-
-theorem rclose_cons_res {n k : Nat} {g : Reg} {r : RSet} :
-    rclose n k (.res g :: r) = .res (g.close n k) :: rclose n k r := rfl
-
-theorem rplaced_cons_eff {η : Place} {e : Name} {r : RSet} :
-    rplaced η (.eff e :: r) = .eff e :: rplaced η r := rfl
-
-theorem rplaced_cons_res {η : Place} {g : Reg} {r : RSet} :
-    rplaced η (.res g :: r) = .res (g.placed η) :: rplaced η r := rfl
-
-theorem ropen_cons_eff {k : Nat} {s : List Reg} {e : Name} {r : RSet} :
-    ropen k s (.eff e :: r) = .eff e :: ropen k s r := by simp [ropen]
-
-theorem ropen_cons_free {k l : Nat} {s : List Reg} {r : RSet} :
-    ropen k s (.res (.free l) :: r) = .res (.free l) :: ropen k s r := by simp [ropen]
-
-theorem ropen_cons_bound {k j : Nat} {s : List Reg} {r : RSet} :
-    ropen k s (.res (.bound j) :: r)
-      = (if j = k then s.map .res else [.res (.bound j)]) ++ ropen k s r := by simp [ropen]
-
 theorem r_close_open {η : Place} {n id k : Nat} : ∀ {r : RSet},
-    (∀ j, Elem.res (.bound j) ∈ r → j < k) →
+    (∀ j, rnames (.bound j) r = true → j < k) →
     ropen k [.free id] (rplaced η (rclose n k r)) = rplaced (η.set n id) r := by
   intro r
   induction r with
   | nil => intro _; simp [ropen, rplaced, rclose]
   | cons el rest ih =>
     intro h
-    have ih' := ih fun j hj => h j (List.mem_cons_of_mem _ hj)
+    have ih' := ih fun j hj => h j (rnames_mono (fun _ => List.mem_cons_of_mem _) hj)
+    have hsplit : ropen k [.free id] (rplaced η (rclose n k (el :: rest)))
+        = ropen k [.free id] (rplaced η (rclose n k [el]))
+          ++ ropen k [.free id] (rplaced η (rclose n k rest)) := by
+      simp [ropen, rplaced, rclose]
+    rw [hsplit, ih']
+    simp only [ropen, rplaced, rclose]
     cases el with
-    | eff e => simp [rclose_cons_eff, rplaced_cons_eff, ropen_cons_eff, ih']
+    | eff e => simp
+    | err tag0 => simp
     | res g =>
       cases g with
-      | free l =>
-        by_cases hl : l = n
-        · simp [rclose_cons_res, rplaced_cons_res, ropen_cons_bound, ih', Reg.close, Reg.placed,
-            Place.set, hl]
-        · simp [rclose_cons_res, rplaced_cons_res, ropen_cons_free, ih', Reg.close, Reg.placed,
-            Place.set, hl]
+      | free l => by_cases hl : l = n <;> simp [Reg.close, Reg.placed, Place.set, hl]
       | bound j =>
-        have : j ≠ k := Nat.ne_of_lt (h j (List.mem_cons_self ..))
-        simp [rclose_cons_res, rplaced_cons_res, ropen_cons_bound, ih', Reg.close, Reg.placed, this]
+        have : j ≠ k := Nat.ne_of_lt (h j (by simp [rnames]))
+        simp [Reg.close, Reg.placed, this]
+    | carry t0 g =>
+      cases g with
+      | free l => by_cases hl : l = n <;> simp [Reg.close, Reg.placed, Place.set, hl]
+      | bound j =>
+        have : j ≠ k := Nat.ne_of_lt (h j (by simp [rnames]))
+        simp [Reg.close, Reg.placed, this]
 
-    | err tag0 => simp [rclose_cons_err, rplaced_cons_err, ropen_cons_err, ih']
 /-- Closing the resource of a parameter, then putting the place of the argument back, is placing
 with that place. -/
 theorem Ty.placed_close_open {η : Place} {n id : Nat} : ∀ {t : Ty} {k : Nat}, t.wf k →
@@ -656,7 +656,7 @@ theorem Ty.mentions_close {n l : Nat} : ∀ {t : Ty} {k m : Nat}, t.wf m →
     · rw [Ty.written_no_free hp] at h; cases h
     · obtain ⟨hm, hne⟩ := ihr hr hh h
       exact ⟨by simp [Ty.mentions, hm], hne⟩
-    · obtain ⟨g, hg, hgl⟩ := res_mem_rclose.mp h
+    · obtain ⟨g, hg, hgl⟩ := rnames_rclose.mp h
       obtain ⟨rfl, hne⟩ := Reg.close_eq_free hgl
       exact ⟨by simp [Ty.mentions, hg], hne⟩
 
@@ -688,7 +688,7 @@ theorem Ty.mentions_open {S : List Reg} {l : Nat} : ∀ {t : Ty} {k : Nat},
     · rcases ihr h with hm | hs
       · exact .inl (by simp [Ty.mentions, hm])
       · exact .inr hs
-    · rcases res_mem_ropen.mp h with ⟨hg, _⟩ | ⟨_, hs⟩
+    · rcases rnames_ropen.mp h with ⟨hg, _⟩ | ⟨_, hs⟩
       · exact .inl (by simp [Ty.mentions, hg])
       · exact .inr hs
 
@@ -718,11 +718,140 @@ theorem Ty.scoped_ok {ok : Nat → Bool} : ∀ {t : Ty} {k : Nat}, t.scoped ok k
     intro k h
     simp only [Ty.scoped, Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨hp, hr⟩, hu⟩ := h
-    refine ⟨⟨hp, (ihr hr).1, fun j hj => by simpa using hu _ hj⟩, fun l hl => ?_⟩
+    refine ⟨⟨hp, (ihr hr).1, fun j hj => ?_⟩, fun l hl => ?_⟩
+    · rcases rnames_iff.mp hj with hj | ⟨t, hj⟩
+      · simpa using hu _ hj
+      · simpa using hu _ hj
     simp only [Ty.mentions, Bool.or_eq_true, List.contains_iff_mem] at hl
     rcases hl with (hl | hl) | hl
     · rw [Ty.written_no_free hp] at hl; cases hl
     · exact (ihr hr).2 l hl
-    · simpa using hu _ hl
+    · rcases rnames_iff.mp hl with hl | ⟨t, hl⟩
+      · simpa using hu _ hl
+      · simpa using hu _ hl
+
+/-! ## The field of an error -/
+
+theorem mem_carried {tag : Name} {r : RSet} {g : Reg} :
+    g ∈ carried tag r ↔ Elem.carry tag g ∈ r := by
+  simp only [carried, List.mem_filterMap]
+  constructor
+  · rintro ⟨el, hel, h⟩
+    cases el with
+    | carry t g' =>
+      by_cases ht : t = tag
+      · simp [ht] at h; subst h; subst ht; exact hel
+      · simp [ht] at h
+    | _ => simp at h
+  · intro h; exact ⟨_, h, by simp⟩
+
+theorem Ty.withSet_sub {t : Ty} {s s' : List Reg} (h : ∀ g, g ∈ s → g ∈ s') :
+    (t.withSet s).sub (t.withSet s') = true := by
+  cases t with
+  | res i set => simpa [Ty.withSet, Ty.sub] using h
+  | state a set => simpa [Ty.withSet, Ty.sub] using h
+  | _ => exact Ty.sub_refl _
+
+/-- What an error raised with a smaller E holds, one raised with a larger E may hold. -/
+theorem errTy_sub {d : Decls} {tag : Name} {r r' : RSet}
+    (h : ∀ g, Elem.carry tag g ∈ r → Elem.carry tag g ∈ r') :
+    (d.errTy tag r).sub (d.errTy tag r') = true :=
+  Ty.withSet_sub fun g hg => mem_carried.mpr (h g (mem_carried.mp hg))
+
+/-- What is given for a field has the type of the field, with its own resources. -/
+theorem Ty.accepts_withSet {f t : Ty} (h : f.accepts t = true) :
+    t.sub (f.withSet t.resSet) = true := by
+  cases f <;> cases t <;> simp [Ty.accepts, Ty.sub] at h <;>
+    simp_all [Ty.withSet, Ty.resSet, Ty.sub]
+
+theorem carried_placed {η : Place} {tag : Name} {r : RSet} :
+    (carried tag r).map (Reg.placed η) = carried tag (rplaced η r) := by
+  induction r with
+  | nil => rfl
+  | cons el rest ih =>
+    simp only [carried, rplaced] at ih ⊢
+    cases el with
+    | carry t g => by_cases ht : t = tag <;> simp [ht, ih]
+    | _ => simp [ih]
+
+theorem errTy_placed {d : Decls} (hd : DeclsOk d) {η : Place} {tag : Name} {r : RSet} :
+    (d.errTy tag r).placed η = d.errTy tag (rplaced η r) := by
+  have hw := hd.errs tag
+  simp only [Decls.errTy]
+  cases hf : d.errField tag with
+  | unit => rfl
+  | int => rfl
+  | res i set => simp [Ty.withSet, Ty.placed, carried_placed]
+  | state a set =>
+    rw [hf] at hw
+    simp only [Ty.written, Bool.and_eq_true] at hw
+    simp [Ty.withSet, Ty.placed, carried_placed, Ty.written_placed hw.1]
+  | fn p u r =>
+    rw [hf] at hw
+    exact Ty.written_placed hw
+
+/-- The field of an error names only what E says that the error may carry. -/
+theorem errTy_wf {d : Decls} (hd : DeclsOk d) {tag : Name} {r : RSet}
+    (hb : ∀ k, rnames (.bound k) r = false) :
+    (d.errTy tag r).wf 0 ∧
+      ∀ l, (d.errTy tag r).mentions (.free l) = true → rnames (.free l) r = true := by
+  have hw := hd.errs tag
+  have hset : ∀ j, Reg.bound j ∈ carried tag r → j < 0 := fun j hj => by
+    have := hb j
+    rw [rnames_iff.mpr (.inr ⟨tag, mem_carried.mp hj⟩)] at this
+    cases this
+  simp only [Decls.errTy]
+  cases hf : d.errField tag with
+  | unit => exact ⟨trivial, fun l h => by simp [Ty.withSet, Ty.mentions] at h⟩
+  | int => exact ⟨trivial, fun l h => by simp [Ty.withSet, Ty.mentions] at h⟩
+  | res i set =>
+    refine ⟨hset, fun l h => ?_⟩
+    simp only [Ty.withSet, Ty.mentions, List.contains_iff_mem] at h
+    exact rnames_iff.mpr (.inr ⟨tag, mem_carried.mp h⟩)
+  | state a set =>
+    rw [hf] at hw
+    simp only [Ty.written, Bool.and_eq_true] at hw
+    refine ⟨⟨Ty.written_wf hw.1, hset⟩, fun l h => ?_⟩
+    simp only [Ty.withSet, Ty.mentions, Ty.written_no_free hw.1, Bool.false_or,
+      List.contains_iff_mem] at h
+    exact rnames_iff.mpr (.inr ⟨tag, mem_carried.mp h⟩)
+  | fn p u r0 =>
+    rw [hf] at hw
+    refine ⟨Ty.written_wf hw, fun l h => ?_⟩
+    simp only [Ty.withSet] at h
+    rw [Ty.written_no_free hw] at h
+    cases h
+
+theorem mem_declared {d : Decls} {pt : Ty} {gs : List Reg} {fails : List Name} {el : Elem} :
+    el ∈ d.declared pt gs fails ↔ ∃ t, t ∈ fails ∧
+      (el = .err t ∨ (d.errField t).accepts pt = true ∧ ∃ g, g ∈ gs ∧ el = .carry t g) := by
+  simp only [Decls.declared, List.mem_flatMap]
+  constructor
+  · rintro ⟨t, ht, h⟩
+    refine ⟨t, ht, ?_⟩
+    rcases List.mem_cons.mp h with h | h
+    · exact .inl h
+    · split at h
+      · rename_i ha
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp h
+        exact .inr ⟨ha, g, hg, rfl⟩
+      · cases h
+  · rintro ⟨t, ht, rfl | ⟨ha, g, hg, rfl⟩⟩
+    · exact ⟨t, ht, by simp⟩
+    · exact ⟨t, ht, by simp [ha, hg]⟩
+
+/-- What a declaration states of its errors is not in R, and names only its parameter. -/
+theorem declared_err {d : Decls} {pt : Ty} {gs : List Reg} {fails : List Name} {el : Elem}
+    (h : el ∈ d.declared pt gs fails) : el.isErr = true := by
+  obtain ⟨t, _, rfl | ⟨_, g, _, rfl⟩⟩ := mem_declared.mp h <;> rfl
+
+theorem declared_names {d : Decls} {pt : Ty} {gs : List Reg} {fails : List Name} {g : Reg}
+    (h : rnames g (d.declared pt gs fails) = true) : g ∈ gs := by
+  rcases rnames_iff.mp h with h | ⟨t, h⟩
+  · cases declared_err h
+  · obtain ⟨t', _, h | ⟨_, g', hg, h⟩⟩ := mem_declared.mp h
+    · cases h
+    · cases h
+      exact hg
 
 end Emela

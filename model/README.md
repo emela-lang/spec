@@ -29,7 +29,7 @@ or when a theorem or a definition depends on anything but the three axioms of Le
 | `Emela/Check.lean` | The checker: `infer` gives the type and the R of an expression, `Decls.wf` checks the declarations |
 | `Emela/Eval.lean` | The interpreter: `run` gives what leaves the program, the store, and how the run ended |
 | `Emela/Sample.lean` | The declarations the tests use |
-| `Emela/Rule1.lean` … `Rule19.lean` | One rule each: examples that are accepted and rejected, and generated programs whose run is compared with their R |
+| `Emela/Rule1.lean` … `Rule20.lean` | One rule each: examples that are accepted and rejected, and generated programs whose run is compared with their R |
 | `Emela/SoundDefs.lean` … `WfLemmas.lean` | The proof of soundness |
 | `Emela/Host.lean` | The theorems about the host, errors and interruption |
 | `Emela/Axioms.lean` | The axioms each theorem depends on |
@@ -54,6 +54,7 @@ The rules, and the proposals they come from:
 | `Rule17` | What an operation does does not depend on where it is called (#111, section 6 of "Meaning") |
 | `Rule18` | A program that does not end, and one that does what the host answers |
 | `Rule19` | State (`[effect.state]`): no capability leaves its with through a state |
+| `Rule20` | Errors with a field (`[type.rules]`): no capability leaves its with in an error, also one that a declaration states with `fails` |
 
 ## What is proved
 
@@ -84,6 +85,9 @@ What a state holds is typed by the place of the state, and the type does not cha
 state lives. So a value that is read has the type that the checker gave, and the capabilities in
 it are in R where it is used.
 
+An error is typed as a value is: the type of its field, with the resources that E says it may
+carry (`Decls.errTy`). So what the arm of an `escape` holds has the type that the checker gave.
+
 The proof is by induction on the fuel of the interpreter. Its invariant says, for every provider on
 the stack of a running body, that the provider is live and has what it needs.
 
@@ -101,13 +105,18 @@ the stack of a running body, that the provider is live and has what it needs.
   around its `provide`. A parameter of type `use State[S]` takes only a state whose content names
   no capability. `update(f)` is a `get` and a `set`; that nothing runs between them is a matter of
   tasks.
+- An error (`Rule20`) has one field or none, and an arm takes every value of its error. What an
+  error in a `fails` clause carries is not in the specification (emela-lang/emela#1066). The model
+  takes the rule for a capability type in a result type: the capabilities of the parameters that
+  have the type of the field. An operation has no such parameter here, so the errors it states
+  carry nothing, and its body does not raise one with `self` or with something captured.
 - Callbacks (`Rule16`) are modelled as `spec/` has them, but a pure fn takes none
   (`[ext.boundary]` allows one that has only host kinds). #124 proposes to remove callbacks.
 
 ## What is not modelled
 
 Tasks and groups (so an interruption arrives from outside, at a moment the test chooses), type
-parameters and set variables, errors with fields, function types in the parameters of operations, labels, layers,
+parameters and set variables, function types in the parameters of operations, labels, layers,
 generators, traits, an external function that does not return or answers with a value that is not of
 its type, and every diagnostic that is a warning.
 

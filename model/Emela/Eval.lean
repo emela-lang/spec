@@ -48,17 +48,18 @@ inductive Event where
   | res (id : Nat) (op : Name)
   deriving DecidableEq, Repr
 
+mutual
+
 /-- How code ends when it does not end with a value. -/
 inductive Stop where
   /-- An error (`[error.fail]`): it ends the code around it up to an `escape` with an arm for
-  its tag. -/
-  | err (tag : Name)
+  its tag. `v` is its field, `()` when it has none. -/
+  | err (tag : Name) (v : Val)
   /-- A defect (`[error.defect]`): no `escape` takes it. -/
   | defect
   /-- An interruption (`[task.interrupt]`): what is no longer continued unwinds from its next
   suspension point. No `escape` takes it. -/
   | interrupted
-  deriving DecidableEq, Repr
 
 inductive Val where
   | unit
@@ -68,6 +69,13 @@ inductive Val where
   | clo (x : Name) (body : Expr) (env : List (Name × Val))
   /-- Not a value: the code ended with an error or a defect, and nothing took it yet. -/
   | stop (o : Stop)
+
+end
+
+/-- The field of the error, for an arm that holds it. -/
+def Stop.field : Stop → Val
+  | .err _ v => v
+  | _ => .unit
 
 def Val.isStop : Val → Bool
   | .stop _ => true
@@ -80,7 +88,7 @@ def Val.stopOf : Val → Option Stop
 /-- Whether an `escape` with an arm for `tag`, or for every error, takes `o`. A defect is never
 taken. -/
 def catches (tag : Option Name) : Stop → Bool
-  | .err t => match tag with
+  | .err t _ => match tag with
     | some t' => t == t'
     | none => true
   | .defect => false
@@ -91,7 +99,6 @@ ended before the `provide`. -/
 inductive Opened where
   | stopped (o : Stop)
   | got (id : Nat)
-  deriving Repr
 
 def Opened.toList : Opened → List Nat
   | .got id => [id]
@@ -294,7 +301,7 @@ def resolve (d : Decls) (hs : Stack) (env : Env) (store : Array Cell) (acq : Acq
 /-- How a release block ended: whether with a defect. It does not end with an error: the E of
 a release is empty (E4007). -/
 def releaseFlag : Val → Except Err Bool
-  | .stop (.err tag) => throw (.stuck s!"a release ended with the error {tag}")
+  | .stop (.err tag _) => throw (.stuck s!"a release ended with the error {tag}")
   -- `[task.interrupt]`: a task is not interrupted while a release is running.
   | .stop .interrupted => throw (.stuck "a release was interrupted")
   | .stop .defect => pure true
@@ -406,12 +413,21 @@ def eval (d : Decls) : Nat → Env → Stack → Expr → St → Except Err (Val
       match env.lookup x with
       | some (.res id) => eval d fuel env ((e, .cell id) :: hs) body s
       | _ => throw (.stuck s!"{x} is not a resource")
-    | .fail tag _ => pure (.stop (.err tag), s)
+    | .fail tag _ => pure (.stop (.err tag .unit), s)
     | .panic _ => pure (.stop .defect, s)
     | .escape tag e h => do
       let (v, s) ← eval d fuel env hs e s
       match v.stopOf with
       | some o => if catches tag o then eval d fuel env hs h s else pure (v, s)
+      | none => pure (v, s)
+    | .failWith tag e _ => do
+      let (v, s) ← eval d fuel env hs e s
+      if v.isStop then pure (v, s) else pure (.stop (.err tag v), s)
+    | .escapeAs tag x e h => do
+      let (v, s) ← eval d fuel env hs e s
+      match v.stopOf with
+      | some o =>
+        if catches (some tag) o then eval d fuel ((x, o.field) :: env) hs h s else pure (v, s)
       | none => pure (v, s)
     | .withState x _ e body => do
       let (v, s) ← eval d fuel env hs e s
@@ -481,7 +497,7 @@ def setup (d : Decls) :
       pure (.got s.store.size, [],
         s.alloc { iface := iface, impl := some ⟨ops, fin, opens⟩, env := env, inner := inner,
                   base := hs })
-    | .fail tag => pure (.stopped (.err tag), [], s)
+    | .fail tag => pure (.stopped (.err tag .unit), [], s)
     | .panic => pure (.stopped .defect, [], s)
     | .branch c a b => do
       let (v, s) ← eval d fuel env (inner ++ hs) c s
@@ -632,11 +648,23 @@ def seen : Except Err (List Event × Array Cell) → List Event
   | .error (.fuel evs) => evs
   | .error _ => []
 
+/-- How a run ended, without the field of its error. -/
+inductive End where
+  | err (tag : Name)
+  | defect
+  | interrupted
+  deriving DecidableEq, Repr
+
+def Stop.toEnd : Stop → End
+  | .err tag _ => .err tag
+  | .defect => .defect
+  | .interrupted => .interrupted
+
 /-- How the run of `e` ended: with a value, or with an error or a defect that nothing took. -/
 def outcome (d : Decls) (Γ : Ctx) (e : Expr) (fuel : Nat := 1000) (intr : Option Nat := none)
-    (host : List Int := []) : Except Err (Option Stop) :=
+    (host : List Int := []) : Except Err (Option End) :=
   let (env, st) := given Γ
-  (fun (v, _) => v.stopOf) <$> eval d fuel env [] e { st with intr := intr, host := host }
+  (fun (v, _) => v.stopOf.map Stop.toEnd) <$> eval d fuel env [] e { st with intr := intr, host := host }
 
 /-- Whether the run of `e` ended with an error that is not in `r`. -/
 def errOutside (d : Decls) (Γ : Ctx) (e : Expr) (r : RSet) (host : List Int := []) :

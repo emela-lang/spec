@@ -19,7 +19,7 @@ namespace Emela.Rule15
 open Sample
 
 /-- How the run ends when the interruption arrives after `n` suspension points. -/
-def outAt (d : Decls) (e : Expr) (n : Nat) : Option (Option Stop) :=
+def outAt (d : Decls) (e : Expr) (n : Nat) : Option (Option End) :=
   (outcome d Γ e 1000 (some n)).toOption
 def eventsAt (d : Decls) (e : Expr) (n : Nat) : Option (List Event) :=
   (run d Γ e 1000 (some n)).toOption.map (·.1)

@@ -37,6 +37,7 @@ def Reg.close (n k : Nat) : Reg → Reg
 def rclose (n k : Nat) (r : RSet) : RSet :=
   r.map fun
     | .res g => .res (g.close n k)
+    | .carry t g => .carry t (g.close n k)
     | el => el
 
 def Ty.close (n : Nat) : Nat → Ty → Ty
@@ -58,6 +59,7 @@ def regsOpen (k : Nat) (s : List Reg) (set : List Reg) : List Reg :=
 def ropen (k : Nat) (s : List Reg) (r : RSet) : RSet :=
   r.flatMap fun
     | .res (.bound j) => if j = k then s.map .res else [.res (.bound j)]
+    | .carry t (.bound j) => if j = k then s.map (.carry t) else [.carry t (.bound j)]
     | el => [el]
 
 def Ty.open (s : List Reg) : Nat → Ty → Ty
@@ -67,12 +69,25 @@ def Ty.open (s : List Reg) : Nat → Ty → Ty
   | k, .state a set => .state a (regsOpen k s set)
   | k, .fn p ret uses => .fn p (ret.open s (k + 1)) (ropen (k + 1) s uses)
 
+/-- Whether `g` is in R, or in an error of E. -/
+def rnames (g : Reg) (r : RSet) : Bool :=
+  r.any fun
+    | .res g' => g' == g
+    | .carry _ g' => g' == g
+    | _ => false
+
+/-- Whether an error of E may carry `g`. -/
+def rcarries (g : Reg) (r : RSet) : Bool :=
+  r.any fun
+    | .carry _ g' => g' == g
+    | _ => false
+
 /-- Whether the resource `g` is anywhere in the type: in the set of a resource type, or in the R
-of a function type. A value of such a type can reach `g`. -/
+or the E of a function type. A value of such a type can reach `g`. -/
 def Ty.mentions (g : Reg) : Ty → Bool
   | .res _ set => set.contains g
   | .state a set => a.mentions g || set.contains g
-  | .fn p ret uses => p.mentions g || ret.mentions g || uses.contains (.res g)
+  | .fn p ret uses => p.mentions g || ret.mentions g || rnames g uses
   | _ => false
 
 /-- Whether the content of a state that is in the type mentions the resource `g`. -/
@@ -116,6 +131,8 @@ def Ty.written (k : Nat) : Ty → Bool
     p.written 0 && ret.written (k + 1) && uses.all fun
       | .res (.bound j) => j < k + 1
       | .res (.free _) => false
+      | .carry _ (.bound j) => j < k + 1
+      | .carry _ (.free _) => false
       | .eff _ => true
       | .err _ => true
 
@@ -133,6 +150,8 @@ def Ty.scoped (ok : Nat → Bool) (k : Nat) : Ty → Bool
     p.written 0 && ret.scoped ok (k + 1) && uses.all fun
       | .res (.bound j) => j < k + 1
       | .res (.free l) => ok l
+      | .carry _ (.bound j) => j < k + 1
+      | .carry _ (.free l) => ok l
       | .eff _ => true
       | .err _ => true
 
@@ -227,6 +246,34 @@ def Decls.openFails (d : Decls) (e op : Name) : List Name :=
 def Decls.scopedFn (d : Decls) (f : Name) : Except String ScopedDecl :=
   find "scoped fn" d.scopedFns f
 
+/-! ## Errors with a field -/
+
+/-- The resources that the error `tag` may carry. -/
+def carried (tag : Name) (r : RSet) : List Reg :=
+  r.filterMap fun
+    | .carry t g => if t = tag then some g else none
+    | _ => none
+
+/-- A capability type with the set `s`. Any other type as it is. -/
+def Ty.withSet (s : List Reg) : Ty → Ty
+  | .res i _ => .res i s
+  | .state a _ => .state a s
+  | t => t
+
+/-- The type of the field of the error `tag`, where it is raised by code whose E is `r`. -/
+def Decls.errTy (d : Decls) (tag : Name) (r : RSet) : Ty := (d.errField tag).withSet (carried tag r)
+
+/-- The E that a declaration states with `fails`, where its parameter has the type `param` and is
+one of `gs`. The specification does not say what an error written in `fails` carries
+(emela-lang/emela#1066). This is the rule that it has for a capability type in a result type: the
+capabilities of the parameters that have the type of the field. The body is checked against it. -/
+def Decls.declared (d : Decls) (param : Ty) (gs : List Reg) (fails : List Name) : RSet :=
+  fails.flatMap fun t =>
+    .err t :: (if (d.errField t).accepts param then gs.map (.carry t) else [])
+
+/-- The resource of a parameter bound at position `n`, when the parameter is a resource. -/
+def paramRegs (n : Nat) (pt : Ty) : List Reg := if pt.isRes then [.free n] else []
+
 /-! ## Expressions -/
 
 /-- The type of a parameter as the body sees it: a resource parameter is the resource of its own
@@ -245,26 +292,28 @@ def acquired (d : Decls) (Γ : Ctx) (acq : Acq) (ta : Ty) : Except String (Name 
     unless sd.paramTy.accepts ta do throw s!"{f}: wrong argument type"
     -- What the dyn handler uses, with the resources of the argument in the place of its parameter.
     -- The errors of its init are errors of the with that opens it.
-    pure (sd.iface, ropen 0 ta.resSet sd.uses ++ sd.fails.map .err)
+    pure (sd.iface, ropen 0 ta.resSet sd.uses ++ d.declared sd.paramTy ta.resSet sd.fails)
   | .eff e op => do
     let sig ← d.effOpen e op
     unless sig.param.accepts ta do throw s!"{e}.{op}: wrong argument type"
     -- The name of the effect. Which provider answers is not known here, so the resource may use
     -- every resource it was given. The `fails` of the member is the E of its init.
-    pure (sig.iface, runion [.eff e] (ta.resSet.map .res) ++ (d.openFails e op).map .err)
+    pure (sig.iface, runion [.eff e] (ta.resSet.map .res) ++
+      d.declared sig.param ta.resSet (d.openFails e op))
   | .res x op =>
     match Γ.lookup x with
     | some (.res i set) => do
       let sig ← d.effOpen i op
       unless sig.param.accepts ta do throw s!"{x}.{op}: wrong argument type"
       -- The resource that makes it, and the resources it was given.
-      pure (sig.iface, runion (set.map .res) (ta.resSet.map .res) ++ (d.openFails i op).map .err)
+      pure (sig.iface, runion (set.map .res) (ta.resSet.map .res) ++
+        d.declared sig.param ta.resSet (d.openFails i op))
     | _ => throw s!"{x} is not a resource"
 
 /-- What is left of E and R after an `escape` with an arm for `tag`, or for every error. -/
 def rcatch (tag : Option Name) (r : RSet) : RSet :=
   match tag with
-  | some t => rremove (.err t) r
+  | some t => r.filter (·.tag? != some t)
   | none => rplain r
 
 def infer (d : Decls) (Γ : Ctx) : Expr → Except String (Ty × RSet)
@@ -335,9 +384,16 @@ def infer (d : Decls) (Γ : Ctx) : Expr → Except String (Ty × RSet)
           pure (t, runion (set.map .res) (rremove (.eff e) rb))
       else throw s!"{x} does not implement {e}"
     | _ => throw s!"{x} is not a resource"
-  | .fail tag t =>
+  | .fail tag t => do
     -- `[error.fail]`: the tag enters E.
+    unless d.errField tag = .unit do throw s!"{tag} has a field"
     if t.simple then pure (t, [.err tag])
+    else throw "the model fails only where Int or () is expected"
+  | .failWith tag e t => do
+    let (te, re) ← infer d Γ e
+    unless (d.errField tag).accepts te do throw s!"{tag}: wrong type of the field"
+    -- `[type.rules]`: the error records in its tag the capabilities that its field may be.
+    if t.simple then pure (t, runion re (.err tag :: te.resSet.map (.carry tag)))
     else throw "the model fails only where Int or () is expected"
   | .panic t =>
     -- `[error.defect]`: a defect is not in the type.
@@ -348,6 +404,12 @@ def infer (d : Decls) (Γ : Ctx) : Expr → Except String (Ty × RSet)
     -- `[error.escape]`: the errors that the arm takes leave E, and those of the arm enter.
     if t2 = t then pure (t, runion (rcatch tag r1) r2)
     else throw "the arm of an escape has another type"
+  | .escapeAs tag x e h => do
+    let (t, r1) ← infer d Γ e
+    -- What the arm holds is one of what the error may carry, and using it is in R.
+    let (t2, r2) ← infer d ((x, d.errTy tag r1) :: Γ) h
+    if t2 = t then pure (t, runion (rcatch (some tag) r1) r2)
+    else throw "the arm of an escape has another type"
   | .withBind x e body => do
     -- E4402: a host effect, a host kind or External is not bound to a name.
     if reserved e then throw s!"{e} cannot be bound to a name"
@@ -355,6 +417,8 @@ def infer (d : Decls) (Γ : Ctx) : Expr → Except String (Ty × RSet)
     let (t, rb) ← infer d ((x, .res e [.free n]) :: Γ) body
     -- Rule 3: the identity ends with this with, although what it names lives longer.
     if t.mentions (.free n) then throw s!"the identity {x} leaves the with that made it"
+    -- E4405: nor can an error that the body raises.
+    if rcarries (.free n) rb then throw s!"an error takes {x} out of the with that made it"
     -- spec#37: the identity leaves the R of the body, and the effect enters: the with requires it.
     pure (t, runion [.eff e] (rremove (.res (.free n)) rb))
   | .withRes (some x) acq arg body => do
@@ -364,6 +428,8 @@ def infer (d : Decls) (Γ : Ctx) : Expr → Except String (Ty × RSet)
     let (t, rb) ← infer d ((x, .res iface [.free n]) :: Γ) body
     -- Rule 3: the value of the body cannot be, hold or reach the resource.
     if t.mentions (.free n) then throw s!"resource {x} leaves the with that made it"
+    -- E4405: nor can an error that the body raises.
+    if rcarries (.free n) rb then throw s!"an error takes {x} out of the with that made it"
     -- Rule 3: the resource leaves the R of the body; what acquiring it needs enters.
     pure (t, runion (runion ra racq) (rremove (.res (.free n)) rb))
   | .withRes none acq arg body => do
@@ -381,6 +447,8 @@ def infer (d : Decls) (Γ : Ctx) : Expr → Except String (Ty × RSet)
     let (t, rb) ← infer d ((x, .state a [.free n]) :: Γ) body
     -- Rule 3: the state ends with this with.
     if t.mentions (.free n) then throw s!"the state {x} leaves the with that made it"
+    -- E4405: nor can an error that the body raises.
+    if rcarries (.free n) rb then throw s!"an error takes {x} out of the with that made it"
     pure (t, runion re (rremove (.res (.free n)) rb))
   | .stGet recv => do
     let (tr, rr) ← infer d Γ recv
@@ -436,9 +504,10 @@ def resOnlyArg (pt : Ty) (allowed : RSet) : Bool :=
     | .res g => g == .free 0 && pt.isRes
     | .eff _ => true
     | .err _ => true
+    | .carry _ g => g == .free 0 && pt.isRes
 
-/-- The resource of a parameter bound at position `n`, when the parameter is a resource. -/
-def paramRes (n : Nat) (pt : Ty) : RSet := if pt.isRes then [.res (.free n)] else []
+/-- The parameter, in R. -/
+def paramRes (n : Nat) (pt : Ty) : RSet := (paramRegs n pt).map .res
 
 mutual
 
@@ -488,8 +557,9 @@ def checkSetup (d : Decls) (who : String) (iface : Name) : RSet → Ctx → Setu
     must (t.sub a) s!"{who}: wrong type of the initial value of the state {x}"
     checkSetup d who iface (allowed ++ [.res (.free Γ.length)])
       ((x, .state a [.free Γ.length]) :: Γ) rest
-  | allowed, _, .fail tag =>
+  | allowed, _, .fail tag => do
     -- The error is one of the `fails` of the dyn handler.
+    must (d.errField tag == .unit) s!"{who}: {tag} has a field"
     must (allowed.contains (.err tag)) s!"the setup of {who} fails with more than it declares"
   | _, _, .panic => pure ()
   | allowed, Γ, .branch c a b => do
@@ -531,7 +601,8 @@ def checkOpens (d : Decls) (who : String) :
         s!"{who}.{op}: a static handler member has no setup and no release"
       -- The E of the init of a member is within its `fails`.
       checkSetup d who sig.iface
-        (allowed ++ paramRes Γ.length sig.param ++ (failsOf fails op).map .err)
+        (allowed ++ paramRes Γ.length sig.param ++
+          d.declared sig.param (paramRegs Γ.length sig.param) (failsOf fails op))
         ((p, paramTy Γ.length sig.param) :: Γ) body
     checkOpens d who allowed Γ sigs fails rest
 
@@ -553,6 +624,7 @@ def argOnly (uses : RSet) : Bool :=
     | .eff _ => true
     -- An error is written in `fails`, not in `uses`.
     | .err _ => false
+    | .carry .. => false
 
 def checkScoped (d : Decls) (x : Name × ScopedDecl) : Except String Unit := do
   must (argOnly x.2.uses) s!"{x.1}: a scoped fn uses effects and its argument only"
@@ -564,7 +636,8 @@ def checkScoped (d : Decls) (x : Name × ScopedDecl) : Except String Unit := do
   -- `[effect.external]`: the External of its module is removed in the bodies of the handler. It
   -- is not among what the handler requires.
   checkImpl d x.1 x.2.iface x.2.param x.2.paramTy
-    (ropen 0 [.free 0] x.2.uses ++ [.eff x.2.ext] ++ x.2.fails.map .err) x.2.body
+    (ropen 0 [.free 0] x.2.uses ++ [.eff x.2.ext] ++
+      d.declared x.2.paramTy (paramRegs 0 x.2.paramTy) x.2.fails) x.2.body
 
 def checkEffect (x : Name × EffectDecl) : Except String Unit := do
   must (x.2.ops.all OpSig.simple) s!"{x.1}: the model has only operations on Int and ()"
@@ -591,6 +664,8 @@ def Decls.wfBase (d : Decls) : Except String Unit := do
   checkAll d.effects checkEffect
   checkAll d.scopedFns (checkScoped d)
   checkAll d.externs checkExtern
+  -- The type of a field is one that the programmer can write.
+  checkAll d.errors fun x => must (x.2.written 0) s!"{x.1}: the type of its field"
 
 /-! ## An operation uses no effect by name (emela-lang/spec#111)
 

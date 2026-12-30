@@ -20,7 +20,7 @@ open Sample
 
 def rOf (d : Decls) (e : Expr) : Option RSet := (infer d Γ e).toOption.map (·.2)
 def eventsOf (d : Decls) (e : Expr) : Option (List Event) := (run d Γ e).toOption.map (·.1)
-def outOf (d : Decls) (e : Expr) : Option (Option Stop) := (outcome d Γ e).toOption
+def outOf (d : Decls) (e : Expr) : Option (Option End) := (outcome d Γ e).toOption
 
 /-! ## The example of the proposal -/
 

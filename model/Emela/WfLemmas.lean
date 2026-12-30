@@ -120,7 +120,8 @@ theorem checkSetup_ok {d : Decls} {who : String} {iface : Name} {allowed : RSet}
   | .fail tag, h => by
     rw [SetupOk]
     simp only [checkSetup] at h
-    simpa using must_ok h
+    obtain ⟨_, hf, h⟩ := bind_ok h
+    exact ⟨by simpa using must_ok hf, by simpa using must_ok h⟩
   | .panic, _ => by
     rw [SetupOk]
     trivial
@@ -203,10 +204,17 @@ theorem checkImpl_ok {d : Decls} {who : String} {iface p : Name} {pt : Ty} {allo
 theorem Decls.wfBase_ok {d : Decls} (h : d.wfBase = .ok ()) : DeclsOk d := by
   unfold Decls.wfBase at h
   obtain ⟨_, he, h⟩ := bind_ok h
-  obtain ⟨_, hs, hxs⟩ := bind_ok h
-  refine { effOps := ?_, effOpens := ?_, opensPlain := ?_, scopedPlain := ?_, effPlain := ?_,
+  obtain ⟨_, hs, h⟩ := bind_ok h
+  obtain ⟨_, hxs, hes⟩ := bind_ok h
+  refine { errs := ?_, effOps := ?_, effOpens := ?_, opensPlain := ?_, scopedPlain := ?_, effPlain := ?_,
            scopedExt := ?_, externExt := ?_, externWaits := ?_, externs := ?_, scopedUses := ?_,
-           scopedFn := ?_ }
+           scopedNoErr := ?_, scopedFn := ?_ }
+  · intro tag
+    unfold Decls.errField
+    cases hl : d.errors.lookup tag with
+    | none => rfl
+    | some t =>
+      exact must_ok (checkAll_ok hes (tag, t) (find_mem (what := "") (by simp [find, hl, pure, Except.pure])))
   · intro e ed hf sig hsig
     have hc := checkAll_ok he (e, ed) (find_mem hf)
     unfold checkEffect at hc
@@ -292,6 +300,18 @@ theorem Decls.wfBase_ok {d : Decls} (h : d.wfBase = .ok ()) : DeclsOk d := by
     have hall := must_ok h1
     simp only [argOnly, List.all_eq_true] at hall
     simpa using hall _ hg
+  · intro f sd hf el hel
+    have hc := checkAll_ok hs (f, sd) (find_mem hf)
+    unfold checkScoped at hc
+    obtain ⟨_, h1, _⟩ := bind_ok hc
+    have hall := must_ok h1
+    simp only [argOnly, List.all_eq_true] at hall
+    have := hall _ hel
+    cases el with
+    | eff e => rfl
+    | res g => rfl
+    | err t => simp at this
+    | carry t g => simp at this
   · intro f sd hf
     have hc := checkAll_ok hs (f, sd) (find_mem hf)
     unfold checkScoped at hc

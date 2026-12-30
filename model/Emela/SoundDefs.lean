@@ -24,6 +24,7 @@ def Reg.placed (η : Place) : Reg → Reg
 def rplaced (η : Place) (r : RSet) : RSet :=
   r.map fun
     | .res g => .res (g.placed η)
+    | .carry t g => .carry t (g.placed η)
     | el => el
 
 /-- The type, with every resource named by its place in the store. -/
@@ -42,7 +43,7 @@ def Ty.wf : Nat → Ty → Prop
   | k, .res _ set => ∀ j, Reg.bound j ∈ set → j < k
   | k, .state a set => a.wf 0 ∧ ∀ j, Reg.bound j ∈ set → j < k
   | k, .fn p ret uses =>
-    p.written 0 = true ∧ ret.wf (k + 1) ∧ ∀ j, Elem.res (.bound j) ∈ uses → j < k + 1
+    p.written 0 = true ∧ ret.wf (k + 1) ∧ ∀ j, rnames (.bound j) uses = true → j < k + 1
 
 /-- Every resource of the context that the type names is at a position below `n`. -/
 def Ty.under (n : Nat) : Ty → Prop
@@ -50,7 +51,7 @@ def Ty.under (n : Nat) : Ty → Prop
   | .int => True
   | .res _ set => ∀ l, Reg.free l ∈ set → l < n
   | .state a set => a.under n ∧ ∀ l, Reg.free l ∈ set → l < n
-  | .fn p ret uses => p.under n ∧ ret.under n ∧ ∀ l, Elem.res (.free l) ∈ uses → l < n
+  | .fn p ret uses => p.under n ∧ ret.under n ∧ ∀ l, rnames (.free l) uses = true → l < n
 
 /-- The type of each binder names only the resources of the binders outside it, and its own. -/
 inductive CtxOk : Ctx → Prop
@@ -136,7 +137,7 @@ def SetupOk (d : Decls) : Name → RSet → Ctx → Setup → Prop
       t.sub a = true ∧
       SetupOk d iface (allowed ++ [.res (.free Γ.length)])
         ((x, .state a [.free Γ.length]) :: Γ) rest
-  | _, allowed, _, .fail tag => Elem.err tag ∈ allowed
+  | _, allowed, _, .fail tag => d.errField tag = .unit ∧ Elem.err tag ∈ allowed
   | _, _, _, .panic => True
   | iface, allowed, Γ, .withBy e x rest =>
     ∃ set, Γ.lookup x = some (.res e set) ∧ reserved e = false ∧
@@ -156,7 +157,8 @@ def OpensOk (d : Decls) : RSet → Ctx → List OpenSig → List (Name × List N
   | allowed, Γ, sigs, fails, .cons op p body rest =>
     (∃ sig, sigs.find? (·.name == op) = some sig ∧
       (sig.param.simple = true ∨ sig.param.isRes = true ∧ sig.param.written 0 = true) ∧
-      SetupOk d sig.iface (allowed ++ paramRes Γ.length sig.param ++ (failsOf fails op).map .err)
+      SetupOk d sig.iface (allowed ++ paramRes Γ.length sig.param ++
+          d.declared sig.param (paramRegs Γ.length sig.param) (failsOf fails op))
         ((p, paramTy Γ.length sig.param) :: Γ) body) ∧
     OpensOk d allowed Γ sigs fails rest
 
@@ -230,7 +232,8 @@ theorem OpensOk.cons_iff {d : Decls} {allowed : RSet} {Γ : Ctx} {sigs : List Op
     OpensOk d allowed Γ sigs fails (.cons op p body rest) ↔
     (∃ sig, sigs.find? (·.name == op) = some sig ∧
       (sig.param.simple = true ∨ sig.param.isRes = true ∧ sig.param.written 0 = true) ∧
-      SetupOk d sig.iface (allowed ++ paramRes Γ.length sig.param ++ (failsOf fails op).map .err)
+      SetupOk d sig.iface (allowed ++ paramRes Γ.length sig.param ++
+          d.declared sig.param (paramRegs Γ.length sig.param) (failsOf fails op))
         ((p, paramTy Γ.length sig.param) :: Γ) body) ∧
     OpensOk d allowed Γ sigs fails rest := by
   rw [OpensOk]
@@ -242,7 +245,8 @@ theorem OpensOk.find {d : Decls} {allowed : RSet} {Γ : Ctx} {sigs : List OpenSi
     opens.find op = some (p, body) →
     ∃ sig, sigs.find? (·.name == op) = some sig ∧
       (sig.param.simple = true ∨ sig.param.isRes = true ∧ sig.param.written 0 = true) ∧
-      SetupOk d sig.iface (allowed ++ paramRes Γ.length sig.param ++ (failsOf fails op).map .err)
+      SetupOk d sig.iface (allowed ++ paramRes Γ.length sig.param ++
+          d.declared sig.param (paramRegs Γ.length sig.param) (failsOf fails op))
         ((p, paramTy Γ.length sig.param) :: Γ) body
   | .nil, _, h => by simp [Opens.find] at h
   | .cons o q b rest, hok, h => by
@@ -265,6 +269,7 @@ structure ImplOk (d : Decls) (iface p : Name) (pt : Ty) (allowed : RSet) (body :
 
 /-- What `Decls.wf` checks (`Decls.wf_ok`). -/
 structure DeclsOk (d : Decls) : Prop where
+  errs : ∀ tag, (d.errField tag).written 0 = true
   effOps : ∀ e ed, find "effect" d.effects e = .ok ed → ∀ sig ∈ ed.ops,
     sig.param.simple = true ∧ sig.ret.simple = true
   effOpens : ∀ e ed, find "effect" d.effects e = .ok ed → ∀ sig ∈ ed.opens,
@@ -287,9 +292,11 @@ structure DeclsOk (d : Decls) : Prop where
     (xd.param.simple = true ∨ (xd.param.callback = true ∧ xd.pure = false)) ∧
     xd.ret.simple = true ∧ ∀ k, k ∈ xd.kinds → isHost k = true
   scopedUses : ∀ f sd, d.scopedFn f = .ok sd → ∀ g, Elem.res g ∈ sd.uses → g = .bound 0
+  scopedNoErr : ∀ f sd, d.scopedFn f = .ok sd → ∀ el, el ∈ sd.uses → el.isErr = false
   scopedFn : ∀ f sd, d.scopedFn f = .ok sd →
     ImplOk d sd.iface sd.param sd.paramTy
-      (ropen 0 [.free 0] sd.uses ++ [.eff sd.ext] ++ sd.fails.map .err) sd.body
+      (ropen 0 [.free 0] sd.uses ++ [.eff sd.ext] ++
+        d.declared sd.paramTy (paramRegs 0 sd.paramTy) sd.fails) sd.body
 
 /-! ## The store -/
 
@@ -402,12 +409,13 @@ structure Pending (σ σ' : Array Cell) (ids : List Nat) : Prop where
   live : ∀ id, id ∈ ids → σ.size ≤ id ∧ ∃ c, σ'[id]? = some c ∧ c.released = false
   sorted : ids.Pairwise (fun a b => b < a)
 
-/-- How code may end when it does not end with a value: with an error of its E, with a defect,
+/-- How code may end when it does not end with a value: with an error of its E, whose field has the
+type that E gives it, with a defect,
 or interrupted. `ρ` is its E and R, and `m` says whether a release is running around it. Code is
 interrupted only where it waits, so the entry answers Async, and not while a release is running
 (`[task.interrupt]`). -/
-def StopOk (M : List Name) (ρ : RSet) (m : Bool) : Stop → Prop
-  | .err tag => Elem.err tag ∈ ρ
+def StopOk (d : Decls) (M : List Name) (Δ : StoreTy) (ρ : RSet) (m : Bool) : Stop → Prop
+  | .err tag v => Elem.err tag ∈ ρ ∧ HasTy d Δ v (d.errTy tag ρ)
   | .defect => True
   | .interrupted => "Async" ∈ M ∧ m = false
 
@@ -420,7 +428,7 @@ def Post (d : Decls) (M : List Name) (Δ : StoreTy) (s : St) (τ : Ty) (ρ : RSe
     Except Err (Val × St) → Prop
   | .error err => Cut M s err
   | .ok (v, s') =>
-    ∃ ext evs, ((∃ o, v = .stop o ∧ StopOk M ρ m o) ∨ HasTy d (Δ ++ ext) v τ) ∧
+    ∃ ext evs, ((∃ o, v = .stop o ∧ StopOk d M (Δ ++ ext) ρ m o) ∨ HasTy d (Δ ++ ext) v τ) ∧
       StoreOk d M (Δ ++ ext) s'.store s'.mem ∧
       Frame s.store s'.store ∧ s'.events = s.events ++ evs ∧ ∀ ev ∈ evs, EvOk M ev
 
@@ -437,7 +445,7 @@ def PostOpen (d : Decls) (M : List Name) (Δ : StoreTy) (s : St) (hs : Stack) (�
       s'.events = s.events ++ evs ∧ (∀ ev ∈ evs, EvOk M ev) ∧
       (∀ id, oid = .got id →
         ∃ ct, (Δ ++ ext)[id]? = some ct ∧ ct.iface = iface) ∧
-      ∀ o, oid = .stopped o → StopOk M ρ (masked hs) o
+      ∀ o, oid = .stopped o → StopOk d M (Δ ++ ext) ρ (masked hs) o
 
 /-- What releasing must give: unless the fuel ran out, a store that still agrees, in which every
 cell added since `σ0` is released, and only events that the entry answers. -/

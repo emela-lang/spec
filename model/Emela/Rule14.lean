@@ -25,7 +25,7 @@ def eOf (d : Decls) (e : Expr) : Option (List Name) :=
     | .err tag => some tag
     | _ => none
 
-def outOf (d : Decls) (e : Expr) : Option (Option Stop) := (outcome d Γ e).toOption
+def outOf (d : Decls) (e : Expr) : Option (Option End) := (outcome d Γ e).toOption
 def eventsOf (d : Decls) (e : Expr) : Option (List Event) := (run d Γ e).toOption.map (·.1)
 
 /-- `effect Store { fn get(n: Int) -> Int fails Missing;  fn put(n: Int) -> ();

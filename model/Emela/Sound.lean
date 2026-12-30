@@ -3,7 +3,7 @@ import Emela.StoreLemmas
 /-!
 # The rules are sound
 
-The statement that the tests of `Rule1` to `Rule19` check on finitely many programs, for every
+The statement that the tests of `Rule1` to `Rule20` check on finitely many programs, for every
 program: `sound`, and `sound_closed` and `fails_closed` at the end of this file. The statements
 for whole programs, by topic, are in `Host`.
 
@@ -87,7 +87,7 @@ def SoundSetup (d : Decls) (M : List Name) (fuel : Nat) : Prop :=
     StackOk d Δ (inner ++ hs) → StackLive s.store (inner ++ hs) →
     StackOk d Δ hs → StackLive s.store hs →
     (∀ x j, (x, Provider.cell j) ∈ inner → ∃ l, Elem.res (.free l) ∈ allowed ∧ η l = j) →
-    (∀ l, Elem.res (.free l) ∈ allowed → l < Γ.length) →
+    (∀ l, rnames (.free l) allowed = true → l < Γ.length) →
     (∀ x, Elem.eff x ∈ allowed → Have (inner ++ hs) M x) →
     (∀ l, Elem.res (.free l) ∈ allowed → Live s.store (η l)) →
     PostOpen d M Δ s hs (rplaced η allowed) iface (setup d fuel hs inner iface env body s)
@@ -173,8 +173,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
         -- An error of the body is one of the `fails` of the operation.
         -- It is interrupted only where the call is: a release that runs around the call runs
         -- around the body.
-        exact (ihb.mono fun tag h =>
-          List.mem_map.mpr ⟨tag, body_err hsubr (err_mem_rplaced.mp h), rfl⟩).remask fun h => masked_app (Cell.masked_outer h)
+        exact (ihb.mono fun el h he => body_err_placed hsubr h he).remask fun h => masked_app (Cell.masked_outer h)
       cases e with
       | unit =>
         simp [infer, pure, Except.pure] at hinfer
@@ -218,7 +217,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           rcases hv1 with ⟨o, rfl, ho⟩ | hv1
           · simp only [Val.isStop, ↓reduceIte]
             exact Post.failed hst1 hfr1 hev1 hmay1
-              (ho.mono fun _ h => rplaced_sub sub_l _ h)
+              (ho.mono fun _ h _ => rplaced_sub sub_l _ h)
           simp only [hv1.not_failed, Bool.false_eq_true, ↓reduceIte]
           have hty1 := infer_under hd hctx h1
           have hctx' : CtxOk ((x, t1) :: Γ) :=
@@ -228,7 +227,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             (fun x hx => hI x (sub_r _ hx))
             (fun id hid => (hlive id (rplaced_sub sub_r _ hid)).frame hfr1)
           exact Post.rebase hst1 hfr1 hev1 hmay1
-            (ih2.mono fun _ h => rplaced_sub sub_r _ h)
+            (ih2.mono fun _ h _ => rplaced_sub sub_r _ h)
       | effOp eff op arg =>
         obtain ⟨sig, ta, ra, h0, h1, hacc, rfl, rfl⟩ := infer_effOp_inv hinfer
         obtain ⟨ed, hed, hsig, hname⟩ := effOp_inv h0
@@ -248,7 +247,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           rcases hva with ⟨o, rfl, ho⟩ | hva
           · simp only [eval, bind, Except.bind, hev, Val.isStop, ↓reduceIte]
             exact Post.failed hst1 hfr1 hev1 hmay1
-              (ho.mono fun _ h => rplaced_sub sub_l _ h)
+              (ho.mono fun _ h _ => rplaced_sub sub_l _ h)
           have hva' : HasTy d (Δ ++ ext1) va sig.param := HasTy.of_accepts_simple hpar hacc hva
           have hstack1 := hstack.weaken ext1
           have hslive1 : StackLive s1.store hs := hslive.frame hfr1
@@ -302,8 +301,11 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                 -- The `fails` of the operation is in the E of the call.
                 have hfails : d.opFails eff op = failsOf ed.fails sig.name := by
                   simp [Decls.opFails, find_lookup hed, hname]
-                exact hpost.mono fun tag h => err_mem_rplaced.mpr
-                  (sub_r _ (by rw [hfails]; exact List.mem_append.mpr (.inr h)))
+                exact hpost.mono fun el h _ => by
+                  obtain ⟨tag, htag, rfl⟩ := List.mem_map.mp h
+                  exact err_mem_rplaced.mpr (sub_r _ (by
+                    rw [hfails]
+                    exact List.mem_append.mpr (.inr (List.mem_map.mpr ⟨tag, htag, rfl⟩))))
       | resOp recv op arg =>
         obtain ⟨iface, set, rr, sig, ta, ra, h0, h1, h2, hacc, rfl, rfl⟩ := infer_resOp_inv hinfer
         obtain ⟨ed, hsigs, hsig, hname⟩ := resOp_inv h1
@@ -325,7 +327,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           · simp only [Val.isStop, ↓reduceIte]
             exact Post.failed hst0 hfr0 hevs0
               hmay0
-              (ho.mono fun _ h => rplaced_sub (fun el h => sub_l _ (sub_l _ h)) _ h)
+              (ho.mono fun _ h _ => rplaced_sub (fun el h => sub_l _ (sub_l _ h)) _ h)
           simp only [hvr.not_failed, Bool.false_eq_true, ↓reduceIte]
           refine Post.rebase hst0 hfr0 hevs0 hmay0 ?_
           have ih1 := ihE hctx (henv.weaken ext0) hst0 (hstack.weaken ext0) (hslive.frame hfr0) h2
@@ -343,7 +345,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             · simp only [Val.isStop, ↓reduceIte]
               exact Post.failed hst1 hfr1 hevs1
                 hmay1
-                (ho.mono fun _ h => rplaced_sub (fun el h => sub_l _ (sub_r _ h)) _ h)
+                (ho.mono fun _ h _ => rplaced_sub (fun el h => sub_l _ (sub_r _ h)) _ h)
             simp only [hva.not_failed, Bool.false_eq_true, ↓reduceIte]
             refine Post.rebase hst1 hfr1 hevs1 hmay1 ?_
             have hvr' := hvr.weaken ext1
@@ -384,8 +386,11 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               simp only [hoi]
               have hfails : d.opFails iface op = failsOf ed.fails sig.name := by
                 simp [Decls.opFails, find_lookup hsigs, hname]
-              exact hpost.mono fun tag h => err_mem_rplaced.mpr
-                (sub_r _ (by rw [hfails]; exact List.mem_append.mpr (.inr h)))
+              exact hpost.mono fun el h _ => by
+                obtain ⟨tag, htag, rfl⟩ := List.mem_map.mp h
+                exact err_mem_rplaced.mpr (sub_r _ (by
+                  rw [hfails]
+                  exact List.mem_append.mpr (.inr (List.mem_map.mpr ⟨tag, htag, rfl⟩))))
       | app f a =>
         obtain ⟨p, u, r0, rf, ta, ra, hf, ha, hacc, rfl, rfl⟩ := infer_app_inv hinfer
         have ih0 := ihE hctx henv hstore hstack hslive hf
@@ -405,7 +410,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           · simp only [Val.isStop, ↓reduceIte]
             exact Post.failed hst0 hfr0 hevs0
               hmay0
-              (ho.mono fun _ h => rplaced_sub (fun el h => sub_l _ (sub_l _ h)) _ h)
+              (ho.mono fun _ h _ => rplaced_sub (fun el h => sub_l _ (sub_l _ h)) _ h)
           simp only [hvf.not_failed, Bool.false_eq_true, ↓reduceIte]
           refine Post.rebase hst0 hfr0 hevs0 hmay0 ?_
           have ih1 := ihE hctx (henv.weaken ext0) hst0 (hstack.weaken ext0) (hslive.frame hfr0) ha
@@ -423,7 +428,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             · simp only [Val.isStop, ↓reduceIte]
               exact Post.failed hst1 hfr1 hevs1
                 hmay1
-                (ho.mono fun _ h => rplaced_sub (fun el h => sub_l _ (sub_r _ h)) _ h)
+                (ho.mono fun _ h _ => rplaced_sub (fun el h => sub_l _ (sub_r _ h)) _ h)
             simp only [hva.not_failed, Bool.false_eq_true, ↓reduceIte]
             refine Post.rebase hst1 hfr1 hevs1 hmay1 ?_
             obtain ⟨_, ⟨hpw, hu1, hr0b⟩, _, _⟩ := infer_under hd hctx hf
@@ -455,7 +460,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                 · rw [← Ty.placed_close_open (k := 0) hwuc hhold, Ty.placed_open]
                   exact Ty.sub_open hS hsubu
                 · intro el hel
-                  rw [← r_close_open (k := 0) (fun j hj => absurd hj (hrcb j))] at hel
+                  rw [← r_close_open (k := 0) (fun j hj => absurd (hrcb j) (by rw [hj]; simp))] at hel
                   rw [ropen_placed]
                   exact rsubset_iff.mp (rsubset_ropen hsubr hS) el hel
               | false =>
@@ -463,7 +468,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                 have hpp : paramTy Γc.length p = p := paramTy_not_res hres
                 rw [hpp] at hbody hpctx ⊢
                 -- The body does not name the position of a parameter that is not a resource.
-                have hnon : ∀ l, (uc.mentions (.free l) = true ∨ Elem.res (.free l) ∈ rc) →
+                have hnon : ∀ l, (uc.mentions (.free l) = true ∨ rnames (.free l) rc = true) →
                     l < Γc.length := by
                   intro l hl
                   obtain ⟨y, ty, hy, hm⟩ := (infer_ok hd hpctx.wf hbody).2.2 l hl
@@ -476,8 +481,8 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                   cases hm : uc.mentions (.free Γc.length) with
                   | false => rfl
                   | true => exact absurd (hnon _ (.inl hm)) (Nat.lt_irrefl _)
-                have hrcn : Elem.res (.free Γc.length) ∉ rc :=
-                  fun hm => absurd (hnon _ (.inr hm)) (Nat.lt_irrefl _)
+                have hrcn : rnames (.free Γc.length) rc = false :=
+                  eq_false_of_ne_true fun hm => absurd (hnon _ (.inr hm)) (Nat.lt_irrefl _)
                 rw [Ty.close_id hucn] at hsubu
                 rw [rclose_id hrcn] at hsubr
                 refine ⟨ηc, .cons ?_ hcenv, ?_, ?_⟩
@@ -499,7 +504,19 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                     obtain ⟨g', hg', rfl⟩ := res_mem_rplaced.mp hel
                     cases g' with
                     | free l => simp [Reg.placed]
-                    | bound k => exact absurd hg' (hrcb k)
+                    | bound k =>
+                      have := hrcb k
+                      rw [rnames_iff.mpr (.inl hg')] at this
+                      cases this
+                  | carry t g =>
+                    refine carry_mem_ropen.mpr (.inl ⟨hel', ?_⟩)
+                    obtain ⟨g', hg', rfl⟩ := carry_mem_rplaced.mp hel
+                    cases g' with
+                    | free l => simp [Reg.placed]
+                    | bound k =>
+                      have := hrcb k
+                      rw [rnames_iff.mpr (.inr ⟨t, hg'⟩)] at this
+                      cases this
             obtain ⟨ηb, henvb, hsubty, hsubρ⟩ := key
             have hsubρ' : ∀ el, el ∈ rplaced ηb rc →
                 el ∈ rplaced η (runion (runion rf ra) (ropen 0 ta.resSet r0)) :=
@@ -508,7 +525,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               ((hslive.frame hfr0).frame hfr1) hbody
               (fun x hx => hI x (eff_mem_rplaced.mp (hsubρ' _ (eff_mem_rplaced.mpr hx))))
               (fun id hid => ((hlive id (hsubρ' _ hid)).frame hfr0).frame hfr1)
-            exact ihb.imp (fun _ _ hv => hv.subsume hsubty) (fun _ h => hsubρ' _ h)
+            exact ihb.imp (fun _ _ hv => hv.subsume hsubty) (fun _ h _ => hsubρ' _ h)
       | ext f arg =>
         obtain ⟨xd, ta, ra, hx, h1, hacc, rfl, rfl⟩ := infer_ext_inv hinfer
         obtain ⟨hpar, hret, hkinds⟩ := hd.externs f xd hx
@@ -527,7 +544,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           rcases hva with ⟨o, rfl, ho⟩ | hva
           · simp only [eval, bind, Except.bind, hev, Val.isStop, ↓reduceIte]
             exact Post.failed hst1 hfr1 hev1 hmay1
-              (ho.mono fun _ h => rplaced_sub sub_l _ h)
+              (ho.mono fun _ h _ => rplaced_sub sub_l _ h)
           simp only [eval, bind, Except.bind, hev, hva.not_failed, Bool.false_eq_true,
             ↓reduceIte, hx, orStuck, pure, Except.pure]
           refine Post.rebase hst1 hfr1 hev1 hmay1 ?_
@@ -632,20 +649,20 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             · exact (hI x' (sub_r _ (mem_rremove.mpr ⟨hx', by simpa using hxe⟩))).cons _)
           (fun id' hid' => hlive id' (hres id' hid'))
         -- A with takes nothing out of E.
-        exact (ihb.mono fun tag h => err_mem_rplaced.mpr
-          (sub_r _ (mem_rremove.mpr ⟨err_mem_rplaced.mp h, by simp⟩))).remask
+        exact (ihb.mono fun _ h he => rplaced_sub sub_r _ (err_keep rfl h he)).remask
             (by rw [masked_cons_cell]; exact fun h => h)
       | fail tag t0 =>
-        obtain ⟨_, rfl, rfl⟩ := infer_fail_inv hinfer
+        obtain ⟨hfield, _, rfl, rfl⟩ := infer_fail_inv hinfer
         simp only [eval, pure, Except.pure]
         exact Post.failed (ext := []) (evs := []) (by simpa using hstore) (Frame.refl _)
-          (by simp) (by simp) (show StopOk _ _ _ (.err tag) from err_mem_rplaced.mpr (by simp))
+          (by simp) (by simp) (show StopOk _ _ _ _ _ (.err tag .unit) from
+            ⟨err_mem_rplaced.mpr (by simp), by simp [Decls.errTy, hfield, Ty.withSet, HasTy.unit]⟩)
       | panic t0 =>
         -- A defect is not in the type.
         obtain ⟨_, rfl, rfl⟩ := infer_panic_inv hinfer
         simp only [eval, pure, Except.pure]
         exact Post.failed (ext := []) (evs := []) (by simpa using hstore) (Frame.refl _)
-          (by simp) (by simp) (show StopOk _ _ _ .defect from trivial)
+          (by simp) (by simp) (show StopOk _ _ _ _ _ .defect from trivial)
       | escape tag e1 h1 =>
         obtain ⟨r1, r2, he1, hh1, rfl⟩ := infer_escape_inv hinfer
         -- An escape takes nothing out of R.
@@ -675,15 +692,88 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                 (fun x hx => hI x (sub_r _ hx))
                 (fun id hid => (hlive id (rplaced_sub sub_r _ hid)).frame hfr1)
               exact Post.rebase hst1 hfr1 hev1 hmay1
-                (ih2.mono fun _ h => rplaced_sub sub_r _ h)
+                (ih2.mono fun _ h _ => rplaced_sub sub_r _ h)
             | false =>
               -- Another error, or a defect: it goes on, and it is still in E.
               simp only [Bool.false_eq_true, ↓reduceIte, pure, Except.pure]
               exact Post.failed hst1 hfr1 hev1 hmay1 (ho.uncaught hc)
           · simp only [hv1.stopOf, pure, Except.pure]
             exact ⟨ext1, evs1, .inr hv1, hst1, hfr1, hev1, hmay1⟩
+      | failWith tag e1 t0 =>
+        obtain ⟨te, re, he1, hacc, _, rfl, rfl⟩ := infer_failWith_inv hinfer
+        have ih1 := ihE hctx henv hstore hstack hslive he1
+          (fun x hx => hI x (sub_l _ hx))
+          (fun id hid => hlive id (rplaced_sub sub_l _ hid))
+        cases hev : eval d fuel env hs e1 s with
+        | error err =>
+          rw [hev] at ih1
+          simp only [eval, bind, Except.bind, hev]
+          exact ih1.error
+        | ok vs =>
+          obtain ⟨v1, s1⟩ := vs
+          rw [hev] at ih1
+          obtain ⟨ext1, evs1, hv1, hst1, hfr1, hev1, hmay1⟩ := ih1
+          simp only [eval, bind, Except.bind, hev]
+          rcases hv1 with ⟨o, rfl, ho⟩ | hv1
+          · simp only [Val.isStop, ↓reduceIte]
+            exact Post.failed hst1 hfr1 hev1 hmay1 (ho.mono fun _ h _ => rplaced_sub sub_l _ h)
+          simp only [hv1.not_failed, Bool.false_eq_true, ↓reduceIte]
+          -- The field has the type of the error, with the resources that E now says it carries.
+          refine Post.failed hst1 hfr1 hev1 hmay1 ⟨err_mem_rplaced.mpr (sub_r _ (by simp)), ?_⟩
+          rw [← errTy_placed hd]
+          refine hv1.subsume (Ty.sub_placed ?_)
+          refine Ty.sub_trans (Ty.accepts_withSet hacc) (Ty.withSet_sub fun g hg => ?_)
+          exact mem_carried.mpr (sub_r _ (by simp [hg]))
+      | escapeAs tag x e1 h1 =>
+        obtain ⟨r1, r2, he1, hh1, rfl⟩ := infer_escapeAs_inv hinfer
+        have ih1 := ihE hctx henv hstore hstack hslive he1
+          (fun x hx => hI x (sub_l _ (mem_rcatch_of_not_err hx rfl)))
+          (fun id hid => by
+            obtain ⟨l, hl, hη⟩ := free_mem_rplaced.mp hid
+            exact hlive id (free_mem_rplaced.mpr ⟨l, sub_l _ (mem_rcatch_of_not_err hl rfl), hη⟩))
+        cases hev : eval d fuel env hs e1 s with
+        | error err =>
+          rw [hev] at ih1
+          simp only [eval, bind, Except.bind, hev]
+          exact ih1.error
+        | ok vs =>
+          obtain ⟨v1, s1⟩ := vs
+          rw [hev] at ih1
+          obtain ⟨ext1, evs1, hv1, hst1, hfr1, hev1, hmay1⟩ := ih1
+          simp only [eval, bind, Except.bind, hev]
+          rcases hv1 with ⟨o, rfl, ho⟩ | hv1
+          · simp only [Val.stopOf]
+            cases hc : catches (some tag) o with
+            | true =>
+              simp only [↓reduceIte]
+              -- What the arm holds has the type that E gave the field of the error.
+              have hfield : HasTy d (Δ ++ ext1) o.field ((d.errTy tag r1).placed η) := by
+                cases o with
+                | err t v =>
+                  have : t = tag := by simpa [catches] using hc
+                  subst this
+                  rw [errTy_placed hd]
+                  exact ho.2
+                | defect => simp [catches] at hc
+                | interrupted => simp [catches] at hc
+              obtain ⟨_, _, hnames, hnob⟩ := infer_under hd hctx he1
+              obtain ⟨hwx, hnx⟩ := errTy_wf hd (tag := tag) hnob
+              have hctxh : CtxOk ((x, d.errTy tag r1) :: Γ) :=
+                .cons (Ty.under_of_mentions fun l hl =>
+                  Nat.lt_succ_of_lt (hnames l (hnx l hl))) hwx hctx
+              have ih2 := ihE hctxh (.cons hfield (henv.weaken ext1)) hst1 (hstack.weaken ext1)
+                (hslive.frame hfr1) hh1
+                (fun x hx => hI x (sub_r _ hx))
+                (fun id hid => (hlive id (rplaced_sub sub_r _ hid)).frame hfr1)
+              exact Post.rebase hst1 hfr1 hev1 hmay1
+                (ih2.mono fun _ h _ => rplaced_sub sub_r _ h)
+            | false =>
+              simp only [Bool.false_eq_true, ↓reduceIte, pure, Except.pure]
+              exact Post.failed hst1 hfr1 hev1 hmay1 (ho.uncaught hc)
+          · simp only [hv1.stopOf, pure, Except.pure]
+            exact ⟨ext1, evs1, .inr hv1, hst1, hfr1, hev1, hmay1⟩
       | withBind x e body =>
-        obtain ⟨rb, hnres, h1, hm, rfl⟩ := infer_withBind_inv hinfer
+        obtain ⟨rb, hnres, h1, hm, hcar, rfl⟩ := infer_withBind_inv hinfer
         simp only [eval]
         have hctxb : CtxOk ((x, Ty.res e [.free Γ.length]) :: Γ) :=
           .cons (by intro l hl; simp at hl; omega) (by intro j hj; simp at hj) hctx
@@ -717,10 +807,9 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           fun id e' he' => rplaced_sub sub_r _ (eff_mem_rplaced.mpr
             (mem_rremove.mpr ⟨eff_mem_rplaced.mp he', by simp⟩))
         -- The with takes nothing out of E.
-        have herrs : ∀ id tag, Elem.err tag ∈ rplaced (η.set Γ.length id) rb → Elem.err tag ∈
+        have herrs : ∀ id el, el ∈ rplaced (η.set Γ.length id) rb → el.isErr = true → el ∈
             rplaced η (runion [.eff e] (rremove (.res (.free Γ.length)) rb)) :=
-          fun id tag h => err_mem_rplaced.mpr
-            (sub_r _ (mem_rremove.mpr ⟨err_mem_rplaced.mp h, by simp⟩))
+          fun id el h he => rplaced_sub sub_r _ (err_out hcar h he)
         cases hfh : findHandler e hs with
         | some hp =>
           -- A resource provides the effect by name: the identity is that resource.
@@ -792,7 +881,8 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                 (s2.release s.store.size).store (s2.release s.store.size).mem :=
               hst2.release (fun id' h1' h2' => hfr2.released id' (by rw [hsz1]; omega) h2')
             rw [hty] at hv
-            have hv' : (∃ o, v = Val.stop o ∧ StopOk M (rplaced η
+            have hv' : (∃ o, v = Val.stop o ∧ StopOk d M (Δ ++ [⟨e, [], fun l => l, [], none⟩] ++ ext2)
+                (rplaced η
                   (runion [.eff e] (rremove (.res (.free Γ.length)) rb))) (masked hs) o) ∨
                 HasTy d (Δ ++ [⟨e, [], fun l => l, [], none⟩] ++ ext2) v (t.placed η) := by
               rcases hv with ⟨o, ho1, ho2⟩ | hv
@@ -825,7 +915,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                       exact hc' }
             · exact hmay2
       | withState x a e body =>
-        obtain ⟨te, re, rb, h0, hc, hsub, h1, hm, rfl⟩ := infer_withState_inv hinfer
+        obtain ⟨te, re, rb, h0, hc, hsub, h1, hm, hcar, rfl⟩ := infer_withState_inv hinfer
         obtain ⟨hau, haw⟩ := content_under hctx hc
         have ih0 := ihE hctx henv hstore hstack hslive h0
           (fun x hx => hI x (sub_l _ hx))
@@ -842,7 +932,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           simp only [eval, bind, Except.bind, hev0]
           rcases hv0 with ⟨o, rfl, ho⟩ | hv0
           · simp only [Val.isStop, ↓reduceIte]
-            exact Post.failed hst0 hfr0 hevs0 hmay0 (ho.mono fun _ h => rplaced_sub sub_l _ h)
+            exact Post.failed hst0 hfr0 hevs0 hmay0 (ho.mono fun _ h _ => rplaced_sub sub_l _ h)
           simp only [hv0.not_failed, Bool.false_eq_true, ↓reduceIte]
           refine Post.rebase hst0 hfr0 hevs0 hmay0 ?_
           -- The state is a cell of its own, and holds a value of its type.
@@ -874,8 +964,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                   ⟨l, mem_rremove.mpr ⟨hl, by simpa using hln⟩, hη⟩))).frame hfr0).push)
           rw [hty] at ihb
           have ihb' := ihb.mono (ρ := rplaced η (runion re (rremove (.res (.free Γ.length)) rb)))
-            fun tag h => err_mem_rplaced.mpr
-              (sub_r _ (mem_rremove.mpr ⟨err_mem_rplaced.mp h, by simp⟩))
+            fun _ h he => rplaced_sub sub_r _ (err_out hcar h he)
           cases hevb : eval d fuel ((x, .res s0.store.size) :: env) hs body (s0.allocState v0) with
           | error err =>
             rw [hevb] at ihb'
@@ -900,7 +989,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           simp only [eval, bind, Except.bind, hev0]
           rcases hvr with ⟨o, rfl, ho⟩ | hvr
           · simp only [Val.isStop, ↓reduceIte]
-            exact Post.failed hst0 hfr0 hevs0 hmay0 (ho.mono fun _ h => rplaced_sub sub_l _ h)
+            exact Post.failed hst0 hfr0 hevs0 hmay0 (ho.mono fun _ h _ => rplaced_sub sub_l _ h)
           simp only [hvr.not_failed, Bool.false_eq_true, ↓reduceIte]
           refine Post.rebase hst0 hfr0 hevs0 hmay0 ?_
           simp only [Ty.placed] at hvr
@@ -927,7 +1016,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           rcases hvr with ⟨o, rfl, ho⟩ | hvr
           · simp only [Val.isStop, ↓reduceIte]
             exact Post.failed hst0 hfr0 hevs0 hmay0
-              (ho.mono fun _ h => rplaced_sub (fun el h => sub_l _ (sub_l _ h)) _ h)
+              (ho.mono fun _ h _ => rplaced_sub (fun el h => sub_l _ (sub_l _ h)) _ h)
           simp only [hvr.not_failed, Bool.false_eq_true, ↓reduceIte]
           refine Post.rebase hst0 hfr0 hevs0 hmay0 ?_
           have ih1 := ihE hctx (henv.weaken ext0) hst0 (hstack.weaken ext0) (hslive.frame hfr0) h1
@@ -944,7 +1033,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             rcases hva with ⟨o, rfl, ho⟩ | hva
             · simp only [Val.isStop, ↓reduceIte]
               exact Post.failed hst1 hfr1 hevs1 hmay1
-                (ho.mono fun _ h => rplaced_sub (fun el h => sub_l _ (sub_r _ h)) _ h)
+                (ho.mono fun _ h _ => rplaced_sub (fun el h => sub_l _ (sub_r _ h)) _ h)
             simp only [hva.not_failed, Bool.false_eq_true, ↓reduceIte]
             refine Post.rebase hst1 hfr1 hevs1 hmay1 ?_
             have hvr' := hvr.weaken ext1
@@ -965,13 +1054,13 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               acquired d Γ acq ta = .ok (iface, racq) ∧ r = runion (runion ra racq) rout ∧
               (match x with
                 | some x => infer d ((x, .res iface [.free Γ.length]) :: Γ) body = .ok (t, rb) ∧
-                    t.mentions (.free Γ.length) = false ∧
+                    t.mentions (.free Γ.length) = false ∧ rcarries (.free Γ.length) rb = false ∧
                     rout = rremove (.res (.free Γ.length)) rb
                 | none => infer d Γ body = .ok (t, rb) ∧ rout = rremove (.eff iface) rb) := by
           cases x with
           | some x =>
-            obtain ⟨ta, ra, iface, racq, rb, h0, hacq, h1, hm, hr⟩ := infer_withRes_inv hinfer
-            exact ⟨ta, ra, iface, racq, rb, _, h0, hacq, hr, h1, hm, rfl⟩
+            obtain ⟨ta, ra, iface, racq, rb, h0, hacq, h1, hm, hcar, hr⟩ := infer_withRes_inv hinfer
+            exact ⟨ta, ra, iface, racq, rb, _, h0, hacq, hr, h1, hm, hcar, rfl⟩
           | none =>
             obtain ⟨ta, ra, iface, racq, rb, h0, hacq, h1, hr⟩ := infer_withRes_none_inv hinfer
             exact ⟨ta, ra, iface, racq, rb, _, h0, hacq, hr, h1, rfl⟩
@@ -993,7 +1082,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           · simp only [Val.isStop, ↓reduceIte]
             exact Post.failed hst0 hfr0 hevs0
               hmay0
-              (ho.mono fun _ h => rplaced_sub (fun el h => sub_l _ (sub_l _ h)) _ h)
+              (ho.mono fun _ h _ => rplaced_sub (fun el h => sub_l _ (sub_l _ h)) _ h)
           simp only [hva.not_failed, Bool.false_eq_true, ↓reduceIte]
           refine Post.rebase hst0 hfr0 hevs0 hmay0 ?_
           have hstack0 := hstack.weaken ext0
@@ -1044,8 +1133,10 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                 · -- It ends as the dyn handler did, with an error of its init, or with the
                   -- defect of a release.
                   cases b3 with
-                  | true => exact (trivial : StopOk _ _ _ .defect)
-                  | false => exact (hstop1 o rfl).mono (fun _ h => hRacq _ h)
+                  | true => exact (trivial : StopOk _ _ _ _ _ .defect)
+                  | false =>
+                    simpa [List.append_assoc] using
+                      ((hstop1 o rfl).mono fun _ h _ => hRacq _ h).weaken ext3
                 · rw [hevs3, hevs1]
                   simp [List.append_assoc]
                 · intro ev hmem
@@ -1064,11 +1155,11 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                   (eval d fuel (bindEnv x id env) (bindStack x iface id hs) body s1) ∧
                 (∀ ext v, HasTy d (Δ ++ ext0 ++ ext1 ++ ext) v τb →
                   HasTy d (Δ ++ ext0 ++ ext1 ++ ext) v (t.placed η)) ∧
-                (∀ tag, Elem.err tag ∈ ρb →
-                  Elem.err tag ∈ rplaced η (runion (runion ra racq) rout)) := by
+                (∀ el, el ∈ ρb → el.isErr = true →
+                  el ∈ rplaced η (runion (runion ra racq) rout)) := by
               cases x with
               | some x =>
-                obtain ⟨h1, hm, rfl⟩ := hform
+                obtain ⟨h1, hm, hcar, rfl⟩ := hform
                 simp only [bindEnv, bindStack]
                 have hctxb : CtxOk ((x, Ty.res iface [.free Γ.length]) :: Γ) :=
                   .cons (by intro l hl; simp at hl; omega) (by intro j hj; simp at hj) hctx
@@ -1101,8 +1192,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                     rcases hsplit id' hid' with rfl | hin
                     · exact hnewlive
                     · exact holdlive id' (hlive0 id' hin))
-                refine ⟨_, _, ihb, ?_, fun tag h => hRout _ (err_mem_rplaced.mpr
-                  (mem_rremove.mpr ⟨err_mem_rplaced.mp h, by simp⟩))⟩
+                refine ⟨_, _, ihb, ?_, fun _ h he => hRout _ (err_out hcar h he)⟩
                 intro ext v hv
                 have hvty : t.placed (η.set Γ.length id) = t.placed η :=
                   Ty.placed_congr fun l hl => by
@@ -1130,8 +1220,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                         (mem_rremove.mpr ⟨hx', by simpa using hxe⟩))))).cons _)
                   (fun id' hid' => holdlive id' (hlive0 id' (hres id' hid')))
                 exact ⟨_, _, ihb.remask (by rw [masked_cons_cell]; exact fun h => h),
-                  fun _ _ hv => hv, fun tag h => hRout _ (err_mem_rplaced.mpr
-                  (mem_rremove.mpr ⟨err_mem_rplaced.mp h, by simp⟩))⟩
+                  fun _ _ hv => hv, fun _ h he => hRout _ (err_keep rfl h he)⟩
             obtain ⟨τb, ρb, ihb, hty, herrb⟩ := key
             cases hevb : eval d fuel (bindEnv x id env) (bindStack x iface id hs) body s1 with
             | error err =>
@@ -1143,7 +1232,8 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               obtain ⟨ext2, evs2, hv, hst2, hfr2, hevs2, hmay2⟩ := ihb
               dsimp only
               have hv' : (∃ o, v = Val.stop o ∧
-                    StopOk M (rplaced η (runion (runion ra racq) rout)) (masked hs) o) ∨
+                    StopOk d M (Δ ++ ext0 ++ ext1 ++ ext2) (rplaced η (runion (runion ra racq) rout))
+                      (masked hs) o) ∨
                   HasTy d (Δ ++ ext0 ++ ext1 ++ ext2) v (t.placed η) := by
                 rcases hv with ⟨o, ho1, ho2⟩ | hv
                 · exact .inl ⟨o, ho1, ho2.mono herrb⟩
@@ -1163,7 +1253,9 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                     cases b3 with
                     | true => exact .inl ⟨_, rfl, trivial⟩
                     | false =>
-                      exact hv'.imp (fun h => h)
+                      exact hv'.imp
+                        (fun ⟨o, h1, h2⟩ => ⟨o, h1, by
+                          simpa [List.append_assoc] using h2.weaken ext3⟩)
                         (fun h => by simpa [List.append_assoc] using h.weaken ext3)),
                   by simpa [List.append_assoc] using hst3, hfr3, ?_, ?_⟩
                 · rw [hevs3, hevs2, hevs1]
@@ -1176,7 +1268,9 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                   · exact hmay3 ev h
     -- Running the body of a dyn handler up to its `provide`.
     · intro Δ env Γ η hs inner iface allowed body s hok hctx henv hstore hstack hslive hbstack
-        hbslive hinner hscope hhave hal
+        hbslive hinner hnames hhave hal
+      have hscope : ∀ l, Elem.res (.free l) ∈ allowed → l < Γ.length :=
+        fun l hl => hnames l (rnames_iff.mpr (.inl hl))
       -- What code of the body uses, when the body may use it, lives.
       have hsubgood : ∀ {r : RSet}, (∀ el, el ∈ rplaced η r → el ∈ rplaced η allowed) →
           ∀ id, Elem.res (.free id) ∈ rplaced η r → Live s.store id := by
@@ -1244,17 +1338,14 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           simp only [setup, bind, Except.bind, hev]
           rcases hv1 with ⟨o, rfl, ho⟩ | hv1
           · simp only [Val.stopOf]
-            exact PostOpen.failed hst1 hfr1 hev1 hmay1 ((ho.mono fun _ h => hsubr _ h).remask masked_app)
+            exact PostOpen.failed hst1 hfr1 hev1 hmay1 ((ho.mono fun _ h _ => hsubr _ h).remask masked_app)
           simp only [hv1.stopOf]
           have hty1 := infer_under hd hctx he
           have hctx' : CtxOk ((x, t) :: Γ) :=
             .cons (Ty.under_mono hty1.1 (Nat.le_succ _)) hty1.2.1 hctx
           have ih2 := ihS hrest hctx' (.cons hv1 (henv.weaken ext1)) hst1 (hstack.weaken ext1)
             (hslive.frame hfr1) (hbstack.weaken ext1) (hbslive.frame hfr1) hinner
-            (fun l hl => by
-              have := hscope l hl
-              simp
-              omega)
+            (fun l hl => Nat.lt_succ_of_lt (hnames l hl))
             hhave
             (fun l hl => (hal l hl).frame hfr1)
           exact PostOpen.rebase hst1 hfr1 hev1 hmay1 ih2
@@ -1278,7 +1369,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           simp only [setup, bind, Except.bind, hev]
           rcases hva with ⟨o, rfl, ho⟩ | hva
           · simp only [Val.stopOf]
-            exact PostOpen.failed hst1 hfr1 hev1 hmay1 ((ho.mono fun _ h => hsubra _ h).remask masked_app)
+            exact PostOpen.failed hst1 hfr1 hev1 hmay1 ((ho.mono fun _ h _ => hsubra _ h).remask masked_app)
           simp only [hva.stopOf]
           refine PostOpen.rebase hst1 hfr1 hev1 hmay1 ?_
           have hal1 : ∀ l, Elem.res (.free l) ∈ allowed → Live s1.store (η l) :=
@@ -1303,7 +1394,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             · -- The inner dyn handler ended before its `provide`: so does this one, in the same
               -- way, and what was acquired is left to release.
               dsimp only
-              exact ihO'.none_iface (fun _ h => hsubq _ h) masked_app
+              exact ihO'.none_iface (fun _ h _ => hsubq _ h) masked_app
             obtain ⟨ext2, evs2, hst2, hp2, hevs2, hmay2, hmain2, _⟩ := ihO'
             obtain ⟨ctin, hctin, hctini⟩ := hmain2 idin rfl
             dsimp only
@@ -1349,13 +1440,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                 obtain ⟨l, hl, hη⟩ := hinner x' j hm
                 exact ⟨l, List.mem_append.mpr (.inl hl), by
                   simp [Place.set, Nat.ne_of_lt (hscope l hl), hη]⟩)
-              (fun l hl => by
-                rcases List.mem_append.mp hl with h | h
-                · have := hscope l h
-                  simp
-                  omega
-                · simp at h
-                  simp [h])
+              (names_push hnames)
               (fun x' hx' => by
                 rcases List.mem_append.mp hx' with h | h
                 · exact hhave x' h
@@ -1373,7 +1458,9 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                 by simpa [List.append_assoc] using hp2.append hp3,
                 by simp [hevs3, hevs2, List.append_assoc], ?_,
                 by simpa [List.append_assoc] using hct3,
-                fun o' ho' => (hstop3 o' ho').mono (fun _ h => err_drop rfl h)⟩
+                fun o' ho' => by
+                simpa [List.append_assoc] using (hstop3 o' ho').mono
+                  (fun _ h he => err_drop rfl (set_below hnames) h he)⟩
               intro ev hmem
               rcases List.mem_append.mp hmem with h | h
               · exact hmay2 ev h
@@ -1396,7 +1483,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           simp only [setup, bind, Except.bind, hev]
           rcases hv1 with ⟨o, rfl, ho⟩ | hv1
           · dsimp only
-            exact PostOpen.failed hst1 hfr1 hev1 hmay1 ((ho.mono fun _ h => hsubr _ h).remask masked_app)
+            exact PostOpen.failed hst1 hfr1 hev1 hmay1 ((ho.mono fun _ h _ => hsubr _ h).remask masked_app)
           simp only [Ty.placed] at hv1
           obtain ⟨n, rfl⟩ := hv1.int_inv
           dsimp only
@@ -1406,10 +1493,10 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           -- The branch that is taken ends with its own `provide`.
           split
           · exact ihS ha hctx (henv.weaken ext1) hst1 (hstack.weaken ext1)
-              (hslive.frame hfr1) (hbstack.weaken ext1) (hbslive.frame hfr1) hinner hscope hhave
+              (hslive.frame hfr1) (hbstack.weaken ext1) (hbslive.frame hfr1) hinner hnames hhave
               hal1
           · exact ihS hb hctx (henv.weaken ext1) hst1 (hstack.weaken ext1)
-              (hslive.frame hfr1) (hbstack.weaken ext1) (hbslive.frame hfr1) hinner hscope hhave
+              (hslive.frame hfr1) (hbstack.weaken ext1) (hbslive.frame hfr1) hinner hnames hhave
               hal1
       | withBy e x rest =>
         -- The resource that `x` holds answers `e` by name for everything inside: it goes in
@@ -1436,9 +1523,9 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             · obtain ⟨l, hl, hη⟩ := hinner x' j h
               exact ⟨l, List.mem_append.mpr (.inl hl), hη⟩)
           (fun l hl => by
-            rcases List.mem_append.mp hl with h | h
-            · exact hscope l h
-            · simp at h)
+            rcases rnames_append.mp hl with h | h
+            · exact hnames l h
+            · simp [rnames] at h)
           (fun x' hx' => by
             rcases List.mem_append.mp hx' with h | h
             · exact (hhave x' h).cons _
@@ -1449,17 +1536,18 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             rcases List.mem_append.mp hl with h | h
             · exact hal l h
             · simp at h)
-        exact ih.mono (fun _ h => err_drop rfl h)
+        exact ih.mono (fun _ h he => err_drop rfl (fun _ _ => rfl) h he)
       | fail tag =>
         -- The error is one that the dyn handler declares.
         rw [SetupOk] at hok
         simp only [setup, pure, Except.pure]
         exact PostOpen.failed (ext := []) (evs := []) (by simpa using hstore) (Frame.refl _)
-          (by simp) (by simp) (show StopOk _ _ _ (.err tag) from err_mem_rplaced.mpr hok)
+          (by simp) (by simp) (show StopOk _ _ _ _ _ (.err tag .unit) from
+            ⟨err_mem_rplaced.mpr hok.2, by simp [Decls.errTy, hok.1, Ty.withSet, HasTy.unit]⟩)
       | panic =>
         simp only [setup, pure, Except.pure]
         exact PostOpen.failed (ext := []) (evs := []) (by simpa using hstore) (Frame.refl _)
-          (by simp) (by simp) (show StopOk _ _ _ .defect from trivial)
+          (by simp) (by simp) (show StopOk _ _ _ _ _ .defect from trivial)
       | withState x a e rest =>
         obtain ⟨t, r, he, hr, hc, hsub, hrest⟩ := SetupOk.withState_iff.mp hok
         obtain ⟨hau, haw⟩ := content_under hctx hc
@@ -1480,7 +1568,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           rcases hv1 with ⟨o, rfl, ho⟩ | hv1
           · simp only [Val.stopOf]
             exact PostOpen.failed hst1 hfr1 hev1 hmay1
-              ((ho.mono fun _ h => hsubr _ h).remask masked_app)
+              ((ho.mono fun _ h _ => hsubr _ h).remask masked_app)
           simp only [hv1.stopOf]
           refine PostOpen.rebase hst1 hfr1 hev1 hmay1 ?_
           have hal1 : ∀ l, Elem.res (.free l) ∈ allowed → Live s1.store (η l) :=
@@ -1500,13 +1588,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               obtain ⟨l, hl, hη⟩ := hinner x' j hm
               exact ⟨l, List.mem_append.mpr (.inl hl), by
                 simp [Place.set, Nat.ne_of_lt (hscope l hl), hη]⟩)
-            (fun l hl => by
-              rcases List.mem_append.mp hl with h | h
-              · have := hscope l h
-                simp
-                omega
-              · simp at h
-                simp [h])
+            (names_push hnames)
             (fun x' h => by
               rcases List.mem_append.mp h with h | h
               · exact hhave x' h
@@ -1547,7 +1629,9 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               by simpa [List.append_assoc] using hst3,
               by simpa [List.append_assoc] using hpA.append hp3, hevs3,
               fun ev hm => hmay3 ev hm, by simpa [List.append_assoc] using hct3,
-              fun o' ho' => (hstop3 o' ho').mono (fun _ h => err_drop rfl h)⟩
+              fun o' ho' => by
+                simpa [List.append_assoc] using (hstop3 o' ho').mono
+                  (fun _ h he => err_drop rfl (set_below hnames) h he)⟩
       | withBind x e rest =>
         obtain ⟨hnres, he, hrest⟩ := SetupOk.withBind_iff.mp hok
         simp only [setup]
@@ -1555,15 +1639,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           .cons (by intro l hl; simp at hl; omega) (by intro j hj; simp at hj) hctx
         have hxty : ∀ id, (Ty.res e [.free Γ.length]).placed (η.set Γ.length id)
             = .res e [.free id] := fun id => by simp [Ty.placed, Reg.placed, Place.set]
-        have hscope' : ∀ l, Elem.res (.free l) ∈ allowed ++ [Elem.res (.free Γ.length)] →
-            l < ((x, Ty.res e [.free Γ.length]) :: Γ).length := by
-          intro l hl
-          rcases List.mem_append.mp hl with h | h
-          · have := hscope l h
-            simp
-            omega
-          · simp at h
-            simp [h]
+        have hscope' := names_push hnames
         -- What the rest may use: the identity, or what the setup may use.
         have hsplit : ∀ id l, Elem.res (.free l) ∈ allowed ++ [Elem.res (.free Γ.length)] →
             (η.set Γ.length id) l = id ∨
@@ -1610,7 +1686,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                   exact hlv
                 · rw [hp]
                   exact hal l h)
-            exact ih.mono (fun _ h => err_drop rfl h)
+            exact ih.mono (fun _ h he => err_drop rfl (set_below hnames) h he)
         | none =>
           -- The host provides the effect: the identity is a cell of its own, which ends after
           -- the resource that is provided. No provider answers it here, so the entry does.
@@ -1668,7 +1744,9 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               by simpa [List.append_assoc] using hst3,
               by simpa [List.append_assoc] using hpA.append hp3, hevs3,
               fun ev hm => hmay3 ev hm, by simpa [List.append_assoc] using hct3,
-              fun o' ho' => (hstop3 o' ho').mono (fun _ h => err_drop rfl h)⟩
+              fun o' ho' => by
+                simpa [List.append_assoc] using (hstop3 o' ho').mono
+                  (fun _ h he => err_drop rfl (set_below hnames) h he)⟩
     -- Acquiring.
     · intro Δ env Γ η hs acq va ta iface racq s henv hacq hva hstore hstack hslive hI hlive
       rcases resolve_ok hd henv hstore hstack hslive hacq hva hI hlive with ⟨evo, hres, hev⟩ |
@@ -1689,7 +1767,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
         simp only [openRes, hres]
         -- An error of its init is one that acquiring declares.
         exact ((ihS hbody hctx' henv' hstore hstack' hslive' hostack hoslive hinner' hscope' hhave'
-          hlive').remask hmask).mono (fun tag h => err_mem_rplaced.mpr (herr' tag (err_mem_rplaced.mp h)))
+          hlive').remask hmask).mono herr'
     -- Releasing.
     · intro Δ σ0 s ids hstore hpend
       cases ids with
@@ -1755,11 +1833,11 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             -- E4007: the E of a release is empty, so the block does not end with an error.
             -- And it is not interrupted: a release is running (`[task.interrupt]`).
             obtain ⟨f, hf⟩ : ∃ f, releaseFlag vf = .ok f := releaseFlag_ok
-              (fun tag hvt => by
+              (fun tag w hvt => by
                 rcases hvf with ⟨o, ho1, ho2⟩ | hvf
                 · rw [hvt] at ho1
                   cases ho1
-                  have := body_err (fin_sub hsubf) (err_mem_rplaced.mp ho2)
+                  have := body_err (fin_sub hsubf) (err_mem_rplaced.mp ho2.1) rfl
                   simp at this
                 · rw [hvt] at hvf
                   cases hvf)
@@ -1820,12 +1898,13 @@ theorem closed_post {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
   have hnores : ∀ id, Elem.res (.free id) ∉ rplaced (fun l => l) r := by
     intro id hid
     obtain ⟨l, hl, _⟩ := free_mem_rplaced.mp hid
-    exact Nat.not_lt_zero _ ((infer_under hd .nil h).2.2.1 l hl)
+    exact Nat.not_lt_zero _ ((infer_under hd .nil h).2.2.1 l (rnames_iff.mpr (.inl hl)))
   -- The entry answers the effects in `r`, and only those.
   let M : List Name := r.filterMap fun el => match el with
     | .eff x => some x
     | .res _ => none
     | .err _ => none
+    | .carry .. => none
   have hM : ∀ x, x ∈ M ↔ Elem.eff x ∈ r := by
     intro x
     simp only [M, List.mem_filterMap]
@@ -1838,6 +1917,7 @@ theorem closed_post {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
         exact hel
       | res g => simp at h
       | err tag => simp at h
+      | carry t g => simp at h
     · intro h
       exact ⟨.eff x, h, rfl⟩
   exact ⟨M, hM, sound (M := M) hd fuel (Δ := []) (env := []) (Γ := []) (η := fun l => l)
@@ -2033,7 +2113,7 @@ theorem fails_closed {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
     | _ => True := by
   obtain ⟨M, hM, hs⟩ := closed_post hd h fuel k host
   have hout : outcome d [] e fuel k host
-      = (fun (x : Val × St) => x.1.stopOf) <$> eval d fuel [] [] e { intr := k, host := host } := rfl
+      = (fun (x : Val × St) => x.1.stopOf.map Stop.toEnd) <$> eval d fuel [] [] e { intr := k, host := host } := rfl
   rw [hout]
   cases hev : eval d fuel [] [] e { intr := k, host := host } with
   | error err => trivial
@@ -2041,14 +2121,13 @@ theorem fails_closed {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
     obtain ⟨v, s'⟩ := vs
     rw [hev] at hs
     obtain ⟨ext, evs, hv, _, _, _, _⟩ := hs
-    show match (some v.stopOf : Option (Option Stop)) with
-      | _ => _
+    skip
     rcases hv with ⟨o, rfl, ho⟩ | hv
     · cases o with
-      | err tag => exact err_mem_rplaced.mp ho
+      | err tag w => exact err_mem_rplaced.mp ho.1
       | defect => trivial
       | interrupted => exact (hM _).mp ho.1
     · have := hv.stopOf
-      simp only [Functor.map, Except.map, this]
+      simp only [Functor.map, Except.map, this, Option.map]
 
 end Emela

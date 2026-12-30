@@ -21,6 +21,7 @@ import Emela.Rule16
 import Emela.Rule17
 import Emela.Rule18
 import Emela.Rule19
+import Emela.Rule20
 import Emela.SoundDefs
 import Emela.SetLemmas
 import Emela.TyLemmas
