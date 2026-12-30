@@ -31,6 +31,9 @@ what really happens here.
 - A function passed to an external function is a callback: the host keeps it, and calls it after
   the program has ended (`[ext.boundary]`).
 
+What the host answers is in the state (`St.host`), and nothing is assumed of it. When the fuel runs
+out, `Err.fuel` has what had left the program by then.
+
 `Err.stuck` is what a checked program never reaches: an operation without an implementation, a
 value of the wrong kind, an error leaving a release, an interruption inside a release.
 -/
@@ -162,12 +165,18 @@ structure St where
   /-- The interruption that comes from outside, if one does: after how many more suspension
   points it arrives. `some 0`: it has arrived, and stays. -/
   intr : Option Nat := none
+  /-- The numbers that the host will answer with, the next one first: one for each answer, and `0`
+  when there are no more. Nothing is known of them. -/
+  host : List Int := []
 
 /-- An interruption has arrived. -/
 def St.arrived (s : St) : Bool := s.intr == some 0
 
 /-- A suspension point is passed. -/
 def St.wait (s : St) : St := { s with intr := s.intr.map Nat.pred }
+
+/-- The host has answered: its next answer is another one. -/
+def St.next (s : St) : St := { s with host := s.host.tail }
 
 def St.record (s : St) (ev : Event) : St := { s with events := s.events ++ [ev] }
 
@@ -186,7 +195,9 @@ def St.keep (s : St) (m : Name) (p : Ty) : Val → St
   | _ => s
 
 inductive Err where
-  | fuel
+  /-- The fuel ran out. `evs` is what had left the program by then, so that something is known of a
+  run that does not end. -/
+  | fuel (evs : List Event)
   /-- The run cannot go on: a checked program never gets here. -/
   | stuck (msg : String)
   /-- An operation on a released resource. -/
@@ -203,9 +214,11 @@ def givenEvent (g : Option Name) (id : Nat) (op : Name) : Event :=
   | none => .res id op
   | some e => .eff e op
 
-/-- A value for the result of an operation that the host answers. -/
-def Ty.someVal : Ty → Val
-  | .int => .int 0
+/-- What the host gives where a value of the type is expected, when `host` is what it will answer
+with (`St.host`): the result of an operation or an external function, or the argument of a
+callback. -/
+def Ty.answer (host : List Int) : Ty → Val
+  | .int => .int (host.headD 0)
   | _ => .unit
 
 /-- The member `op` of the resource at `id`: the interface of what it makes, and its body with
@@ -280,7 +293,7 @@ def bindStack (x : Option Name) (iface : Name) (id : Nat) (hs : Stack) : Stack :
 mutual
 
 def eval (d : Decls) : Nat → Env → Stack → Expr → St → Except Err (Val × St)
-  | 0, _, _, _, _ => throw .fuel
+  | 0, _, _, _, s => throw (.fuel s.events)
   | fuel + 1, env, hs, e, s =>
     match e with
     | .unit => pure (.unit, s)
@@ -299,7 +312,7 @@ def eval (d : Decls) : Nat → Env → Stack → Expr → St → Except Err (Val
         match findHandler eff hs with
         | none =>
           let sig ← orStuck (d.effOp eff op)
-          pure (sig.ret.someVal, s.record (.eff eff op))
+          pure (sig.ret.answer s.host, (s.record (.eff eff op)).next)
         | some (.mark, _) => throw (.stuck s!"{eff} has no operations")
         | some (.masked, _) => throw (.stuck s!"{eff} has no operations")
         | some (.cell id, _) =>
@@ -311,9 +324,9 @@ def eval (d : Decls) : Nat → Env → Stack → Expr → St → Except Err (Val
             match c.impl with
             | none =>
               let sig ← orStuck (d.resOp c.iface op)
-              pure (sig.ret.someVal, match c.given with
-                | some g => s.record (givenEvent g id op)
-                | none => s)
+              pure (sig.ret.answer s.host, match c.given with
+                | some g => (s.record (givenEvent g id op)).next
+                | none => s.next)
             | some ri =>
               match ri.ops.find? (·.op == op) with
               | none => throw (.stuck s!"a resource does not implement {op}")
@@ -332,9 +345,9 @@ def eval (d : Decls) : Nat → Env → Stack → Expr → St → Except Err (Val
               match c.impl with
               | none =>
                 let sig ← orStuck (d.resOp c.iface op)
-                pure (sig.ret.someVal, match c.given with
-                  | some g => s.record (givenEvent g id op)
-                  | none => s)
+                pure (sig.ret.answer s.host, match c.given with
+                  | some g => (s.record (givenEvent g id op)).next
+                  | none => s.next)
               | some ri =>
                 match ri.ops.find? (·.op == op) with
                 | none => throw (.stuck s!"a resource does not implement {op}")
@@ -364,7 +377,7 @@ def eval (d : Decls) : Nat → Env → Stack → Expr → St → Except Err (Val
         -- `[task.interrupt]`: a `suspend fn` is a suspension point. An interruption that has
         -- arrived takes effect there, unless a release is running.
         if xd.suspend && s.arrived && !masked hs then pure (.stop .interrupted, s)
-        else pure (xd.ret.someVal, if xd.suspend then s.wait else s)
+        else pure (xd.ret.answer s.host, (if xd.suspend then s.wait else s).next)
     | .withBy e x body =>
       match env.lookup x with
       | some (.res id) => eval d fuel env ((e, .cell id) :: hs) body s
@@ -418,7 +431,7 @@ withs around that point acquired, the innermost first: they are released in that
 the one provided. -/
 def setup (d : Decls) :
     Nat → Stack → Stack → Name → Env → Setup → St → Except Err (Opened × List Nat × St)
-  | 0, _, _, _, _, _, _ => throw .fuel
+  | 0, _, _, _, _, _, s => throw (.fuel s.events)
   | fuel + 1, hs, inner, iface, env, b, s =>
     match b with
     | .provide ops fin opens =>
@@ -474,7 +487,7 @@ def setup (d : Decls) :
 of the resources to release after it. -/
 def openRes (d : Decls) :
     Nat → Stack → Env → Acq → Val → St → Except Err (Opened × List Nat × St)
-  | 0, _, _, _, _, _ => throw .fuel
+  | 0, _, _, _, _, s => throw (.fuel s.events)
   | fuel + 1, hs, env, acq, va, s =>
     match resolve d hs env s.store acq with
     | .error err => .error err
@@ -493,7 +506,7 @@ the block is done. A release block does not end with an error (E4007). When one 
 defect, the rest is released all the same; the result says whether one did (`[dyn.defect]`). -/
 def finish (d : Decls) : Nat → List Nat → St → Except Err (Bool × St)
   | _, [], s => pure (false, s)
-  | 0, _ :: _, _ => throw .fuel
+  | 0, _ :: _, s => throw (.fuel s.events)
   | fuel + 1, id :: rest, s =>
     match s.store[id]? with
     | none => throw (.stuck "no such resource")
@@ -522,7 +535,7 @@ one ends the program, and the rest are not called (`[cmd.build]`). A callback
 of an external function of a module runs as the host's call into that module: the External of
 the module is removed there (`[effect.external]`). -/
 def drain (d : Decls) : Nat → Nat → St → Except Err St
-  | 0, _, _ => throw .fuel
+  | 0, _, s => throw (.fuel s.events)
   | fuel + 1, i, s =>
     match s.store[i]? with
     | none => pure s
@@ -530,7 +543,7 @@ def drain (d : Decls) : Nat → Nat → St → Except Err St
       match c.cb with
       | none => drain d fuel (i + 1) s
       | some (m, x, p, body) => do
-        let (v, s) ← eval d fuel ((x, p.someVal) :: c.env) [(m, .mark)] body s
+        let (v, s) ← eval d fuel ((x, p.answer s.host) :: c.env) [(m, .mark)] body s.next
         if v.isDefect then pure s else drain d fuel (i + 1) s
 
 /-- What the host does after a program that ended with `v`: it calls the callbacks it kept, but
@@ -549,26 +562,34 @@ def given (Γ : Ctx) : Env × St :=
       { st with store := st.store.push { iface := iface, given := some none } })
 
 /-- Runs `e`, with no handler around it, and then the callbacks that the host kept. Gives what
-left the program, and the resources at the end. -/
-def run (d : Decls) (Γ : Ctx) (e : Expr) (fuel : Nat := 1000) (intr : Option Nat := none) :
-    Except Err (List Event × Array Cell) :=
+left the program, and the resources at the end. `intr` is when an interruption arrives, and `host`
+what the host answers with. -/
+def run (d : Decls) (Γ : Ctx) (e : Expr) (fuel : Nat := 1000) (intr : Option Nat := none)
+    (host : List Int := []) : Except Err (List Event × Array Cell) :=
   let (env, st) := given Γ
-  match eval d fuel env [] e { st with intr := intr } with
+  match eval d fuel env [] e { st with intr := intr, host := host } with
   | .error err => .error err
   | .ok (v, s) =>
     match callbacks d fuel v s with
     | .error err => .error err
     | .ok s => .ok (s.events, s.store)
 
+/-- What a run let out of the program, also when its fuel ran out before it ended. -/
+def seen : Except Err (List Event × Array Cell) → List Event
+  | .ok (evs, _) => evs
+  | .error (.fuel evs) => evs
+  | .error _ => []
+
 /-- How the run of `e` ended: with a value, or with an error or a defect that nothing took. -/
-def outcome (d : Decls) (Γ : Ctx) (e : Expr) (fuel : Nat := 1000) (intr : Option Nat := none) :
-    Except Err (Option Stop) :=
+def outcome (d : Decls) (Γ : Ctx) (e : Expr) (fuel : Nat := 1000) (intr : Option Nat := none)
+    (host : List Int := []) : Except Err (Option Stop) :=
   let (env, st) := given Γ
-  (fun (v, _) => v.stopOf) <$> eval d fuel env [] e { st with intr := intr }
+  (fun (v, _) => v.stopOf) <$> eval d fuel env [] e { st with intr := intr, host := host }
 
 /-- Whether the run of `e` ended with an error that is not in `r`. -/
-def errOutside (d : Decls) (Γ : Ctx) (e : Expr) (r : RSet) : Bool :=
-  match outcome d Γ e with
+def errOutside (d : Decls) (Γ : Ctx) (e : Expr) (r : RSet) (host : List Int := []) :
+    Bool :=
+  match outcome d Γ e 1000 none host with
   | .ok (some (.err tag)) => !r.contains (.err tag)
   | _ => false
 

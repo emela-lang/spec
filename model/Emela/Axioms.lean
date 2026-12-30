@@ -24,6 +24,9 @@ run_cmd do
 /-- info: 'Emela.sound_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Emela.sound_program
 
+/-- info: 'Emela.seen_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Emela.seen_sound
+
 /-- info: 'Emela.sound_main' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Emela.sound_main
 

@@ -406,7 +406,7 @@ def usesAfterRelease (e : Expr) : Bool :=
 /-- Whether running `e` did not end within the fuel. -/
 def runsOut (e : Expr) : Bool :=
   match run decls Γ e with
-  | .error .fuel => true
+  | .error (.fuel _) => true
   | _ => false
 
 /-- The property the rules are tested against, for one program. If the program checks and its run
@@ -415,16 +415,17 @@ ends:
 - everything that left the program is in its R;
 - every resource it acquired was released;
 - if it ended with an error, the error is in its E.
-A program that does not check, or whose run does not end, says nothing. -/
-def holds (e : Expr) : Bool :=
+Of a run that does not end, what left it within the fuel is in its R. A program that does not check
+says nothing. `host` is what the host answers with. -/
+def holds (e : Expr) (host : List Int := []) : Bool :=
   match infer decls Γ e with
   | .error _ => true
   | .ok (_, r) =>
-    match run decls Γ e with
+    match run decls Γ e 1000 none host with
     | .ok (evs, store) =>
       evs.all (fun ev => r.contains (Event.elem ev)) && store.all (fun c => c.given == some none || c.released)
-        && !errOutside decls Γ e r
-    | .error .fuel => true
+        && !errOutside decls Γ e r host
+    | .error (.fuel evs) => evs.all fun ev => r.contains (Event.elem ev)
     | .error _ => false
 
 def reaches (e : Expr) : Bool :=

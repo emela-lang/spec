@@ -92,17 +92,17 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
   | zero =>
     refine ⟨?_, ?_, ?_, ?_⟩
     · intro Δ env Γ η hs e t r s _ _ _ _ _ _ _ _
-      simp [eval, throw, throwThe, MonadExceptOf.throw, Post]
+      simp [eval, throw, throwThe, MonadExceptOf.throw, Post, Cut.here]
     · intro Δ env Γ η hs inner iface allowed body s _ _ _ _ _ _ _ _ _ _ _ _
-      simp [setup, throw, throwThe, MonadExceptOf.throw, PostOpen]
+      simp [setup, throw, throwThe, MonadExceptOf.throw, PostOpen, Cut.here]
     · intro Δ env Γ η hs acq va ta iface racq s _ _ _ _ _ _ _ _
-      simp [openRes, throw, throwThe, MonadExceptOf.throw, PostOpen]
+      simp [openRes, throw, throwThe, MonadExceptOf.throw, PostOpen, Cut.here]
     · intro Δ σ0 s ids hstore hpend
       cases ids with
       | nil =>
         simp only [finish, pure, Except.pure]
         exact ⟨[], [], by simpa using hstore, hpend.nil_frame, by simp, by simp⟩
-      | cons cid rest => simp [finish, throw, throwThe, MonadExceptOf.throw, PostFin]
+      | cons cid rest => simp [finish, throw, throwThe, MonadExceptOf.throw, PostFin, Cut.here]
   | succ fuel ih =>
     obtain ⟨ihE, ihS, ihO, ihF⟩ := ih
     refine ⟨?_, ?_, ?_, ?_⟩
@@ -231,8 +231,8 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           rw [Ty.simple_placed hret]
           cases hfh : findHandler eff hs with
           | none =>
-            simp only [h0, orStuck, pure, Except.pure, St.record]
-            refine Post.ok (evs := [.eff eff op]) hst1 (HasTy.someVal hret) ?_
+            simp only [h0, orStuck, pure, Except.pure]
+            refine Post.ok (evs := [.eff eff op]) hst1 (HasTy.answer hret) ?_
             intro ev hm
             simp at hm
             subst hm
@@ -256,10 +256,10 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                 have hres : d.resOp c.iface op = .ok sig := by rw [hcok.iface, hci]; exact h0
                 simp only [hres, orStuck, pure, Except.pure]
                 cases hg : c.given with
-                | none => exact Post.val hst1 (HasTy.someVal hret)
+                | none => exact Post.ok (evs := []) hst1 (HasTy.answer hret) (by simp) rfl (by simp [St.next])
                 | some g =>
-                  dsimp only [St.record]
-                  refine Post.ok (evs := [givenEvent g id op]) hst1 (HasTy.someVal hret) ?_
+                  dsimp only
+                  refine Post.ok (evs := [givenEvent g id op]) hst1 (HasTy.answer hret) ?_
                   intro ev hm
                   simp at hm
                   subst hm
@@ -339,10 +339,10 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               have hres : d.resOp c.iface op = .ok sig := by rw [hcok.iface, hci]; exact h1
               simp only [hres, orStuck, pure, Except.pure]
               cases hg : c.given with
-              | none => exact Post.val hst1 (HasTy.someVal hret)
+              | none => exact Post.ok (evs := []) hst1 (HasTy.answer hret) (by simp) rfl (by simp [St.next])
               | some g =>
-                dsimp only [St.record]
-                refine Post.ok (evs := [givenEvent g id op]) hst1 (HasTy.someVal hret) ?_
+                dsimp only
+                refine Post.ok (evs := [givenEvent g id op]) hst1 (HasTy.answer hret) ?_
                 intro ev hm
                 simp at hm
                 subst hm
@@ -581,10 +581,10 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             exact ⟨extc, _, .inl ⟨_, rfl, hAM, hmask⟩, hstc, hfrc, by rw [← hevc], hevok⟩
           · cases hsus : xd.suspend with
             | false =>
-              exact ⟨extc, _, .inr ((HasTy.someVal hret).weaken _), hstc, hfrc,
+              exact ⟨extc, _, .inr ((HasTy.answer hret).weaken _), hstc, hfrc,
                 by rw [← hevc]; rfl, hevok⟩
             | true =>
-              exact ⟨extc, _, .inr ((HasTy.someVal hret).weaken _), hstc, hfrc,
+              exact ⟨extc, _, .inr ((HasTy.answer hret).weaken _), hstc, hfrc,
                 by rw [← hevc]; rfl, hevok⟩
       | withBy e x body =>
         obtain ⟨set, rb, hx, hplain, hb, rfl⟩ := infer_withBy_inv hinfer
@@ -857,9 +857,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           cases hop : openRes d fuel hs env acq va s0 with
           | error err =>
             rw [hop] at ihO'
-            have := ihO'.fuel
-            subst this
-            trivial
+            exact ihO'
           | ok r1 =>
             obtain ⟨oid, fins, s1⟩ := r1
             rw [hop] at ihO'
@@ -879,9 +877,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               cases hfin : finish d fuel fins s1 with
               | error err =>
                 rw [hfin] at ihF'
-                have := ihF'.fuel
-                subst this
-                trivial
+                exact Cut.rebase hevs1 hmay1 ihF'
               | ok r3 =>
                 obtain ⟨b3, s3⟩ := r3
                 rw [hfin] at ihF'
@@ -983,7 +979,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             cases hevb : eval d fuel (bindEnv x id env) (bindStack x iface id hs) body s1 with
             | error err =>
               rw [hevb] at ihb
-              exact ihb.error
+              exact Cut.rebase hevs1 hmay1 ihb.error
             | ok vsb =>
               obtain ⟨v, s2⟩ := vsb
               rw [hevb] at ihb
@@ -1000,9 +996,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               cases hfin : finish d fuel (id :: fins) s2 with
               | error err =>
                 rw [hfin] at ihF'
-                have := ihF'.fuel
-                subst this
-                trivial
+                exact Cut.rebase hevs1 hmay1 (Cut.rebase hevs2 hmay2 ihF')
               | ok r3 =>
                 obtain ⟨b3, s3⟩ := r3
                 rw [hfin] at ihF'
@@ -1085,9 +1079,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
         | error err =>
           rw [hev] at ih1
           simp only [setup, bind, Except.bind, hev]
-          have := ih1.fuel
-          subst this
-          trivial
+          exact ih1
         | ok vs =>
           obtain ⟨v1, s1⟩ := vs
           rw [hev] at ih1
@@ -1121,9 +1113,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
         | error err =>
           rw [hev] at ih1
           simp only [setup, bind, Except.bind, hev]
-          have := ih1.fuel
-          subst this
-          trivial
+          exact ih1
         | ok vs =>
           obtain ⟨va, s1⟩ := vs
           rw [hev] at ih1
@@ -1148,9 +1138,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           cases hop : openRes d fuel (inner ++ hs) env acq va s1 with
           | error err =>
             rw [hop] at ihO'
-            have := ihO'.fuel
-            subst this
-            trivial
+            exact ihO'
           | ok r2 =>
             obtain ⟨oin, finsIn, s2⟩ := r2
             rw [hop] at ihO'
@@ -1219,9 +1207,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             cases hset : setup d fuel hs inner iface ((x, .res idin) :: env) rest s2 with
             | error err =>
               rw [hset] at ihS'
-              have := ihS'.fuel
-              subst this
-              trivial
+              exact Cut.rebase hevs2 hmay2 ihS'
             | ok r3 =>
               obtain ⟨o, fins, s3⟩ := r3
               rw [hset] at ihS'
@@ -1245,9 +1231,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
         | error err =>
           rw [hev] at ih1
           simp only [setup, bind, Except.bind, hev]
-          have := ih1.fuel
-          subst this
-          trivial
+          exact ih1
         | ok vs =>
           obtain ⟨v1, s1⟩ := vs
           rw [hev] at ih1
@@ -1414,9 +1398,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               (s.alloc { iface := e, given := some (some e) }) with
           | error err =>
             rw [hset] at ih
-            have := ih.fuel
-            subst this
-            trivial
+            exact ih
           | ok r3 =>
             obtain ⟨o, fins, s3⟩ := r3
             rw [hset] at ih
@@ -1519,9 +1501,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               ((maskName, .masked) :: (c.inner ++ c.base)) ri.fin s with
           | error err =>
             rw [hev] at ihE'
-            have := ihE'.fuel
-            subst this
-            trivial
+            exact ihE'
           | ok vs =>
             obtain ⟨vf, s2⟩ := vs
             rw [hev] at ihE'
@@ -1552,9 +1532,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             cases hfin2 : finish d fuel rest (s2.release cid) with
             | error err =>
               rw [hfin2] at ihF'
-              have := ihF'.fuel
-              subst this
-              trivial
+              exact Cut.rebase hevs2 hmay2 ihF'
             | ok r3 =>
               obtain ⟨b3, s3⟩ := r3
               rw [hfin2] at ihF'
@@ -1588,10 +1566,11 @@ theorem sound {d : Decls} (hd : DeclsOk d) (fuel : Nat) : SoundEval d M fuel :=
 /-- A program that checks in the empty context, run with no provider around it, when the entry
 answers the effects in its R and only those. -/
 theorem closed_post {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
-    (h : infer d [] e = .ok (t, r)) (fuel : Nat) (k : Option Nat) :
+    (h : infer d [] e = .ok (t, r)) (fuel : Nat) (k : Option Nat)
+    (host : List Int) :
     ∃ M : List Name, (∀ x, x ∈ M ↔ Elem.eff x ∈ r) ∧
-      Post d M [] { intr := k } (t.placed fun l => l) (rplaced (fun l => l) r) false
-        (eval d fuel [] [] e { intr := k }) := by
+      Post d M [] { intr := k, host := host } (t.placed fun l => l) (rplaced (fun l => l) r) false
+        (eval d fuel [] [] e { intr := k, host := host }) := by
   have hnores : ∀ id, Elem.res (.free id) ∉ rplaced (fun l => l) r := by
     intro id hid
     obtain ⟨l, hl, _⟩ := free_mem_rplaced.mp hid
@@ -1616,7 +1595,7 @@ theorem closed_post {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
     · intro h
       exact ⟨.eff x, h, rfl⟩
   exact ⟨M, hM, sound (M := M) hd fuel (Δ := []) (env := []) (Γ := []) (η := fun l => l)
-    (hs := []) (s := { intr := k }) .nil .nil ⟨rfl, fun id c ct hc _ => by simp at hc⟩
+    (hs := []) (s := { intr := k, host := host }) .nil .nil ⟨rfl, fun id c ct hc _ => by simp at hc⟩
     ⟨(fun _ _ hp => by cases hp), (fun _ _ hp => by cases hp), (fun _ _ hp => by cases hp),
       (fun _ hp => by cases hp), (fun _ hp => by cases hp)⟩ (fun _ _ hp => by cases hp) h
     (fun x hx => .inr ((hM x).mpr hx))
@@ -1629,15 +1608,14 @@ entry answers. -/
 theorem drain_ok {d : Decls} (hd : DeclsOk d) : ∀ (fuel i : Nat) {Δ : StoreTy} {s : St},
     StoreOk d M Δ s.store →
     match drain d fuel i s with
-    | .error .fuel => True
-    | .error _ => False
+    | .error err => Cut M s err
     | .ok s' => ∃ ext evs, StoreOk d M (Δ ++ ext) s'.store ∧ Frame s.store s'.store ∧
         s'.events = s.events ++ evs ∧ ∀ ev, ev ∈ evs → EvOk M ev := by
   intro fuel
   induction fuel with
   | zero =>
     intro i Δ s _
-    simp [drain, throw, throwThe, MonadExceptOf.throw]
+    simp [drain, throw, throwThe, MonadExceptOf.throw, Cut.here]
   | succ fuel ih =>
     intro i Δ s hst
     simp only [drain]
@@ -1657,15 +1635,15 @@ theorem drain_ok {d : Decls} (hd : DeclsOk d) : ∀ (fuel i : Nat) {Δ : StoreTy
         obtain ⟨hext, hnh, hps, u, r, hbody, hr⟩ := hcok.cbOk m x p body hcb
         have hctx : CtxOk ((x, p) :: ct.ctx) :=
           .cons (Ty.simple_under hps) (Ty.simple_wf hps) hcok.ctx
-        have henv : EnvTy d Δ ((x, p.someVal) :: c.env) ((x, p) :: ct.ctx) ct.place :=
-          .cons (by rw [Ty.simple_placed hps]; exact HasTy.someVal hps) hcok.env
+        have henv : EnvTy d Δ ((x, p.answer s.host) :: c.env) ((x, p) :: ct.ctx) ct.place :=
+          .cons (by rw [Ty.simple_placed hps]; exact HasTy.answer hps) hcok.env
         -- The host's call into the module: the mark of the module, and nothing else.
         have hstk : StackOk d Δ [(m, .mark)] :=
           StackOk.push_mark ⟨fun _ _ h => (by cases h), fun _ _ h => (by cases h),
             fun _ _ h => (by cases h), fun _ h => (by cases h), fun _ h => (by cases h)⟩ hext hnh
         have hsl : StackLive s.store [(m, .mark)] :=
           StackLive.push_mark (fun _ _ h => by cases h)
-        have hpost := sound (M := M) hd fuel hctx henv hst hstk hsl hbody
+        have hpost := sound (M := M) hd fuel (s := s.next) hctx henv hst hstk hsl hbody
           (fun e he => by
             obtain ⟨e', he', hor⟩ := hr _ he
             cases he'
@@ -1676,13 +1654,11 @@ theorem drain_ok {d : Decls} (hd : DeclsOk d) : ∀ (fuel i : Nat) {Δ : StoreTy
             obtain ⟨l, hl, _⟩ := free_mem_rplaced.mp hid
             obtain ⟨e', he', _⟩ := hr _ hl
             cases he')
-        cases hev : eval d fuel ((x, p.someVal) :: c.env) [(m, .mark)] body s with
+        cases hev : eval d fuel ((x, p.answer s.host) :: c.env) [(m, .mark)] body s.next with
         | error err =>
           rw [hev] at hpost
           simp only [bind, Except.bind]
-          have := hpost.fuel
-          subst this
-          trivial
+          exact hpost
         | ok vs =>
           obtain ⟨v, s1⟩ := vs
           rw [hev] at hpost
@@ -1696,15 +1672,12 @@ theorem drain_ok {d : Decls} (hd : DeclsOk d) : ∀ (fuel i : Nat) {Δ : StoreTy
           cases hdr : drain d fuel (i + 1) s1 with
           | error err =>
             rw [hdr] at ih'
-            cases err with
-            | fuel => trivial
-            | stuck msg => exact ih'.elim
-            | released id op => exact ih'.elim
+            exact Cut.rebase hev1 hmay1 ih'
           | ok s2 =>
             rw [hdr] at ih'
             obtain ⟨ext2, evs2, hst2, hfr2, hev2, hmay2⟩ := ih'
             refine ⟨ext1 ++ ext2, evs1 ++ evs2, by simpa [List.append_assoc] using hst2,
-              hfr1.trans hfr2, by simp [hev2, hev1, List.append_assoc], ?_⟩
+              hfr1.trans hfr2, by simp [hev2, hev1, St.next, List.append_assoc], ?_⟩
             intro ev hm
             rcases List.mem_append.mp hm with h | h
             · exact hmay1 ev h
@@ -1713,8 +1686,7 @@ theorem drain_ok {d : Decls} (hd : DeclsOk d) : ∀ (fuel i : Nat) {Δ : StoreTy
 theorem callbacks_ok {d : Decls} (hd : DeclsOk d) (fuel : Nat) (v : Val) {Δ : StoreTy} {s : St}
     (hst : StoreOk d M Δ s.store) :
     match callbacks d fuel v s with
-    | .error .fuel => True
-    | .error _ => False
+    | .error err => Cut M s err
     | .ok s' => ∃ ext evs, StoreOk d M (Δ ++ ext) s'.store ∧ Frame s.store s'.store ∧
         s'.events = s.events ++ evs ∧ ∀ ev, ev ∈ evs → EvOk M ev := by
   unfold callbacks
@@ -1725,33 +1697,42 @@ theorem callbacks_ok {d : Decls} (hd : DeclsOk d) (fuel : Nat) (v : Val) {Δ : S
     exact drain_ok hd fuel 0 hst
 
 /-- A program that checks in the empty context, with effect set `r`, and is run with no provider
-around it. Unless the fuel runs out, it ends: it does not get stuck, and it does not use a
-released resource. Every operation that reached the host is an operation of an effect in `r`, and
-every resource it acquired is released.
+around it. Whatever the host answers with, it does not get stuck, and it does not use a released
+resource. Every operation that reached the host is an operation of an effect in `r`, also when the
+fuel runs out before the program ends. Unless it does, every resource it acquired is released.
 
 So a `main` whose R has only what the entry gives reaches the host only through that. -/
 theorem sound_closed {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
-    (h : infer d [] e = .ok (t, r)) (fuel : Nat) (k : Option Nat) :
-    match run d [] e fuel k with
-    | .error .fuel => True
+    (h : infer d [] e = .ok (t, r)) (fuel : Nat) (k : Option Nat)
+    (host : List Int) :
+    match run d [] e fuel k host with
+    | .error (.fuel evs) => ∀ ev, ev ∈ evs → ∃ f op, ev = .eff f op ∧ Elem.eff f ∈ r
     | .error _ => False
     | .ok (evs, store) =>
       (∀ ev, ev ∈ evs → ∃ f op, ev = .eff f op ∧ Elem.eff f ∈ r) ∧
       ∀ (id : Nat) (c : Cell), store[id]? = some c → c.released = true := by
-  obtain ⟨M, hM, hs⟩ := closed_post hd h fuel k
-  have hrun : run d [] e fuel k
-      = (match eval d fuel [] [] e { intr := k } with
+  obtain ⟨M, hM, hs⟩ := closed_post hd h fuel k host
+  have hrun : run d [] e fuel k host
+      = (match eval d fuel [] [] e { intr := k, host := host } with
         | .error err => .error err
         | .ok (v, s) =>
           match callbacks d fuel v s with
           | .error err => .error err
           | .ok s => .ok (s.events, s.store)) := rfl
   rw [hrun]
-  cases hev : eval d fuel [] [] e { intr := k } with
+  -- What the entry answers is in `r`.
+  have hin : ∀ ev, EvOk M ev → ∃ f op, ev = .eff f op ∧ Elem.eff f ∈ r := by
+    intro ev hok
+    cases ev with
+    | eff f op => exact ⟨f, op, rfl, (hM f).mp hok⟩
+    | res id op => exact hok.elim
+  cases hev : eval d fuel [] [] e { intr := k, host := host } with
   | error err =>
     rw [hev] at hs
     cases err with
-    | fuel => trivial
+    | fuel evs =>
+      obtain ⟨evs', rfl, hmay⟩ := hs
+      exact fun ev hm => hin ev (hmay ev (by simpa using hm))
     | stuck msg => exact hs.elim
     | released id op => exact hs.elim
   | ok vs =>
@@ -1764,8 +1745,12 @@ theorem sound_closed {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
     cases hdr : callbacks d fuel v s' with
     | error err =>
       rw [hdr] at hdrain
+      -- What had left before the callbacks counts, too.
+      have hdrain := Cut.rebase hevs hmay hdrain
       cases err with
-      | fuel => trivial
+      | fuel evs =>
+        obtain ⟨evs', rfl, hmay⟩ := hdrain
+        exact fun ev hm => hin ev (hmay ev (by simpa using hm))
       | stuck msg => exact hdrain.elim
       | released id op => exact hdrain.elim
     | ok s2 =>
@@ -1779,13 +1764,9 @@ theorem sound_closed {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
         have hmem' : ev ∈ evs ++ evs2 := by
           rw [← hall]
           exact hmem
-        have hok : EvOk M ev := by
-          rcases List.mem_append.mp hmem' with h | h
-          · exact hmay ev h
-          · exact hmay2 ev h
-        cases ev with
-        | eff f op => exact ⟨f, op, rfl, (hM f).mp hok⟩
-        | res id op => exact hok.elim
+        rcases List.mem_append.mp hmem' with h | h
+        · exact hin ev (hmay ev h)
+        · exact hin ev (hmay2 ev h)
       · intro id c hc
         have hc'' : s2.store[id]? = some c := hc
         obtain ⟨c', hc', hr⟩ := (hfr.trans hfr2).released id (Nat.zero_le _) (lt_of_get hc'')
@@ -1797,16 +1778,17 @@ theorem sound_closed {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
 and when it ends interrupted, Async is in its R: only code that waits is interrupted
 (`[task.interrupt]`). A run that ends with a defect says nothing of either. -/
 theorem fails_closed {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
-    (h : infer d [] e = .ok (t, r)) (fuel : Nat) (k : Option Nat) :
-    match outcome d [] e fuel k with
+    (h : infer d [] e = .ok (t, r)) (fuel : Nat) (k : Option Nat)
+    (host : List Int) :
+    match outcome d [] e fuel k host with
     | .ok (some (.err tag)) => Elem.err tag ∈ r
     | .ok (some .interrupted) => Elem.eff "Async" ∈ r
     | _ => True := by
-  obtain ⟨M, hM, hs⟩ := closed_post hd h fuel k
-  have hout : outcome d [] e fuel k
-      = (fun (x : Val × St) => x.1.stopOf) <$> eval d fuel [] [] e { intr := k } := rfl
+  obtain ⟨M, hM, hs⟩ := closed_post hd h fuel k host
+  have hout : outcome d [] e fuel k host
+      = (fun (x : Val × St) => x.1.stopOf) <$> eval d fuel [] [] e { intr := k, host := host } := rfl
   rw [hout]
-  cases hev : eval d fuel [] [] e { intr := k } with
+  cases hev : eval d fuel [] [] e { intr := k, host := host } with
   | error err => trivial
   | ok vs =>
     obtain ⟨v, s'⟩ := vs

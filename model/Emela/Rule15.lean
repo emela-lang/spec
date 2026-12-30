@@ -190,7 +190,7 @@ def breaksAt (d : Decls) (e : Expr) (n : Nat) : Bool :=
             | some (.err tag) => r.contains (.err tag)
             | some .interrupted => r.contains (.eff "Async")
             | _ => true))
-    | .error .fuel, _ => false
+    | .error (.fuel evs), _ => !evs.all fun ev => r.contains (Event.elem ev)
     | _, _ => true
 
 def makers : List (Name × Expr) :=
