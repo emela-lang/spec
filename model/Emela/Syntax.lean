@@ -46,6 +46,9 @@ inductive Elem where
   | res (g : Reg)
   /-- An error, by its tag: an element of E (`[error.decl]`). -/
   | err (tag : Name)
+  /-- The error `tag` may carry the resource `g` in its field: an element of E, beside `err tag`
+  (`[type.rules]`: "An error records it in its tag in E"). It is not a use of `g`. -/
+  | carry (tag : Name) (g : Reg)
   deriving DecidableEq, Repr
 
 /-- R and E: a set of elements, kept as a list. Order and repetition mean nothing. -/
@@ -53,7 +56,14 @@ abbrev RSet := List Elem
 
 def Elem.isErr : Elem → Bool
   | .err _ => true
+  | .carry .. => true
   | _ => false
+
+/-- The error that an element of E is about. -/
+def Elem.tag? : Elem → Option Name
+  | .err t => some t
+  | .carry t _ => some t
+  | _ => none
 
 /-- R alone: what is left when the errors are taken out. -/
 def rplain (r : RSet) : RSet := r.filter (fun el => !el.isErr)
@@ -127,6 +137,10 @@ inductive Expr where
   /-- `e escape { tag -> h }`, and `e escape { _ -> h }` for `none`: the value of `e`, or that of
   `h` when `e` ends with that error (`[error.escape]`). -/
   | escape (tag : Option Name) (e h : Expr)
+  /-- `fail tag(field: e)`: the same with an error that has a field (`[error.decl]`). -/
+  | failWith (tag : Name) (e : Expr) (t : Ty)
+  /-- `e escape { tag(field: x) -> h }`: the arm holds the field of the error as `x`. -/
+  | escapeAs (tag x : Name) (e h : Expr)
   /-- `with x = State(e) { body }` (`[effect.state]`): opens a state whose value is that of `e`,
   and binds `x` to its capability until this with ends. `content` is the type argument of State:
   the compiler infers it, and here it is written, with the resources it names. -/
@@ -294,5 +308,11 @@ structure Decls where
   effects : List (Name × EffectDecl) := []
   scopedFns : List (Name × ScopedDecl) := []
   externs : List (Name × ExternDecl) := []
+  /-- `error Tag(field: T)`: the errors that have a field, and its type. A capability type is
+  written without its set. An error that is not here has no field. -/
+  errors : List (Name × Ty) := []
+
+/-- The type of the field of an error; `()` for an error without one. -/
+def Decls.errField (d : Decls) (tag : Name) : Ty := (d.errors.lookup tag).getD .unit
 
 end Emela

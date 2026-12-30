@@ -643,19 +643,20 @@ section
 variable {d : Decls} {Δ : StoreTy} {s : St} {hs : Stack} {τ : Ty} {ρ : RSet} {m : Bool}
 
 /-- A way to end that a set allows, a larger set allows. -/
-theorem StopOk.mono {ρ ρ' : RSet} {o : Stop} (h : StopOk M ρ m o)
-    (hsub : ∀ tag, Elem.err tag ∈ ρ → Elem.err tag ∈ ρ') : StopOk M ρ' m o := by
+theorem StopOk.mono {ρ ρ' : RSet} {o : Stop} (h : StopOk d M Δ ρ m o)
+    (hsub : ∀ el, el ∈ ρ → el.isErr = true → el ∈ ρ') : StopOk d M Δ ρ' m o := by
   cases o with
-  | err tag => exact hsub _ h
+  | err tag v =>
+    exact ⟨hsub _ h.1 rfl, h.2.subsume (errTy_sub fun g hg => hsub _ hg rfl)⟩
   | defect => trivial
   | interrupted => exact h
 
 /-- Code that is not interrupted while a release runs around it: seen from where a release runs
 only if one runs around the code. -/
-theorem StopOk.remask {m' : Bool} {o : Stop} (h : StopOk M ρ m o) (hm : m' = true → m = true) :
-    StopOk M ρ m' o := by
+theorem StopOk.remask {m' : Bool} {o : Stop} (h : StopOk d M Δ ρ m o)
+    (hm : m' = true → m = true) : StopOk d M Δ ρ m' o := by
   cases o with
-  | err tag => exact h
+  | err tag v => exact h
   | defect => trivial
   | interrupted =>
     refine ⟨h.1, ?_⟩
@@ -666,22 +667,33 @@ theorem StopOk.remask {m' : Bool} {o : Stop} (h : StopOk M ρ m o) (hm : m' = tr
       rw [h.2] at this
       cases this
 
+/-- The field of an error is what it was after more resources are acquired. -/
+theorem StopOk.weaken {o : Stop} (h : StopOk d M Δ ρ m o) (ext : StoreTy) :
+    StopOk d M (Δ ++ ext) ρ m o := by
+  cases o with
+  | err tag v => exact ⟨h.1, h.2.weaken ext⟩
+  | defect => trivial
+  | interrupted => exact h
+
 /-- What an `escape` does not take is still in the E after it: an error with another tag, a
 defect, or an interruption. -/
 theorem StopOk.uncaught {η : Place} {r1 r2 : RSet} {tag : Option Name} {o : Stop}
-    (h : StopOk M (rplaced η r1) m o) (hc : catches tag o = false) :
-    StopOk M (rplaced η (runion (rcatch tag r1) r2)) m o := by
+    (h : StopOk d M Δ (rplaced η r1) m o) (hc : catches tag o = false) :
+    StopOk d M Δ (rplaced η (runion (rcatch tag r1) r2)) m o := by
   cases o with
   | defect => trivial
   | interrupted => exact h
-  | err t =>
-    have h' : Elem.err t ∈ r1 := err_mem_rplaced.mp h
+  | err t v =>
     cases tag with
     | none => simp [catches] at hc
     | some t' =>
       have hne : t ≠ t' := by simpa [catches] using hc
-      refine err_mem_rplaced.mpr (mem_runion.mpr (.inl ?_))
-      exact mem_rremove.mpr ⟨h', by simpa using hne⟩
+      refine ⟨err_mem_rplaced.mpr (mem_runion.mpr (.inl (mem_rcatch_some
+        (err_mem_rplaced.mp h.1) (by simpa [Elem.tag?] using hne)))), h.2.subsume ?_⟩
+      refine errTy_sub fun g hg => ?_
+      obtain ⟨g', hg', hp⟩ := carry_mem_rplaced.mp hg
+      exact carry_mem_rplaced.mpr ⟨g', mem_runion.mpr (.inl (mem_rcatch_some hg'
+        (by simpa [Elem.tag?] using hne))), hp⟩
 
 /-- A run whose fuel ran out, seen from where an earlier part of it began. -/
 theorem Cut.rebase {s1 : St} {evs1 : List Event} {err : Err}
@@ -756,7 +768,7 @@ theorem Post.ended {ct : CellTy} {c : Cell} {s1 : St} {res : Except Err (Val × 
 within every larger one. -/
 theorem Post.imp {τ' : Ty} {ρ' : RSet} {res : Except Err (Val × St)}
     (hty : ∀ ext v, HasTy d (Δ ++ ext) v τ' → HasTy d (Δ ++ ext) v τ)
-    (hsub : ∀ tag, Elem.err tag ∈ ρ' → Elem.err tag ∈ ρ)
+    (hsub : ∀ el, el ∈ ρ' → el.isErr = true → el ∈ ρ)
     (h : Post d M Δ s τ' ρ' m res) : Post d M Δ s τ ρ m res := by
   cases res with
   | error err => exact h.error
@@ -769,7 +781,7 @@ theorem Post.imp {τ' : Ty} {ρ' : RSet} {res : Except Err (Val × St)}
     · exact .inr (hty ext v hv)
 
 theorem Post.mono {ρ' : RSet} {res : Except Err (Val × St)}
-    (hsub : ∀ tag, Elem.err tag ∈ ρ' → Elem.err tag ∈ ρ)
+    (hsub : ∀ el, el ∈ ρ' → el.isErr = true → el ∈ ρ)
     (h : Post d M Δ s τ ρ' m res) : Post d M Δ s τ ρ m res :=
   h.imp (fun _ _ hv => hv) hsub
 
@@ -808,7 +820,7 @@ theorem Post.rebase {ext1 : StoreTy} {evs1 : List Event} {s1 : St}
 /-! ## `PostOpen` -/
 
 theorem PostOpen.mono {iface : Name} {ρ' : RSet} {res : Except Err (Opened × List Nat × St)}
-    (hsub : ∀ tag, Elem.err tag ∈ ρ' → Elem.err tag ∈ ρ)
+    (hsub : ∀ el, el ∈ ρ' → el.isErr = true → el ∈ ρ)
     (h : PostOpen d M Δ s hs ρ' iface res) : PostOpen d M Δ s hs ρ iface res := by
   cases res with
   | error err => exact h
@@ -841,7 +853,8 @@ theorem PostOpen.rebase {iface : Name} {ext1 : StoreTy} {evs1 : List Event} {s1 
     obtain ⟨ext2, evs2, hst2, hp2, hev2, hmay2, hct, hstop⟩ := h
     refine ⟨ext1 ++ ext2, evs1 ++ evs2, by simpa [List.append_assoc] using hst2,
       hfr1.then_pending hp2, by simp [hev2, hev1, List.append_assoc], ?_,
-      by simpa [List.append_assoc] using hct, hstop⟩
+      by simpa [List.append_assoc] using hct,
+      by simpa [List.append_assoc] using hstop⟩
     intro ev hmem
     rcases List.mem_append.mp hmem with hmem | hmem
     · exact hmay1 ev hmem
@@ -851,7 +864,7 @@ theorem PostOpen.rebase {iface : Name} {ext1 : StoreTy} {evs1 : List Event} {s1 
 theorem Post.failed {ext : StoreTy} {evs : List Event} {s1 : St} {o : Stop}
     (hst : StoreOk d M (Δ ++ ext) s1.store s1.mem) (hfr : Frame s.store s1.store)
     (hev : s1.events = s.events ++ evs) (hmay : ∀ ev, ev ∈ evs → EvOk M ev)
-    (ho : StopOk M ρ m o) :
+    (ho : StopOk d M (Δ ++ ext) ρ m o) :
     Post d M Δ s τ ρ m (.ok (.stop o, s1)) :=
   ⟨ext, evs, .inl ⟨o, rfl, ho⟩, hst, hfr, hev, hmay⟩
 
@@ -859,7 +872,7 @@ theorem Post.failed {ext : StoreTy} {evs : List Event} {s1 : St} {o : Stop}
 theorem PostOpen.failed {iface : Name} {ext : StoreTy} {evs : List Event} {s1 : St} {o : Stop}
     (hst : StoreOk d M (Δ ++ ext) s1.store s1.mem) (hfr : Frame s.store s1.store)
     (hev : s1.events = s.events ++ evs) (hmay : ∀ ev, ev ∈ evs → EvOk M ev)
-    (ho : StopOk M ρ (masked hs) o) :
+    (ho : StopOk d M (Δ ++ ext) ρ (masked hs) o) :
     PostOpen d M Δ s hs ρ iface (.ok (.stopped o, [], s1)) :=
   ⟨ext, evs, hst, hfr.pending_nil, hev, hmay, fun _ h => (by cases h),
     fun o' h => (by cases h; exact ho)⟩
@@ -867,7 +880,7 @@ theorem PostOpen.failed {iface : Name} {ext : StoreTy} {evs : List Event} {s1 : 
 /-- A dyn handler that ended before its `provide` provided nothing, of whatever interface. Seen
 from where it was opened: under fewer providers. -/
 theorem PostOpen.none_iface {iface iface' : Name} {fins : List Nat} {s' : St} {hs' : Stack}
-    {ρ' : RSet} {o : Stop} (hsub : ∀ tag, Elem.err tag ∈ ρ → Elem.err tag ∈ ρ')
+    {ρ' : RSet} {o : Stop} (hsub : ∀ el, el ∈ ρ → el.isErr = true → el ∈ ρ')
     (hm : masked hs' = true → masked hs = true)
     (h : PostOpen d M Δ s hs ρ iface (.ok (.stopped o, fins, s'))) :
     PostOpen d M Δ s hs' ρ' iface' (.ok (.stopped o, fins, s')) := by

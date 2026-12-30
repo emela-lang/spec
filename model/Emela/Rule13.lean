@@ -223,6 +223,7 @@ def entryOk (e : Expr) : Bool :=
       | .res _ => false
       -- The E of `main` may have errors (`[dyn.error]`).
       | .err _ => true
+      | .carry .. => true
   | .error _ => false
 
 /-- Whether an external function of the module of `ext` was called outside its handlers. -/

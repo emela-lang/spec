@@ -40,7 +40,8 @@ theorem regs_close_id {n k : Nat} {set : List Reg} (h : Reg.free n ∉ set) :
     | bound j => rfl
   simpa using this
 
-theorem rclose_id {n k : Nat} {r : RSet} (h : Elem.res (.free n) ∉ r) : rclose n k r = r := by
+theorem rclose_id {n k : Nat} {r : RSet} (h : rnames (.free n) r = false) :
+    rclose n k r = r := by
   have : rclose n k r = r.map id := by
     apply List.map_congr_left
     intro el hel
@@ -49,10 +50,20 @@ theorem rclose_id {n k : Nat} {r : RSet} (h : Elem.res (.free n) ∉ r) : rclose
     | res g =>
       cases g with
       | free l =>
-        have : l ≠ n := fun e => h (by rw [← e]; exact hel)
+        have : l ≠ n := fun e => by
+          rw [← e, rnames_iff.mpr (.inl hel)] at h
+          cases h
         simp [Reg.close, this]
       | bound j => rfl
     | err tag0 => rfl
+    | carry t0 g =>
+      cases g with
+      | free l =>
+        have : l ≠ n := fun e => by
+          rw [← e, rnames_iff.mpr (.inr ⟨t0, hel⟩)] at h
+          cases h
+        simp [Reg.close, this]
+      | bound j => rfl
   simpa using this
 
 theorem Ty.close_id {n : Nat} : ∀ {t : Ty} {k : Nat}, t.mentions (.free n) = false →
@@ -79,8 +90,7 @@ theorem Ty.close_id {n : Nat} : ∀ {t : Ty} {k : Nat}, t.mentions (.free n) = f
     simp only [Ty.mentions, Bool.or_eq_false_iff] at h
     obtain ⟨⟨_, hr⟩, hu⟩ := h
     simp only [Ty.close, ihr hr]
-    rw [rclose_id]
-    simpa using hu
+    rw [rclose_id hu]
 
 theorem Ty.placed_wf {η : Place} : ∀ {t : Ty} {k : Nat}, t.wf k → (t.placed η).wf k := by
   intro t
@@ -111,7 +121,7 @@ theorem Ty.placed_wf {η : Place} : ∀ {t : Ty} {k : Nat}, t.wf k → (t.placed
     obtain ⟨hp, hr, hu⟩ := h
     refine ⟨by rw [Ty.written_placed hp]; exact hp, ihr hr, ?_⟩
     intro j hj
-    obtain ⟨g, hg, hgj⟩ := res_mem_rplaced.mp hj
+    obtain ⟨g, hg, hgj⟩ := rnames_rplaced.mp hj
     cases g with
     | free l => simp [Reg.placed] at hgj
     | bound j' =>
@@ -374,7 +384,7 @@ theorem PostOpen.host {d : Decls} {Δ : StoreTy} {s : St} {hs : Stack} {ρ : RSe
 
 theorem mem_paramRes {n : Nat} {pt : Ty} {el : Elem} (h : el ∈ paramRes n pt) :
     el = .res (.free n) ∧ pt.isRes = true := by
-  unfold paramRes at h
+  unfold paramRes paramRegs at h
   split at h
   · rename_i hres
     simp at h
@@ -511,23 +521,50 @@ theorem fin_sub {allowed : RSet} {n : Nat} {r : RSet}
   simpa using hsub
 
 /-- An error of what a with around a `provide` lets the rest use is an error of the dyn handler:
-what the with adds is not an error. -/
-theorem err_drop {η η' : Place} {allowed : RSet} {el : Elem} (hne : el.isErr = false)
-    {tag : Name} (h : Elem.err tag ∈ rplaced η' (allowed ++ [el])) :
-    Elem.err tag ∈ rplaced η allowed := by
-  rcases List.mem_append.mp (err_mem_rplaced.mp h) with h | h
-  · exact err_mem_rplaced.mpr h
-  · simp at h
-    subst h
-    cases hne
+what the with adds is not an error, and no error that the dyn handler states names it. -/
+theorem err_drop {η η' : Place} {allowed : RSet} {el x : Elem} (hne : el.isErr = false)
+    (hη : ∀ l, rnames (.free l) allowed = true → η' l = η l)
+    (h : x ∈ rplaced η' (allowed ++ [el])) (hx : x.isErr = true) : x ∈ rplaced η allowed := by
+  have hmem : ∀ y, y ∈ allowed ++ [el] → y.isErr = true → y ∈ allowed := by
+    intro y hy hy'
+    rcases List.mem_append.mp hy with hy | hy
+    · exact hy
+    · simp at hy
+      subst hy
+      rw [hne] at hy'
+      cases hy'
+  exact err_rplaced_congr hx
+    (fun t l hl => hη l (rnames_iff.mpr (.inr ⟨t, hmem _ hl rfl⟩))) hmem h
+
+/-- A with that takes something else out leaves the errors of its body. -/
+theorem err_keep {η : Place} {rb : RSet} {y x : Elem} (hy : y.isErr = false)
+    (h : x ∈ rplaced η rb) (hx : x.isErr = true) : x ∈ rplaced η (rremove y rb) :=
+  err_rplaced_congr hx (fun _ _ _ => rfl) (fun z hz hz' => mem_rremove.mpr ⟨hz, fun e => by
+    rw [e, hy] at hz'
+    cases hz'⟩) h
+
+theorem names_push {n : Nat} {allowed : RSet}
+    (h : ∀ l, rnames (.free l) allowed = true → l < n) :
+    ∀ l, rnames (.free l) (allowed ++ [Elem.res (.free n)]) = true → l < n + 1 := by
+  intro l hl
+  rcases rnames_append.mp hl with hl | hl
+  · exact Nat.lt_succ_of_lt (h l hl)
+  · have : n = l := by simpa [rnames] using hl
+    omega
+
+/-- What the setup may name is bound before the place that is bound now. -/
+theorem set_below {η : Place} {n id : Nat} {allowed : RSet}
+    (h : ∀ l, rnames (.free l) allowed = true → l < n) :
+    ∀ l, rnames (.free l) allowed = true → (η.set n id) l = η l :=
+  fun l hl => by simp [Place.set, Nat.ne_of_lt (h l hl)]
 
 /-- A release that ends with a value or a defect says whether it was a defect. -/
-theorem releaseFlag_ok {v : Val} (h : ∀ tag, v ≠ .stop (.err tag))
+theorem releaseFlag_ok {v : Val} (h : ∀ tag w, v ≠ .stop (.err tag w))
     (hi : v ≠ .stop .interrupted) : ∃ f, releaseFlag v = .ok f := by
   cases v with
   | stop o =>
     cases o with
-    | err tag => exact absurd rfl (h tag)
+    | err tag w => exact absurd rfl (h tag w)
     | interrupted => exact absurd rfl hi
     | defect => exact ⟨true, rfl⟩
   | unit => exact ⟨false, rfl⟩
@@ -538,14 +575,86 @@ theorem releaseFlag_ok {v : Val} (h : ∀ tag, v ≠ .stop (.err tag))
 /-- And for what is an error: one of the errors it was checked with. -/
 theorem body_err {allowed : RSet} {n : Nat} {errs : List Name} {r : RSet}
     (hsub : rsubset r (rplain allowed ++ [Elem.res (.free n)] ++ errs.map .err) = true)
-    {tag : Name} (h : Elem.err tag ∈ r) : tag ∈ errs := by
+    {el : Elem} (h : el ∈ r) (he : el.isErr = true) : el ∈ errs.map .err := by
   rcases List.mem_append.mp (rsubset_iff.mp hsub _ h) with h | h
   · rcases List.mem_append.mp h with h | h
-    · exact absurd h err_not_mem_rplain
+    · rw [(mem_rplain.mp h).2] at he
+      cases he
     · simp at h
-  · simpa using h
+      subst h
+      cases he
+  · exact h
+
+/-- The same where the body runs: such an error names no resource. -/
+theorem body_err_placed {η : Place} {allowed : RSet} {n : Nat} {errs : List Name} {r : RSet}
+    (hsub : rsubset r (rplain allowed ++ [Elem.res (.free n)] ++ errs.map .err) = true)
+    {el : Elem} (h : el ∈ rplaced η r) (he : el.isErr = true) : el ∈ errs.map .err := by
+  cases el with
+  | eff e => cases he
+  | res g => cases he
+  | err t => exact body_err hsub (err_mem_rplaced.mp h) rfl
+  | carry t g =>
+    obtain ⟨g', hg', _⟩ := carry_mem_rplaced.mp h
+    have := body_err hsub hg' rfl
+    simp at this
 
 /-! ## Acquiring -/
+
+theorem mem_paramRegs {n : Nat} {pt : Ty} {g : Reg} (h : g ∈ paramRegs n pt) :
+    g = .free n ∧ pt.isRes = true := by
+  unfold paramRegs at h
+  split at h
+  · rename_i hr
+    exact ⟨by simpa using h, hr⟩
+  · cases h
+
+theorem ropen_no_err {k : Nat} {s : List Reg} {r : RSet}
+    (h : ∀ el, el ∈ r → el.isErr = false) {el : Elem} (hel : el ∈ ropen k s r) :
+    el.isErr = false := by
+  cases el with
+  | eff e => rfl
+  | res g => rfl
+  | err t => exact h _ (err_mem_ropen.mp hel)
+  | carry t g =>
+    rcases carry_mem_ropen.mp hel with ⟨hg, _⟩ | ⟨hg, _⟩
+    · exact h _ hg
+    · cases h _ hg
+
+/-- The errors that the body of a dyn handler was checked with, where it runs: those that the
+with that opens it states, which carry the argument that was given. -/
+theorem declared_placed {d : Decls} {Δ : StoreTy} {η η' : Place} {ta pt : Ty} {va : Val}
+    {n : Nat} {fails : List Name} {allowed : RSet}
+    (hpt : pt.simple = true ∨ pt.isRes = true ∧ pt.written 0 = true)
+    (hacc : pt.accepts ta = true) (hva : HasTy d Δ va (ta.placed η)) (hn : η' n = va.place 0)
+    (hall : ∀ y, y ∈ allowed → y.isErr = true → y ∈ d.declared pt (paramRegs n pt) fails)
+    {el : Elem} (he : el.isErr = true) (h : el ∈ rplaced η' allowed) :
+    el ∈ rplaced η (d.declared pt ta.resSet fails) := by
+  cases el with
+  | eff e => cases he
+  | res g => cases he
+  | err t =>
+    obtain ⟨t', ht', h | ⟨_, g, _, h⟩⟩ := mem_declared.mp (hall _ (err_mem_rplaced.mp h) rfl)
+    · cases h
+      exact err_mem_rplaced.mpr (mem_declared.mpr ⟨t, ht', .inl rfl⟩)
+    · cases h
+  | carry t g =>
+    obtain ⟨g0, hg0, rfl⟩ := carry_mem_rplaced.mp h
+    obtain ⟨t', ht', h | ⟨hf, g1, hg1, h⟩⟩ := mem_declared.mp (hall _ hg0 rfl)
+    · cases h
+    · cases h
+      obtain ⟨rfl, hres⟩ := mem_paramRegs hg1
+      have hp : pt.isRes = true ∧ pt.written 0 = true := by
+        rcases hpt with hs | hi
+        · rw [Ty.simple_not_res hs] at hres
+          cases hres
+        · exact hi
+      have hin : Elem.res (.free (va.place 0)) ∈ rplaced η (ta.resSet.map .res) :=
+        arg_in hp hacc hva fun g hg => List.mem_map.mpr ⟨g, hg, rfl⟩
+      obtain ⟨g', hg', hgp⟩ := res_mem_rplaced.mp hin
+      refine carry_mem_rplaced.mpr ⟨g', mem_declared.mpr
+        ⟨t, ht', .inr ⟨hf, g', by simpa using hg', rfl⟩⟩, ?_⟩
+      rw [hgp]
+      simp [Reg.placed, hn]
 
 /-- A declared dyn handler, for an argument that the checker accepted: how its body was checked,
 and that what the body may use lives. -/
@@ -557,7 +666,8 @@ theorem impl_ok {d : Decls} {Δ : StoreTy} {σ : Array Cell} {η : Place} {ta : 
     (hlive : ∀ id, Elem.res (.free id) ∈ rplaced η racq → Live σ id) :
     ∃ Γ' η', SetupOk d iface allowed Γ' body ∧ CtxOk Γ' ∧ EnvTy d Δ [(p, va)] Γ' η' ∧
       (∀ l, Elem.res (.free l) ∈ allowed → l < Γ'.length) ∧
-      (∀ l, Elem.res (.free l) ∈ allowed → Live σ (η' l)) := by
+      (∀ l, Elem.res (.free l) ∈ allowed → Live σ (η' l)) ∧
+      0 < Γ'.length ∧ η' 0 = va.place 0 := by
   obtain ⟨henv', hctx'⟩ := member_env (Γ := []) (env := []) (π := fun l => l) p himpl.param hacc
     hva .nil .nil
   have h0 : (Place.set (fun l => l) ([] : Ctx).length (va.place 0)) 0 = va.place 0 := by
@@ -568,7 +678,7 @@ theorem impl_ok {d : Decls} {Δ : StoreTy} {σ : Array Cell} {η : Place} {ta : 
     obtain ⟨hl0, hpt⟩ := himpl.resArg _ hl
     cases hl0
     exact ⟨rfl, arg_in hpt hacc hva (hargs hl)⟩
-  refine ⟨_, _, himpl.body, hctx', henv', ?_, ?_⟩
+  refine ⟨_, _, himpl.body, hctx', henv', ?_, ?_, by simp, h0⟩
   · intro l hl
     obtain ⟨rfl, _⟩ := hzero l hl
     simp
@@ -596,11 +706,12 @@ theorem member_ok {d : Decls} {Δ : StoreTy} {σ : Array Cell} {η : Place} {ta 
       SetupOk d sig.iface allowed Γ' body ∧ CtxOk Γ' ∧ EnvTy d Δ ((p, va) :: c.env) Γ' η' ∧
       StackOk d Δ (c.inner ++ c.outer hs) ∧ StackLive σ (c.inner ++ c.outer hs) ∧
       (∀ x j, (x, Provider.cell j) ∈ c.inner → ∃ l, Elem.res (.free l) ∈ allowed ∧ η' l = j) ∧
-      (∀ l, Elem.res (.free l) ∈ allowed → l < Γ'.length) ∧
+      (∀ l, rnames (.free l) allowed = true → l < Γ'.length) ∧
       (∀ l, Elem.res (.free l) ∈ allowed → Live σ (η' l)) ∧
       (∀ x, Elem.eff x ∈ allowed → Have (c.inner ++ c.outer hs) M x) ∧
       StackOk d Δ (c.outer hs) ∧ StackLive σ (c.outer hs) ∧
-      (∀ tag, Elem.err tag ∈ allowed → tag ∈ d.openFails ct.iface op)) := by
+      (∀ el, el ∈ rplaced η' allowed → el.isErr = true →
+        el ∈ rplaced η (d.declared sig.param ta.resSet (d.openFails ct.iface op)))) := by
   have hcok := hstore.cells id c ct hc hct
   have hsig' : d.effOpen c.iface op = .ok sig := by rw [hcok.iface]; exact hsig
   cases himpl : c.impl with
@@ -634,7 +745,8 @@ theorem member_ok {d : Decls} {Δ : StoreTy} {σ : Array Cell} {η : Place} {ta 
       (hcok.baseOk.outer hs) ((hcok.baseLive hrel).outer hs)
     -- What the member may use: what the `provide` may, its own argument, and its own errors.
     have hsplit : ∀ l, Elem.res (.free l) ∈ rplain ct.allowed ++
-          paramRes ct.ctx.length sig.param ++ (failsOf ed.openFails op).map .err →
+          paramRes ct.ctx.length sig.param ++
+            d.declared sig.param (paramRegs ct.ctx.length sig.param) (failsOf ed.openFails op) →
         (Elem.res (.free l) ∈ ct.allowed ∧ l < ct.ctx.length) ∨
         (l = ct.ctx.length ∧ sig.param.isRes = true ∧ sig.param.written 0 = true) := by
       intro l hl
@@ -650,7 +762,7 @@ theorem member_ok {d : Decls} {Δ : StoreTy} {σ : Array Cell} {η : Place} {ta 
             rw [Ty.simple_not_res hs'] at hres
             cases hres
           · exact hi
-      · simp at h
+      · cases declared_err h
     have hplt : ∀ l, l < ct.ctx.length →
         (ct.place.set ct.ctx.length (va.place 0)) l = ct.place l :=
       fun l hl => by simp [Place.set, Nat.ne_of_lt hl]
@@ -668,7 +780,20 @@ theorem member_ok {d : Decls} {Δ : StoreTy} {σ : Array Cell} {η : Place} {ta 
       exact ⟨l, List.mem_append.mpr (.inl (List.mem_append.mpr (.inl (mem_rplain.mpr ⟨hl, rfl⟩)))),
         by rw [hplt l (hcok.scope l hl)]; exact hpl⟩
     · intro l hl
-      rcases hsplit l hl with ⟨_, h⟩ | ⟨h, _⟩ <;> simp <;> omega
+      rcases rnames_append.mp hl with h | h
+      · rcases rnames_append.mp h with h | h
+        · rcases rnames_iff.mp h with h | ⟨t, h⟩
+          · have := hcok.scope l (mem_rplain.mp h).1
+            simp only [List.length_cons]
+            omega
+          · have := (mem_rplain.mp h).2
+            cases this
+        · have := mem_paramRegs (rnames_map_res.mp h)
+          have hl' : l = ct.ctx.length := by simpa using this.1
+          simp [hl']
+      · have := mem_paramRegs (declared_names h)
+        have hl' : l = ct.ctx.length := by simpa using this.1
+        simp [hl']
     · intro l hl
       rcases hsplit l hl with ⟨h, hlt⟩ | ⟨rfl, hi⟩
       · rw [hplt l hlt]
@@ -680,17 +805,21 @@ theorem member_ok {d : Decls} {Δ : StoreTy} {σ : Array Cell} {η : Place} {ta 
       · rcases List.mem_append.mp h with h | h
         · exact heff x (mem_rplain.mp h).1
         · cases (mem_paramRes h).1
-      · simp at h
-    · -- An error of the member is one of its `fails`.
-      intro tag ht
+      · cases declared_err h
+    · -- An error of the member is one of its `fails`, and may carry its argument.
+      intro el hel he
       have hlk : d.openFails ct.iface op = failsOf ed.openFails op := by
         simp [Decls.openFails, find_lookup hed]
       rw [hlk]
-      rcases List.mem_append.mp ht with h | h
+      refine declared_placed hpt hacc hva hpn ?_ he hel
+      intro y hy hy'
+      rcases List.mem_append.mp hy with h | h
       · rcases List.mem_append.mp h with h | h
-        · exact absurd h err_not_mem_rplain
-        · cases (mem_paramRes h).1
-      · simpa using h
+        · rw [(mem_rplain.mp h).2] at hy'
+          cases hy'
+        · rw [(mem_paramRes h).1] at hy'
+          cases hy'
+      · exact h
 
 /-- What `resolve` gives for an item that the checker accepted with the interface `iface` and the
 effect set `racq`, when what `racq` names lives, or is answered under the providers `hs`: the
@@ -711,24 +840,24 @@ theorem resolve_ok {d : Decls} (hd : DeclsOk d) {Δ : StoreTy} {σ : Array Cell}
       SetupOk d iface allowed Γ' body ∧ CtxOk Γ' ∧ EnvTy d Δ ((p, va) :: base) Γ' η' ∧
       StackOk d Δ (inner ++ outer) ∧ StackLive σ (inner ++ outer) ∧
       (∀ x j, (x, Provider.cell j) ∈ inner → ∃ l, Elem.res (.free l) ∈ allowed ∧ η' l = j) ∧
-      (∀ l, Elem.res (.free l) ∈ allowed → l < Γ'.length) ∧
+      (∀ l, rnames (.free l) allowed = true → l < Γ'.length) ∧
       (∀ l, Elem.res (.free l) ∈ allowed → Live σ (η' l)) ∧
       (∀ x, Elem.eff x ∈ allowed → Have (inner ++ outer) M x) ∧
       StackOk d Δ outer ∧ StackLive σ outer ∧ (masked hs = true → masked outer = true) ∧
-      (∀ tag, Elem.err tag ∈ allowed → Elem.err tag ∈ racq)) := by
+      (∀ el, el ∈ rplaced η' allowed → el.isErr = true → el ∈ rplaced η racq)) := by
   cases acq with
   | fn f =>
     obtain ⟨sd, hsd, hacc, rfl, rfl⟩ := acquired_fn_inv hacq
     have himpl := hd.scopedFn f sd hsd
     obtain ⟨hext, hnh, _⟩ := hd.scopedExt f sd hsd
-    obtain ⟨Γ', η', hbody, hctx', henv', hscope', hgood'⟩ := impl_ok himpl hacc hva
+    obtain ⟨Γ', η', hbody, hctx', henv', _, hgood', hlen', hz'⟩ := impl_ok himpl hacc hva
       (fun h0 g hg => by
         have h0' : Elem.res (.free 0) ∈ ropen 0 [.free 0] sd.uses := by
           rcases List.mem_append.mp h0 with h | h
           · rcases List.mem_append.mp h with h | h
             · exact h
             · simp at h
-          · simp at h
+          · cases declared_err h
         have hb : Elem.res (.bound 0) ∈ sd.uses := by
           rcases res_mem_ropen.mp h0' with ⟨hg', _⟩ | ⟨hb, _⟩
           · have := hd.scopedUses f sd hsd _ hg'
@@ -736,9 +865,24 @@ theorem resolve_ok {d : Decls} (hd : DeclsOk d) {Δ : StoreTy} {σ : Array Cell}
           · exact hb
         exact List.mem_append.mpr (.inl (res_mem_ropen.mpr (.inr ⟨hb, hg⟩))))
       hlive
+    have hscope' : ∀ l, rnames (.free l) (ropen 0 [.free 0] sd.uses ++ [.eff sd.ext] ++
+        d.declared sd.paramTy (paramRegs 0 sd.paramTy) sd.fails) = true → l < Γ'.length := by
+      intro l hl
+      have hl0 : l = 0 := by
+        rcases rnames_append.mp hl with h | h
+        · rcases rnames_append.mp h with h | h
+          · rcases rnames_ropen.mp h with ⟨h, _⟩ | ⟨_, h⟩
+            · rcases rnames_iff.mp h with h | ⟨t, h⟩
+              · cases hd.scopedUses f sd hsd _ h
+              · cases hd.scopedNoErr f sd hsd _ h
+            · simpa using h
+          · simp [rnames] at h
+        · simpa using (mem_paramRegs (declared_names h)).1
+      omega
     -- The body runs as a body of a handler of its module: the mark of the module is in front.
     refine .inr ⟨sd.param, sd.body, [], [(sd.ext, .mark)], hs, none, Γ', η', _, ?_, hbody, hctx',
-      henv', hstack.push_mark hext hnh, hslive.push_mark, fun _ _ h => (by simp at h), hscope',
+      henv', hstack.push_mark hext hnh, hslive.push_mark, fun _ _ h => (by simp at h),
+      hscope',
       hgood', ?_, hstack, hslive, fun h => h, ?_⟩
     · simp [resolve, hsd, orStuck, bind, Except.bind, pure, Except.pure]
     · intro x hx
@@ -749,18 +893,26 @@ theorem resolve_ok {d : Decls} (hd : DeclsOk d) {Δ : StoreTy} {σ : Array Cell}
         · simp at h
           subst h
           exact .inl ⟨.mark, by simp⟩
-      · simp at h
+      · cases declared_err h
     · -- An error of its init is one of its `fails`, and those are errors of the with.
-      intro tag ht
-      rcases List.mem_append.mp ht with h | h
-      · rcases List.mem_append.mp h with h | h
-        · exact List.mem_append.mpr (.inl (err_mem_ropen.mpr (err_mem_ropen.mp h)))
-        · simp at h
-      · exact List.mem_append.mpr (.inr h)
+      intro el hel he
+      have := declared_placed (fails := sd.fails) himpl.param hacc hva hz' (fun y hy hy' => ?_) he hel
+      · rw [rplaced, List.map_append]
+        exact List.mem_append.mpr (.inr this)
+      · rcases List.mem_append.mp hy with h | h
+        · rcases List.mem_append.mp h with h | h
+          · have := ropen_no_err (hd.scopedNoErr f sd hsd) h
+            rw [this] at hy'
+            cases hy'
+          · simp at h
+            subst h
+            cases hy'
+        · exact h
   | eff e op =>
     obtain ⟨sig, hsig, hacc, rfl, rfl⟩ := acquired_eff_inv hacq
     have hargs : ∀ g, g ∈ ta.resSet → Elem.res g ∈
-        runion [.eff e] (ta.resSet.map .res) ++ (d.openFails e op).map .err :=
+        runion [.eff e] (ta.resSet.map .res) ++
+          d.declared sig.param ta.resSet (d.openFails e op) :=
       fun g hg => List.mem_append.mpr (.inl (sub_r _ (List.mem_map.mpr ⟨g, hg, rfl⟩)))
     cases hfh : findHandler e hs with
     | none =>
@@ -788,8 +940,9 @@ theorem resolve_ok {d : Decls} (hd : DeclsOk d) {Δ : StoreTy} {σ : Array Cell}
         · refine .inl ⟨evo, ?_, hev⟩
           simp [resolve, hsig, hfh, hm, orStuck, bind, Except.bind]
         · refine .inr ⟨p, body, c.env, c.inner, c.outer hs, none, Γ', η', allowed, ?_, h1, h2, h3, h4,
-            h5, h6, h7, h8, h9, h10, h11, Cell.masked_outer, fun tag ht => List.mem_append.mpr
-              (.inr (List.mem_map.mpr ⟨tag, herr tag ht, rfl⟩))⟩
+            h5, h6, h7, h8, h9, h10, h11, Cell.masked_outer, fun el hel he => by
+              rw [rplaced, List.map_append]
+              exact List.mem_append.mpr (.inr (herr el hel he))⟩
           simp [resolve, hsig, hfh, hm, orStuck, bind, Except.bind]
   | res x op =>
     obtain ⟨i, set, sig, hx, hsig, hacc, rfl, rfl⟩ := acquired_res_inv hacq
@@ -798,7 +951,8 @@ theorem resolve_ok {d : Decls} (hd : DeclsOk d) {Δ : StoreTy} {σ : Array Cell}
     obtain ⟨id, ct, rfl, hct, hcti, hmem⟩ := hvt.res_inv
     obtain ⟨g', hg', hgp⟩ := List.mem_map.mp hmem
     have hidin : Elem.res (.free id) ∈
-        rplaced η (runion (set.map .res) (ta.resSet.map .res) ++ (d.openFails i op).map .err) :=
+        rplaced η (runion (set.map .res) (ta.resSet.map .res) ++
+          d.declared sig.param ta.resSet (d.openFails i op)) :=
       res_mem_rplaced.mpr ⟨g', List.mem_append.mpr
         (.inl (sub_l _ (List.mem_map.mpr ⟨g', hg', rfl⟩))), hgp⟩
     obtain ⟨c, hc, hrel⟩ := hlive id hidin
@@ -811,8 +965,9 @@ theorem resolve_ok {d : Decls} (hd : DeclsOk d) {Δ : StoreTy} {σ : Array Cell}
     · refine .inl ⟨evo, ?_, hev⟩
       simp [resolve, hv, hm]
     · refine .inr ⟨p, body, c.env, c.inner, c.outer hs, none, Γ', η', allowed, ?_, h1, h2, h3, h4, h5,
-        h6, h7, h8, h9, h10, h11, Cell.masked_outer, fun tag ht => List.mem_append.mpr
-          (.inr (List.mem_map.mpr ⟨tag, herr tag ht, rfl⟩))⟩
+        h6, h7, h8, h9, h10, h11, Cell.masked_outer, fun el hel he => by
+              rw [rplaced, List.map_append]
+              exact List.mem_append.mpr (.inr (herr el hel he))⟩
       simp [resolve, hv, hm]
 
 /-! ## Callbacks -/
@@ -879,6 +1034,7 @@ theorem keep_ok {d : Decls} {Δ : StoreTy} {s : St} {η : Place} {xd : ExternDec
           | eff e => exact ⟨e, rfl⟩
           | res g => simp at this
           | err t => simp at this
+          | carry t g => simp at this
         · simp at h
           exact ⟨_, h⟩
       rw [htakes] at hacc
@@ -889,9 +1045,12 @@ theorem keep_ok {d : Decls} {Δ : StoreTy} {s : St} {η : Place} {xd : ExternDec
           = .fn p ret (uses ++ [.eff xd.ext]) := by
         simp only [Ty.placed, Ty.simple_placed hps, Ty.simple_placed hrets]
         rw [rplaced_id]
-        intro l hl
-        obtain ⟨e, he⟩ := heffs _ hl
-        cases he
+        refine fun l => eq_false_of_ne_true fun hl => ?_
+        rcases rnames_iff.mp hl with hl | ⟨t, hl⟩
+        · obtain ⟨e, he⟩ := heffs _ hl
+          cases he
+        · obtain ⟨e, he⟩ := heffs _ hl
+          cases he
       rw [hplaced] at hva'
       obtain ⟨x, body, cenv, Γc, ηc, uc, rc, rfl, hcenv, hcctx, _, hbody, _, hsubr, _⟩ := hva'.fn_inv
       rw [paramTy_not_res (Ty.simple_not_res hps)] at hbody
@@ -915,6 +1074,11 @@ theorem keep_ok {d : Decls} {Δ : StoreTy} {s : St} {η : Place} {xd : ExternDec
           cases he
         | err t =>
           have hin := rsubset_iff.mp hsubr _ (err_mem_rplaced.mpr (err_mem_rclose.mpr hel))
+          obtain ⟨e, he⟩ := heffs _ hin
+          cases he
+        | carry t g =>
+          have hin := rsubset_iff.mp hsubr _
+            (carry_mem_rplaced.mpr ⟨_, carry_mem_rclose.mpr ⟨g, hel, rfl⟩, rfl⟩)
           obtain ⟨e, he⟩ := heffs _ hin
           cases he
       rw [hcbp]
