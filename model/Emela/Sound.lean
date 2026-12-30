@@ -12,11 +12,11 @@ dyn handler with no parameter, no setup and no release, and the body of a dyn ha
 that ends with a `provide` whose operations see what is bound before it. A with without a name
 around the `provide` provides its effect by name to everything inside it: the setup, and the
 operations, the members and the release of the `provide`. What the dyn handler does not provide
-itself, an operation gets where it is called. `with x = E` is that of emela-lang/spec#37.
+itself, an operation gets at the with that opened it, wherever it is called. `with x = E` is that of emela-lang/spec#37.
 
-What the proof keeps (`Have`, `Good`): wherever code runs, every effect in its R is provided
-there or answered by the entry, and every resource in its R lives and can run there, which is
-that what it requires by name is provided there too. So an operation never looks for a provider
+What the proof keeps (`Have`, `Live`): wherever code runs, every effect in its R is provided
+there or answered by the entry, and every resource in its R lives. A resource that lives keeps what it
+requires by name: what was provided around the with that opened it lives as long (`CellOk`). So an operation never looks for a provider
 that is missing, and what reaches the entry is what the entry answers (`EvOk`).
 
 `DeclsOk` is assumed here; `WfLemmas` proves that `Decls.wf` gives it, and states the result for
@@ -38,14 +38,14 @@ the body of a dyn handler up to its `provide`, `openRes` acquires a resource, `f
 Each has its statement, for runs of a given fuel. -/
 
 /-- Running an expression that checks, where what its R names can be used: every effect in it
-is answered, and every resource in it lives and can run. `M` is what the entry answers. -/
+is answered, and every resource in it lives. `M` is what the entry answers. -/
 def SoundEval (d : Decls) (M : List Name) (fuel : Nat) : Prop :=
   ∀ {Δ : StoreTy} {env : Env} {Γ : Ctx} {η : Place} {hs : Stack} {e : Expr} {t : Ty} {r : RSet}
     {s : St},
     CtxOk Γ → EnvTy d Δ env Γ η → StoreOk d M Δ s.store → StackOk d Δ hs → StackLive s.store hs →
     infer d Γ e = .ok (t, r) →
     (∀ x, Elem.eff x ∈ r → Have hs M x) →
-    (∀ id, Elem.res (.free id) ∈ rplaced η r → Good s.store hs id) →
+    (∀ id, Elem.res (.free id) ∈ rplaced η r → Live s.store id) →
     Post d M Δ s (t.placed η) (rplaced η r) (masked hs) (eval d fuel env hs e s)
 
 /-- Running the body of a dyn handler that was checked, up to its `provide`. `hs` is what is
@@ -61,7 +61,7 @@ def SoundSetup (d : Decls) (M : List Name) (fuel : Nat) : Prop :=
     (∀ x j, (x, Provider.cell j) ∈ inner → ∃ l, Elem.res (.free l) ∈ allowed ∧ η l = j) →
     (∀ l, Elem.res (.free l) ∈ allowed → l < Γ.length) →
     (∀ x, Elem.eff x ∈ allowed → Have (inner ++ hs) M x) →
-    (∀ l, Elem.res (.free l) ∈ allowed → Good s.store (inner ++ hs) (η l)) →
+    (∀ l, Elem.res (.free l) ∈ allowed → Live s.store (η l)) →
     PostOpen d M Δ s hs (rplaced η allowed) iface (setup d fuel hs inner iface env body s)
 
 /-- Acquiring, for an item of a with that checks: from a declared dyn handler, from a scoped
@@ -72,7 +72,7 @@ def SoundOpen (d : Decls) (M : List Name) (fuel : Nat) : Prop :=
     EnvTy d Δ env Γ η → acquired d Γ acq ta = .ok (iface, racq) → HasTy d Δ va (ta.placed η) →
     StoreOk d M Δ s.store → StackOk d Δ hs → StackLive s.store hs →
     (∀ x, Elem.eff x ∈ racq → Have hs M x) →
-    (∀ id, Elem.res (.free id) ∈ rplaced η racq → Good s.store hs id) →
+    (∀ id, Elem.res (.free id) ∈ rplaced η racq → Live s.store id) →
     PostOpen d M Δ s hs (rplaced η racq) iface (openRes d fuel hs env acq va s)
 
 /-- Releasing what an acquiring left: `σ0` is the store before the acquiring, and `ids` what is
@@ -108,20 +108,19 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
     refine ⟨?_, ?_, ?_, ?_⟩
     -- Running an expression.
     · intro Δ env Γ η hs e t r s hctx henv hstore hstack hslive hinfer hI hlive
-      -- Calling an operation of a live resource that can run here. Its body runs with what its
-      -- dyn handler provided around its `provide`, in front of the providers here.
+      -- Calling an operation of a live resource. Its body runs with what its dyn handler provided
+      -- around its `provide`, in front of what was provided around the with that acquired it.
       have callCell : ∀ {Δ' : StoreTy} {s' : St} {id : Nat} {c : Cell} {ct : CellTy}
           {ri : ResImpl} {sig : OpSig} {va : Val} {ed : EffectDecl},
-          StoreOk d M Δ' s'.store → StackOk d Δ' hs → StackLive s'.store hs →
+          StoreOk d M Δ' s'.store →
           s'.store[id]? = some c → Δ'[id]? = some ct → c.released = false → c.impl = some ri →
-          (∀ x, x ∈ c.avail → ∃ p, (x, p) ∈ c.inner ++ hs) →
           find "effect" d.effects ct.iface = .ok ed → sig ∈ ed.ops →
           sig.param.simple = true → sig.ret.simple = true → HasTy d Δ' va sig.param →
           ∃ oi, ri.ops.find? (·.op == sig.name) = some oi ∧
             Post d M Δ' s' sig.ret ((failsOf ed.fails sig.name).map .err) (masked hs)
-              (eval d fuel ((oi.param, va) :: ("self", .res id) :: c.env) (c.inner ++ hs)
+              (eval d fuel ((oi.param, va) :: ("self", .res id) :: c.env) (c.inner ++ c.outer hs)
                 oi.body s') := by
-        intro Δ' s' id c ct ri sig va ed hst hstk hsl hc hct hrel himpl hrd hed hsig hpar hret hva
+        intro Δ' s' id c ct ri sig va ed hst hc hct hrel himpl hed hsig hpar hret hva
         have hcok := hst.2 id c ct hc hct
         obtain ⟨ed', hed', hops, _, _, _⟩ := SetupOk.provide_iff.mp (hcok.impl ri himpl)
         rw [hed] at hed'
@@ -136,7 +135,8 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             ((oi.param, sig.param) :: ("self", Ty.res ct.iface [.free ct.ctx.length]) :: ct.ctx)
             (ct.place.set ct.ctx.length id) :=
           .cons (by rw [Ty.simple_placed hpar]; exact hva) henvs
-        obtain ⟨hstk', hsl', hdep, heff, hself⟩ := cell_run hst hc hct hrel hrd hstk hsl
+        obtain ⟨hstk', hsl', hdep, heff, hself⟩ := cell_run hst hc hct hrel (c.base_sub_outer hs)
+          (hcok.baseOk.outer hs) ((hcok.baseLive hrel).outer hs)
         have ihb := ihE hctxb henvb hst hstk' hsl' hib (self_have heff (body_sub hsubr))
           (self_good hcok hdep hself (body_sub hsubr))
         have htb := Ty.sub_of_simple hret hsubt
@@ -146,7 +146,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
         -- It is interrupted only where the call is: a release that runs around the call runs
         -- around the body.
         exact (ihb.mono fun tag h =>
-          List.mem_map.mpr ⟨tag, body_err hsubr (err_mem_rplaced.mp h), rfl⟩).remask masked_app
+          List.mem_map.mpr ⟨tag, body_err hsubr (err_mem_rplaced.mp h), rfl⟩).remask fun h => masked_app (Cell.masked_outer h)
       cases e with
       | unit =>
         simp [infer, pure, Except.pure] at hinfer
@@ -247,10 +247,9 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               -- A resource that was acquired without a name answers.
               obtain ⟨ct, hct, hci⟩ := hstack1.find_cell hfh
               obtain ⟨c, hc, hcok⟩ := hst1.cell hct
-              obtain ⟨⟨c', hc', hrel⟩, c'', hc'', hrd⟩ := hslive1 _ _ (findHandler_some hfh).1
-              rw [hc] at hc' hc''
+              obtain ⟨c', hc', hrel⟩ := hslive1 _ _ (findHandler_some hfh).1
+              rw [hc] at hc'
               cases hc'
-              cases hc''
               simp only [hc, hrel]
               cases himpl : c.impl with
               | none =>
@@ -268,7 +267,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                   | none => exact absurd hg hcok.notGiven
                   | some e' => exact hcok.host e' hg
               | some ri =>
-                obtain ⟨oi, hoi, hpost⟩ := callCell hst1 hstack1 hslive1 hc hct hrel himpl hrd
+                obtain ⟨oi, hoi, hpost⟩ := callCell hst1 hc hct hrel himpl
                   (by rw [hci]; exact hed) hsig hpar hret hva'
                 rw [hname] at hoi
                 simp only [hoi]
@@ -328,10 +327,9 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               rplaced_sub (fun el h => sub_r _ (List.mem_append.mpr (.inl h))) _
                 (res_set_mem_rplaced hmem)
             obtain ⟨c, hc, hcok⟩ := hst1.cell hct
-            obtain ⟨⟨c', hc', hrel⟩, c'', hc'', hrd⟩ := ((hlive id hRid).frame hfr0).frame hfr1
-            rw [hc] at hc' hc''
+            obtain ⟨c', hc', hrel⟩ := ((hlive id hRid).frame hfr0).frame hfr1
+            rw [hc] at hc'
             cases hc'
-            cases hc''
             have hva' : HasTy d (Δ ++ ext0 ++ ext1) va sig.param :=
               HasTy.of_accepts_simple hpar hacc hva
             rw [Ty.simple_placed hret]
@@ -352,8 +350,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                 | none => exact absurd hg hcok.notGiven
                 | some e => exact hcok.host e hg
             | some ri =>
-              obtain ⟨oi, hoi, hpost⟩ := callCell hst1 ((hstack.weaken ext0).weaken ext1)
-                ((hslive.frame hfr0).frame hfr1) hc hct hrel himpl hrd
+              obtain ⟨oi, hoi, hpost⟩ := callCell hst1 hc hct hrel himpl
                 (by rw [hci]; exact hsigs) hsig hpar hret hva'
               rw [hname] at hoi
               simp only [hoi]
@@ -611,7 +608,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             by_cases hxe : x' = e
             · exact .inl ⟨.cell id, by simp [hxe]⟩
             · exact (hI x' (sub_r _ (mem_rremove.mpr ⟨hx', by simpa using hxe⟩))).cons _)
-          (fun id' hid' => (hlive id' (hres id' hid')).cons _)
+          (fun id' hid' => hlive id' (hres id' hid'))
         -- A with takes nothing out of E.
         exact (ihb.mono fun tag h => err_mem_rplaced.mpr
           (sub_r _ (mem_rremove.mpr ⟨err_mem_rplaced.mp h, by simp⟩))).remask
@@ -712,7 +709,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           | cell id =>
             dsimp only
             obtain ⟨ct, hct, hcti⟩ := hstack.find_cell hfh
-            have hlv : Good s.store hs id := hslive e id (findHandler_some hfh).1
+            have hlv : Live s.store id := hslive e id (findHandler_some hfh).1
             have henvb : EnvTy d Δ ((x, .res id) :: env)
                 ((x, Ty.res e [.free Γ.length]) :: Γ) (η.set Γ.length id) :=
               .cons (by rw [hxty]; exact .res hct hcti (by simp))
@@ -750,7 +747,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               hI x' (eff_mem_rplaced.mp (heffs s.store.size x' (eff_mem_rplaced.mpr hx'))))
             (fun id' hid' => by
               rcases hsplit _ id' hid' with rfl | hin
-              · exact ⟨⟨_, hcnew, rfl⟩, _, hcnew, fun x' hx' => by cases hx'⟩
+              · exact ⟨_, hcnew, rfl⟩
               · exact (hlive id' hin).push)
           cases hevb : eval d fuel ((x, .res s.store.size) :: env) hs body
               (s.alloc { iface := e, given := some (some e) }) with
@@ -851,7 +848,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               el ∈ rplaced η (runion (runion ra racq) rout) :=
             rplaced_sub sub_r
           have hlive0 : ∀ id, Elem.res (.free id) ∈ rplaced η (runion (runion ra racq) rout) →
-              Good s0.store hs id :=
+              Live s0.store id :=
             fun id hid => (hlive id hid).frame hfr0
           -- Acquiring.
           have ihO' := ihO (henv.weaken ext0) hacq hva hst0 hstack0 hslive0
@@ -869,11 +866,11 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             obtain ⟨ext1, evs1, hst1, hp1, hevs1, hmay1, hmain1, hstop1⟩ := ihO'
             have hstack1 : StackOk d (Δ ++ ext0 ++ ext1) hs := hstack0.weaken ext1
             -- What could be used before the acquiring still can.
-            have holdlive : ∀ i, Good s0.store hs i → Good s1.store hs i := by
+            have holdlive : ∀ i, Live s0.store i → Live s1.store i := by
               intro i hl
               have hi := hl.lt
-              obtain ⟨⟨c', hc', hr'⟩, c'', hc'', hav⟩ := hl
-              exact ⟨⟨c', by rw [hp1.kept i hi, hc'], hr'⟩, c'', by rw [hp1.kept i hi, hc''], hav⟩
+              obtain ⟨c', hc', hr'⟩ := hl
+              exact ⟨c', by rw [hp1.kept i hi, hc'], hr'⟩
             have hslive1 : StackLive s1.store hs := fun e i hm => holdlive i (hslive0 e i hm)
             rcases oid with o | id
             · -- The dyn handler ended before its `provide`: what it had acquired is released.
@@ -902,12 +899,12 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                   rcases List.mem_append.mp hmem with h | h
                   · exact hmay1 ev h
                   · exact hmay3 ev h
-            obtain ⟨ct, hct, hcti, hrd1⟩ := hmain1 id rfl
+            obtain ⟨ct, hct, hcti⟩ := hmain1 id rfl
             obtain ⟨hloid, c, hc, hrel⟩ := hp1.live id (by simp)
             have hcok := hst1.2 id c ct hc hct
             have hifc : c.iface = iface := hcok.iface.trans hcti
             simp only [hc, hifc]
-            have hnewlive : Good s1.store hs id := ⟨⟨c, hc, hrel⟩, hrd1⟩
+            have hnewlive : Live s1.store id := ⟨c, hc, hrel⟩
             -- The body, for either form of the with.
             have key : ∃ τb ρb,
                 Post d M (Δ ++ ext0 ++ ext1) s1 τb ρb (masked hs)
@@ -978,7 +975,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                     · exact .inl ⟨.cell id, by simp [hxe]⟩
                     · exact (hI x' (eff_mem_rplaced.mp (hRout _ (eff_mem_rplaced.mpr
                         (mem_rremove.mpr ⟨hx', by simpa using hxe⟩))))).cons _)
-                  (fun id' hid' => (holdlive id' (hlive0 id' (hres id' hid'))).cons _)
+                  (fun id' hid' => holdlive id' (hlive0 id' (hres id' hid')))
                 exact ⟨_, _, ihb.remask (by rw [masked_cons_cell]; exact fun h => h),
                   fun _ _ hv => hv, fun tag h => hRout _ (err_mem_rplaced.mpr
                   (mem_rremove.mpr ⟨err_mem_rplaced.mp h, by simp⟩))⟩
@@ -1029,9 +1026,9 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
     -- Running the body of a dyn handler up to its `provide`.
     · intro Δ env Γ η hs inner iface allowed body s hok hctx henv hstore hstack hslive hbstack
         hbslive hinner hscope hhave hal
-      -- What code of the body uses, when the body may use it, can be used where the body runs.
+      -- What code of the body uses, when the body may use it, lives.
       have hsubgood : ∀ {r : RSet}, (∀ el, el ∈ rplaced η r → el ∈ rplaced η allowed) →
-          ∀ id, Elem.res (.free id) ∈ rplaced η r → Good s.store (inner ++ hs) id := by
+          ∀ id, Elem.res (.free id) ∈ rplaced η r → Live s.store id := by
         intro r hr id hid
         obtain ⟨l, hl, hη⟩ := free_mem_rplaced.mp (hr _ hid)
         rw [← hη]
@@ -1042,15 +1039,15 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
         -- The resource keeps what was provided where its `provide` was reached: what its dyn
         -- handler provided around the `provide`, and what was provided around the with.
         have hcellok : CellOk d M (Δ ++ [⟨iface, Γ, η, allowed⟩])
-            (s.store.push { iface := iface, impl := some ⟨ops, fin, opens⟩, env := env, inner := inner, base := hs, avail := (inner ++ hs).map Prod.fst })
+            (s.store.push { iface := iface, impl := some ⟨ops, fin, opens⟩, env := env, inner := inner, base := hs })
             s.store.size
-            { iface := iface, impl := some ⟨ops, fin, opens⟩, env := env, inner := inner, base := hs, avail := (inner ++ hs).map Prod.fst }
+            { iface := iface, impl := some ⟨ops, fin, opens⟩, env := env, inner := inner, base := hs }
             ⟨iface, Γ, η, allowed⟩ :=
           { iface := rfl, ctx := hctx, env := henv.weaken _,
             impl := fun ri' hri => (by cases hri; exact hok),
             scope := hscope,
             older := fun l hl => (hal l hl).lt,
-            live := fun _ l hl => (hal l hl).live.push,
+            live := fun _ l hl => (hal l hl).push,
             notGiven := fun h => (by cases h),
             host := fun e h => (by cases h),
             innerDep := hinner,
@@ -1058,29 +1055,13 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             baseOk := hbstack.weaken _,
             baseOlder := fun x j hm => (hbslive x j hm).lt,
             baseLive := fun _ => hbslive.push,
-            needs := fun x hx => by
-              rcases hhave x hx with ⟨p, hp⟩ | hm
-              · exact .inl (List.mem_map.mpr ⟨(x, p), hp, rfl⟩)
-              · exact .inr hm
-            availBase := fun x hx => by
-              obtain ⟨⟨x', p⟩, hp, rfl⟩ := List.mem_map.mp hx
-              exact ⟨p, hp⟩
-            cbOk := fun _ _ _ _ h => (by cases h),
-            deps := fun l hl => by
-              obtain ⟨c', hc', hav⟩ := (hal l hl).ready
-              refine ⟨c', by rw [get_push_lt (lt_of_get hc')]; exact hc', fun x hx => ?_⟩
-              obtain ⟨p, hp⟩ := hav x hx
-              rcases List.mem_append.mp hp with h | h
-              · exact .inl ⟨p, h⟩
-              · exact .inr (List.mem_map.mpr ⟨(x, p), h, rfl⟩) }
+            needs := hhave,
+            cbOk := fun _ _ _ _ h => (by cases h) }
         have hstp := hstore.push hcellok
         refine ⟨[⟨iface, Γ, η, allowed⟩], [], hstp, ?_, by simp [St.alloc], by simp,
           fun _ h => (by
             cases h
-            refine ⟨⟨iface, Γ, η, allowed⟩, by simp [hstore.1], rfl, _, get_push_size, ?_⟩
-            intro x hx
-            obtain ⟨⟨x', p⟩, hp, rfl⟩ := List.mem_map.mp hx
-            exact ⟨p, hp⟩), fun _ h => (by cases h)⟩
+            exact ⟨⟨iface, Γ, η, allowed⟩, by simp [hstore.1], rfl⟩), fun _ h => (by cases h)⟩
         exact
           { kept := fun id hid => get_push_lt hid
             grew := by simp [St.alloc]
@@ -1153,7 +1134,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             exact PostOpen.failed hst1 hfr1 hev1 hmay1 ((ho.mono fun _ h => hsubra _ h).remask masked_app)
           simp only [hva.stopOf]
           refine PostOpen.rebase hst1 hfr1 hev1 hmay1 ?_
-          have hal1 : ∀ l, Elem.res (.free l) ∈ allowed → Good s1.store (inner ++ hs) (η l) :=
+          have hal1 : ∀ l, Elem.res (.free l) ∈ allowed → Live s1.store (η l) :=
             fun l hl => (hal l hl).frame hfr1
           have hstack1 := hstack.weaken ext1
           have hslive1 : StackLive s1.store (inner ++ hs) := hslive.frame hfr1
@@ -1179,14 +1160,14 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               dsimp only
               exact ihO'.none_iface (fun _ h => hsubq _ h) masked_app
             obtain ⟨ext2, evs2, hst2, hp2, hevs2, hmay2, hmain2, _⟩ := ihO'
-            obtain ⟨ctin, hctin, hctini, hrdin⟩ := hmain2 idin rfl
+            obtain ⟨ctin, hctin, hctini⟩ := hmain2 idin rfl
             dsimp only
             obtain ⟨_, cin, hcin, hrelin⟩ := hp2.live idin (by simp)
-            have holdlive : ∀ {T : Stack} (i : Nat), Good s1.store T i → Good s2.store T i := by
-              intro T i hl
+            have holdlive : ∀ (i : Nat), Live s1.store i → Live s2.store i := by
+              intro i hl
               have hi := hl.lt
-              obtain ⟨⟨c', hc', hr'⟩, c'', hc'', hav⟩ := hl
-              exact ⟨⟨c', by rw [hp2.kept i hi, hc'], hr'⟩, c'', by rw [hp2.kept i hi, hc''], hav⟩
+              obtain ⟨c', hc', hr'⟩ := hl
+              exact ⟨c', by rw [hp2.kept i hi, hc'], hr'⟩
             have hctx' : CtxOk ((x, Ty.res ifc [.free Γ.length]) :: Γ) :=
               .cons (by intro l hl; simp at hl; omega) (by intro j hj; simp at hj) hctx
             have henv' : EnvTy d (Δ ++ ext1 ++ ext2) ((x, .res idin) :: env)
@@ -1200,12 +1181,12 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
                 (((henv.weaken ext1).weaken ext2).reindex hctx fun l hl => by
                   simp [Place.set, Nat.ne_of_lt hl])
             have hal2 : ∀ l, Elem.res (.free l) ∈ allowed ++ [Elem.res (.free Γ.length)] →
-                Good s2.store (inner ++ hs) ((η.set Γ.length idin) l) := by
+                Live s2.store ((η.set Γ.length idin) l) := by
               intro l hl
               by_cases hln : l = Γ.length
               · subst hln
                 simp only [Place.set, ite_true]
-                exact ⟨⟨cin, hcin, hrelin⟩, hrdin⟩
+                exact ⟨cin, hcin, hrelin⟩
               · have hl' : Elem.res (.free l) ∈ allowed := by
                   rcases List.mem_append.mp hl with hl | hl
                   · exact hl
@@ -1279,7 +1260,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           obtain ⟨n, rfl⟩ := hv1.int_inv
           dsimp only
           refine PostOpen.rebase hst1 hfr1 hev1 hmay1 ?_
-          have hal1 : ∀ l, Elem.res (.free l) ∈ allowed → Good s1.store (inner ++ hs) (η l) :=
+          have hal1 : ∀ l, Elem.res (.free l) ∈ allowed → Live s1.store (η l) :=
             fun l hl => (hal l hl).frame hfr1
           -- The branch that is taken ends with its own `provide`.
           split
@@ -1301,7 +1282,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           res_mem_rplaced.mpr
             ⟨g', rsubset_iff.mp hsub _ (List.mem_map.mpr ⟨g', hg', rfl⟩), hgp⟩
         obtain ⟨l0, hl0, hη0⟩ := free_mem_rplaced.mp hid0
-        have hgood0 : Good s.store (inner ++ hs) id0 := by
+        have hgood0 : Live s.store id0 := by
           rw [← hη0]
           exact hal l0 hl0
         simp only [setup, hv]
@@ -1325,7 +1306,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
               exact .inl ⟨.cell id0, by simp⟩)
           (fun l hl => by
             rcases List.mem_append.mp hl with h | h
-            · exact (hal l h).cons _
+            · exact hal l h
             · simp at h)
         exact ih.mono (fun _ h => err_drop rfl h)
       | fail tag =>
@@ -1388,7 +1369,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           | cell id0 =>
             dsimp only
             obtain ⟨ct0, hct0, hcti0⟩ := hstack.find_cell hfh
-            have hlv : Good s.store (inner ++ hs) id0 := hslive e id0 (findHandler_some hfh).1
+            have hlv : Live s.store id0 := hslive e id0 (findHandler_some hfh).1
             have henv' : EnvTy d Δ ((x, .res id0) :: env)
                 ((x, Ty.res e [.free Γ.length]) :: Γ) (η.set Γ.length id0) :=
               .cons (by rw [hxty]; exact .res hct0 hcti0 (by simp))
@@ -1426,7 +1407,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             (fun l hl => by
               rcases hsplit s.store.size l hl with hp | ⟨h, hp⟩
               · rw [hp]
-                exact ⟨⟨_, hcnew, rfl⟩, _, hcnew, fun x' hx' => by cases hx'⟩
+                exact ⟨_, hcnew, rfl⟩
               · rw [hp]
                 exact (hal l h).push)
           cases hset : setup d fuel hs inner iface ((x, .res s.store.size) :: env) rest
@@ -1463,8 +1444,8 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
     -- Acquiring.
     · intro Δ env Γ η hs acq va ta iface racq s henv hacq hva hstore hstack hslive hI hlive
       rcases resolve_ok hd henv hstore hstack hslive hacq hva hI hlive with ⟨evo, hres, hev⟩ |
-        ⟨p, body, base, inner, evo, Γ', η', allowed, hres, hbody, hctx', henv', hstack', hslive',
-          hinner', hscope', hlive', hhave', herr'⟩
+        ⟨p, body, base, inner, outer, evo, Γ', η', allowed, hres, hbody, hctx', henv', hstack',
+          hslive', hinner', hscope', hlive', hhave', hostack, hoslive, hmask, herr'⟩
       · -- The host implements the resource.
         simp only [openRes, hres, pure, Except.pure]
         cases evo with
@@ -1474,12 +1455,13 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
             simp at hm
             subst hm
             exact hev _ rfl)
-      · -- A dyn handler: its body runs up to the `provide`, with what the resource that has it
-        -- as a member runs with in front.
+      · -- A dyn handler: its body runs up to the `provide`, with what is in front of it and
+        -- what is provided around the with that opens it. For a member, that is what the resource
+        -- that has it runs with.
         simp only [openRes, hres]
         -- An error of its init is one that acquiring declares.
-        exact (ihS hbody hctx' henv' hstore hstack' hslive' hstack hslive hinner' hscope' hhave'
-          hlive').mono (fun tag h => err_mem_rplaced.mpr (herr' tag (err_mem_rplaced.mp h)))
+        exact ((ihS hbody hctx' henv' hstore hstack' hslive' hostack hoslive hinner' hscope' hhave'
+          hlive').remask hmask).mono (fun tag h => err_mem_rplaced.mpr (herr' tag (err_mem_rplaced.mp h)))
     -- Releasing.
     · intro Δ σ0 s ids hstore hpend
       cases ids with
@@ -1528,11 +1510,11 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
           -- dyn handler provided around it, and what was provided around the with.
           obtain ⟨hctxs, henvs⟩ := self_env hcok hct
           obtain ⟨hstk', hsl', hdep, heff, hself⟩ :=
-            cell_run hstore hc hct hrel hcok.availBase hcok.baseOk (hcok.baseLive hrel)
+            cell_run hstore hc hct hrel (fun _ h => h) hcok.baseOk (hcok.baseLive hrel)
           -- A release is running: its mark is in front of what the block runs with.
           have ihE' := ihE hctxs henvs hstore hstk'.push_masked hsl'.push_masked hfin
             (fun x hx => (self_have heff (body_sub (fin_sub hsubf)) x hx).cons _)
-            (fun id hid => (self_good hcok hdep hself (body_sub (fin_sub hsubf)) id hid).cons _)
+            (self_good hcok hdep hself (body_sub (fin_sub hsubf)))
           cases hev : eval d fuel (("self", .res cid) :: c.env)
               ((maskName, .masked) :: (c.inner ++ c.base)) ri.fin s with
           | error err =>
@@ -1591,7 +1573,7 @@ theorem sound_all {d : Decls} (hd : DeclsOk d) :
 Take an expression that checks, with type `t` and effect set `r`, and run it in an environment and
 a store that agree with its context, under providers that are what they are listed as, where
 every effect in `r` is provided or answered by the entry (`M`), and every resource in `r` and
-every resource among the providers lives and can run. Then, unless the fuel runs out, the run
+every resource among the providers lives. Then, unless the fuel runs out, the run
 ends with a value or with a failure (a `fail` that no `escape` took): it does not get stuck, it
 finds a provider for every operation, and it does not use a released resource. Moreover (`Post`)
 - a value has the type `t`;
@@ -1706,6 +1688,10 @@ theorem drain_ok {d : Decls} (hd : DeclsOk d) : ∀ (fuel i : Nat) {Δ : StoreTy
           rw [hev] at hpost
           obtain ⟨ext1, evs1, _, hst1, hfr1, hev1, hmay1⟩ := hpost
           simp only [bind, Except.bind]
+          by_cases hdf : v.isDefect = true
+          · simp only [hdf, ite_true, pure, Except.pure]
+            exact ⟨ext1, evs1, hst1, hfr1, hev1, hmay1⟩
+          rw [ite_eq_right hdf]
           have ih' := ih (i + 1) hst1
           cases hdr : drain d fuel (i + 1) s1 with
           | error err =>
@@ -1723,6 +1709,20 @@ theorem drain_ok {d : Decls} (hd : DeclsOk d) : ∀ (fuel i : Nat) {Δ : StoreTy
             rcases List.mem_append.mp hm with h | h
             · exact hmay1 ev h
             · exact hmay2 ev h
+
+theorem callbacks_ok {d : Decls} (hd : DeclsOk d) (fuel : Nat) (v : Val) {Δ : StoreTy} {s : St}
+    (hst : StoreOk d M Δ s.store) :
+    match callbacks d fuel v s with
+    | .error .fuel => True
+    | .error _ => False
+    | .ok s' => ∃ ext evs, StoreOk d M (Δ ++ ext) s'.store ∧ Frame s.store s'.store ∧
+        s'.events = s.events ++ evs ∧ ∀ ev, ev ∈ evs → EvOk M ev := by
+  unfold callbacks
+  by_cases h : v.isDefect = true
+  · rw [ite_eq_left h]
+    exact ⟨[], [], by simpa using hst, Frame.refl _, by simp, by simp⟩
+  · rw [ite_eq_right h]
+    exact drain_ok hd fuel 0 hst
 
 /-- A program that checks in the empty context, with effect set `r`, and is run with no provider
 around it. Unless the fuel runs out, it ends: it does not get stuck, and it does not use a
@@ -1742,8 +1742,8 @@ theorem sound_closed {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
   have hrun : run d [] e fuel k
       = (match eval d fuel [] [] e { intr := k } with
         | .error err => .error err
-        | .ok (_, s) =>
-          match drain d fuel 0 s with
+        | .ok (v, s) =>
+          match callbacks d fuel v s with
           | .error err => .error err
           | .ok s => .ok (s.events, s.store)) := rfl
   rw [hrun]
@@ -1760,8 +1760,8 @@ theorem sound_closed {d : Decls} (hd : DeclsOk d) {e : Expr} {t : Ty} {r : RSet}
     obtain ⟨ext, evs, _, hst, hfr, hevs, hmay⟩ := hs
     dsimp only
     -- Then the host calls the callbacks it kept.
-    have hdrain := drain_ok (M := M) hd fuel 0 hst
-    cases hdr : drain d fuel 0 s' with
+    have hdrain := callbacks_ok (M := M) hd fuel v hst
+    cases hdr : callbacks d fuel v s' with
     | error err =>
       rw [hdr] at hdrain
       cases err with

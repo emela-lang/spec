@@ -154,6 +154,9 @@ def sysBusy : Static :=
 #guard Rule5.rejected (Rule5.withDyn "Closing"
   { param := "_", paramTy := .unit, iface := "Clock", static := true,
     body := prov [⟨"now", "v", .int 7⟩] (.int 0) })
+#guard Rule5.rejected (Rule5.withDyn "Binding"
+  { param := "_", paramTy := .unit, iface := "Clock", static := true, uses := [.eff "Log"],
+    body := .withBind "log" "Log" (prov [⟨"now", "v", .int 7⟩]) })
 #guard Rule5.rejected (Rule5.withDyn "Odd"
   { param := "n", paramTy := .int, iface := "Clock", static := true,
     body := prov [⟨"now", "v", .var "n"⟩] })

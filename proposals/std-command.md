@@ -1,7 +1,7 @@
 ---
 title: Std.Command, running other programs
 authors: [Alliana]
-status: accepted
+status: implemented
 issue:
 touches: [lib.layers, api.std.command (new), api.std.process, target.wasm.external]
 requires: []

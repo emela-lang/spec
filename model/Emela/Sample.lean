@@ -25,17 +25,16 @@ def prov (ops : List OpImpl) (fin : Expr := .unit) (opens : Opens := .nil) : Set
 setup and no release; `requires` is what its bodies use.
 
 An effect that an operation of a handler uses by name is satisfied at the with that opens the
-handler (`[effect.decl]`). `binds` says so: `(log, Log)` binds `log` to what provides `Log` at
-that with, and the bodies are written with `log`. So `handler Noisy: Clock { fn now() {
-Log.info(0); 1 } }` is `binds := [("log", "Log")]` with `log.info(0)` in the operation. -/
+handler (`[effect.decl]`). -/
 structure Static where
   eff : Name
   requires : RSet := []
-  binds : List (Name × Name) := []
   ops : List OpImpl := []
   opens : Opens := .nil
-  /-- `dyn handler H() -> eff`: with a dyn handler member that uses what `binds` binds, the handler
-  is a dyn handler itself. -/
+  /-- For `dyn handler H() -> eff`: `(log, Log)` is `with log = Log` around its `provide`. A dyn
+  handler member uses no effect by name, so a handler whose member needs one is a dyn handler that
+  binds it. -/
+  binds : List (Name × Name) := []
   isDyn : Bool := false
 
 def Static.decl (h : Static) : ScopedDecl :=
@@ -57,16 +56,15 @@ def handlers : List (Name × Static) := [
                     ops := [⟨"now", "u", seq "t" (.ext "host_sleep" (.int 1))
                               (.ext "host_now" .unit)⟩] }),
   -- Another handler of Clock, which logs.
-  ("Noisy", { eff := "Clock", requires := [.eff "Log"], binds := [("log", "Log")],
-              ops := [⟨"now", "u", seq "t" (infoOn "log" (.int 0)) (.int 1)⟩] }),
+  ("Noisy", { eff := "Clock", requires := [.eff "Log"],
+              ops := [⟨"now", "u", seq "t" (info (.int 0)) (.int 1)⟩] }),
   -- Requires another effect.
-  ("Stamped", { eff := "Log", requires := [.eff "Clock"], binds := [("clock", "Clock")],
-                ops := [⟨"info", "n", seq "t" (nowOn "clock") .unit⟩] }),
+  ("Stamped", { eff := "Log", requires := [.eff "Clock"],
+                ops := [⟨"info", "n", seq "t" now .unit⟩] }),
   -- Uses its own effect by name: `handler Loud: Clock { fn now() { Log.info(0); Clock.now() } }`.
   -- The Clock it reaches is the one of the with that opens it, the Clock behind it.
   ("Loud", { eff := "Clock", requires := [.eff "Clock", .eff "Log"],
-             binds := [("clock", "Clock"), ("log", "Log")],
-             ops := [⟨"now", "u", seq "t" (infoOn "log" (.int 0)) (nowOn "clock")⟩] }),
+             ops := [⟨"now", "u", seq "t" (info (.int 0)) now⟩] }),
   -- Files kept in memory. Reading and closing are logged. The member uses Log, so this is a dyn
   -- handler that binds it: dyn handler MemFiles() -> Files { with log = Log { provide { ... } } }
   ("MemFiles", { eff := "Files", isDyn := true, requires := [.eff "Log"], binds := [("log", "Log")],
@@ -93,9 +91,9 @@ def handlers : List (Name × Static) := [
   -- dyn handler that binds them, as its member uses them.
   -- A handler with a static handler member:
   --   handler Sys: Platform { handler Time { fn now() { Log.info(0); 7 } } }
-  ("Sys", { eff := "Platform", requires := [.eff "Log"], binds := [("log", "Log")],
+  ("Sys", { eff := "Platform", requires := [.eff "Log"],
             opens := .cons "Time" "u"
-              (prov [⟨"now", "v", seq "t" (infoOn "log" (.int 0)) (.int 7)⟩]) .nil }),
+              (prov [⟨"now", "v", seq "t" (info (.int 0)) (.int 7)⟩]) .nil }),
   ("MemSandbox", { eff := "Sandbox", isDyn := true, requires := [.eff "Clock", .eff "Log"],
                    binds := [("clock", "Clock"), ("log", "Log")],
                    opens := .cons "create" "id"

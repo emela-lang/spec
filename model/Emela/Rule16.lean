@@ -36,7 +36,6 @@ def sameR (d : Decls) (e : Expr) (r : RSet) : Bool :=
 
 /-- `@external fn on_tick(cb: fn(Int) -> Int uses { Io })`: the host calls `cb` later.
     `@external fn on_proc(cb: fn(Int) -> Int uses { Io, ProcessHost })`.
-    `@external fn on_wait(cb: fn(Int) -> Int uses { Io, Async })`.
     `@external fn other_tick(cb: fn(Int) -> Int uses { Io })`, of a second module. -/
 def withCb (hs : List (Name × ScopedDecl)) : Decls :=
   { decls with
@@ -44,7 +43,6 @@ def withCb (hs : List (Name × ScopedDecl)) : Decls :=
     externs := [
       ("on_tick", { param := .fn .int .int [.eff "Io"], ret := .unit }),
       ("on_proc", { param := .fn .int .int [.eff "Io", .eff "ProcessHost"], ret := .unit }),
-      ("on_wait", { param := .fn .int .int [.eff "Io", .eff "Async"], ret := .unit }),
       ("other_tick", { param := .fn .int .int [.eff "Io"], ret := .unit, ext := "External.other" })]
       ++ decls.externs }
 
@@ -86,6 +84,23 @@ def ticker2 : ScopedDecl :=
 #guard eventsOf (withCb [("Ticker", ticker2)]) (withEff "Ticker" now)
   == some [.eff "Io" "on_tick", .eff "Io" "on_tick", .eff "Io" "host_write"]
 
+/-! ## A defect ends the program: the callbacks left are not called (`[cmd.build]`) -/
+
+def dies : Expr := .lam "n" .int (.panic .int)
+-- A callback with a defect, before one that writes, and after it.
+#guard eventsOf d0 (seq "t" (.ext "on_tick" dies) (.ext "on_tick" writer))
+  == some [.eff "Io" "on_tick", .eff "External" "on_tick", .eff "Io" "on_tick",
+           .eff "External" "on_tick"]
+#guard eventsOf d0 (seq "t" (.ext "on_tick" writer) (.ext "on_tick" dies))
+  == some [.eff "Io" "on_tick", .eff "External" "on_tick", .eff "Io" "on_tick",
+           .eff "External" "on_tick", .eff "Io" "host_write"]
+-- A program that ends with a defect after it passed one.
+#guard eventsOf d0 (seq "t" (.ext "on_tick" writer) (.panic .int))
+  == some [.eff "Io" "on_tick", .eff "External" "on_tick"]
+-- A program that ends with an error is not stopped by a defect.
+#guard eventsOf d0 (seq "t" (.ext "on_tick" writer) (.fail "Boom" .int))
+  == some [.eff "Io" "on_tick", .eff "External" "on_tick", .eff "Io" "host_write"]
+
 /-! ## What a callback cannot have in its R (E5003) -/
 
 -- An effect of the program: its handler may no longer be there when the host calls.
@@ -111,13 +126,9 @@ def ticker2 : ScopedDecl :=
 
 /-! ## What the callback requires of the host, the call requires -/
 
--- A callback that waits: the call has Async in its R, although the external function does not
--- wait. The host calls the callback for this call.
+/-- `fn(n) { host_sleep(n); n }`: a callback that waits. -/
 def sleeper : Expr := .lam "n" .int (seq "u" (.ext "host_sleep" (.var "n")) (.var "n"))
-#guard sameR d0 (.ext "on_wait" sleeper) [.eff "Io", .eff "External", .eff "Async"]
-#guard eventsOf d0 (.ext "on_wait" sleeper)
-  == some [.eff "Io" "on_wait", .eff "External" "on_wait",
-           .eff "Io" "host_sleep", .eff "Async" "host_sleep"]
+#guard rOf d0 (.ext "on_proc" sleeper) == none
 
 /-- A handler whose callback asks for the arguments of the process.
     handler ProcTicker: Clock uses { <req> } {
@@ -153,6 +164,9 @@ def procTicker (req : RSet) : ScopedDecl :=
   ("bad", { param := .fn .int .int [.res (.bound 0)], ret := .unit }) :: d0.externs }
 #guard Rule5.rejected { d0 with externs :=
   ("bad", { param := .fn .int .int [.err "Boom"], ret := .unit }) :: d0.externs }
+-- A callback that waits: Async is not Immediate, so the clause is an error.
+#guard Rule5.rejected { d0 with externs :=
+  ("bad", { param := .fn .int .int [.eff "Io", .eff "Async"], ret := .unit }) :: d0.externs }
 -- A callback of a pure fn has no `Io`.
 #guard Rule5.rejected { d0 with externs :=
   ("bad", { param := .fn .int .int [.eff "Io"], ret := .unit, pure := true }) :: d0.externs }
@@ -178,10 +192,10 @@ def stacks : List (Expr → Expr) :=
     fun e => .withRes (some "r") (.fn "badClose") (.int 0) e ]
 
 def calls (cb : Expr) : List Expr :=
-  [ .ext "on_tick" cb, .ext "on_proc" cb, .ext "on_wait" cb, .ext "other_tick" cb
+  [ .ext "on_tick" cb, .ext "on_proc" cb, .ext "other_tick" cb
   , seq "t" (.ext "on_tick" cb) now
   , seq "f" cb (seq "t" (.ext "on_tick" (.var "f")) (.app (.var "f") (.int 1)))
-  , .escape none (seq "t" (.ext "on_wait" cb) Rule9.oops) (.int 0) ]
+  , .escape none (seq "t" (.ext "on_proc" cb) Rule9.oops) (.int 0) ]
 
 def gen : List Expr :=
   stacks.flatMap fun outer => stacks.flatMap fun inner => cbs.flatMap fun cb =>

@@ -219,7 +219,7 @@ def entryOk (e : Expr) : Bool :=
   match infer allDecls [] e with
   | .ok (_, r) => r.all fun el =>
       match el with
-      | .eff x => isHost x
+      | .eff x => isMain x
       | .res _ => false
       -- The E of `main` may have errors (`[dyn.error]`).
       | .err _ => true

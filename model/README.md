@@ -17,7 +17,7 @@ lake build
 
 The toolchain is the one in `lean-toolchain`; the model has no dependencies. The build runs every
 test (`#guard`) and checks every proof. It fails when a test fails, when a proof does not check,
-or when a theorem depends on anything but the three axioms of Lean's library
+or when a theorem or a definition depends on anything but the three axioms of Lean's library
 (`Emela/Axioms.lean`), an open proof (`sorry`) included. CI builds it when `model/` changes
 (`.github/workflows/model.yml`).
 
@@ -67,23 +67,21 @@ for every amount of fuel and every moment at which an interruption arrives:
 | `sound_main`, `main_inside` | For a `main`, whose R has only what the host gives: the same, and no external function is called outside the handlers of its module |
 | `fails_sound`, `no_fail` | When the run ends with an error, the error is in the E of the program. No error leaves a release |
 | `interrupted_waits` | A computation without `Async` in its R does not end interrupted |
+| `call_place`, `open_place` | For a resource held as a value: what an operation or a member of it does is the same at every place that calls or opens it. It depends on the place only in whether a release is running there. This holds for every declaration, checked or not |
 
 The proof is by induction on the fuel of the interpreter. Its invariant says, for every provider on
 the stack of a running body, that the provider is live and has what it needs.
 
 ## Where the model differs
 
-- The place that calls an operation: the checker follows section 6 of #111, so an operation that
-  checks uses no effect by name. The interpreter does not rely on that. It still runs an operation
-  with the providers of the place of the call, after the withs around the `provide`. `Rule17`
-  tests that no declaration of the tests that checks is affected by them. This is tested, not
-  proved.
-- Static handlers are dyn handlers without a parameter and a release, whose body is a `provide`
-  with bindings in front. `spec/` lets an operation of a `handler` use an effect by name, and
-  resolves it at the with that opens the handler (`[effect.decl]`). The model writes that as
-  `with x = E` in front of the `provide`, and the operation uses `x`. Fields, `init` and
-  `Self(...)` are not modelled.
-- Callbacks (`Rule16`) are modelled as `spec/` has them. #124 proposes to remove them.
+- A static handler is a dyn handler without a parameter, a setup and a release. A `handler` with
+  fields, an `init` or a `release`, and `Self(...)`, are not modelled: `dyn-handler` deprecates them
+  when it is stable.
+- Two function types are the same only when their effect sets are written in the same order and with
+  the same repetitions, in the parameter of a function and in the arms of an `escape`. In `spec/` a
+  set has no order. The model rejects more programs for this.
+- Callbacks (`Rule16`) are modelled as `spec/` has them, but a pure fn takes none
+  (`[ext.boundary]` allows one that has only host kinds). #124 proposes to remove callbacks.
 
 ## What is not modelled
 

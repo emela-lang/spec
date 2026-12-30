@@ -67,7 +67,7 @@ def entryOk (e : Expr) : Bool :=
   match infer decls [] e with
   | .ok (_, r) => r.all fun el =>
       match el with
-      | .eff x => isHost x
+      | .eff x => isMain x
       | .res _ => false
       -- The E of `main` may have errors (`[dyn.error]`).
       | .err _ => true
@@ -78,6 +78,11 @@ def entryOk (e : Expr) : Bool :=
 #guard !entryOk (withEff "SleepyClock" (.ext "host_args" .unit))
 -- An effect without a handler is not what the host gives.
 #guard !entryOk now
+-- `main` is given ProcessHost, and no other host kind: the function has it in the R of its type.
+def usesKind (k : Name) : Expr :=
+  .app (.lam "f" (.fn .unit .unit [.eff k]) (.app (.var "f") .unit)) (.lam "u" .unit .unit)
+#guard entryOk (usesKind "ProcessHost")
+#guard !entryOk (usesKind "PageHost")
 #guard !entryOk (withEff "Stamped" (info (.int 1)))
 
 /-! ## Declarations that the check rejects -/
@@ -150,7 +155,7 @@ def genHost : List Expr :=
   match events e with
   | some evs => evs.all fun ev =>
       match ev with
-      | .eff x _ => isHost x
+      | .eff x _ => isMain x
       | .res _ _ => false
   | none => true
 

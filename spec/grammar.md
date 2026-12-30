@@ -75,7 +75,7 @@ sep          = "," | NL
 const_decl   = "const" upper_name [ ":" type ] "=" expr
 
 effect_decl  = "effect" type_name [ type_params ] "{" { effect_member NL } "}"
-             | "effect" type_name "of" type_ref [ "[" type { "," type } "]" ]   (* label; 8.9 *)
+             | "effect" type_name "of" type_ref [ "[" type_arg { "," type_arg } "]" ]   (* label; 8.9 *)
 effect_member = op_sig | member_sig | static_member_sig | dyn_member_sig
 op_sig       = [ "suspend" ] "fn" lower_name [ type_params ] "(" [ params ] ")"
                "->" type [ "fails" error_set ]     (* type_params only for built-in effects; 8.1 *)
@@ -89,7 +89,7 @@ handler_decl = "handler" type_name [ type_params ] [ "(" [ fields ] ")" ]
                ":" effect_ref { "+" effect_ref } [ "{" { handler_item NL } "}" ]
 dyn_handler_decl = "dyn" "handler" type_name [ type_params ] "(" [ params ] ")"
                    "->" effect_ref { "+" effect_ref } [ "fails" error_set ] [ block ] (* experimental dyn-handler *)
-effect_ref   = type_ref [ "[" type { "," type } "]" ]
+effect_ref   = type_ref [ "[" type_arg { "," type_arg } "]" ]
 handler_item = "init" [ "(" [ params ] ")" ] [ block ]
              | "release" block
              | "fn" lower_name "(" [ pat_param { "," pat_param } ] ")" block
@@ -122,11 +122,12 @@ The following restrictions apply outside the grammar.
 - `opaque` can be applied only to type and enum.
 - Each parameter of init or of a layer is a lower_name with a type (8.4, 8.5).
 - The type_params of a handler_decl are not allowed on an inner handler (E1213).
-- The type arguments of a supply can be written only when it names a handler with type parameters, or an effect with type parameters (on the right of `by` or in a named item, `[effect.label]`, `[effect.with]`). A set (`{ ... }`, `E1 | E2`) can be written only for a set type parameter of a built-in effect or built-in handler (Tasks, Spawn, Background, Generator, 8.1, 11.2).
+- The type arguments of a supply can be written only when it names a handler with type parameters, or an effect with type parameters (on the right of `by` or in a named item, `[effect.label]`, `[effect.with]`).
+- In the type arguments of an effect or a handler, a set (`{ ... }`, `E1 | E2`) can be written only for a set type parameter of a built-in effect or built-in handler (Tasks, Spawn, Background, Generator, 8.1, 11.2).
 - Whether a supply has parentheses is decided by what it names (`[effect.with]`). A layer, a handler member, a built-in handler and a handler that has an init, fields or a release have them. Any other handler, and an effect or a label on the right of `by` or in a named item, do not (E4104). Until 0.30, required parentheses MAY be left out where no argument is needed (W4101); from 0.30 it is a compile error (E4108). Experimental (`dyn-handler`): a `dyn handler` and a `dyn handler` member have them, and a static `handler` member does not.
 - A type_decl without fields is allowed only when it has `@external` (or `@intrinsic` in the bundled sources, 3.5).
 - A handler_decl without a body, and an init without a block, are allowed only in a top-level handler_decl with `@intrinsic` in the bundled sources (a built-in handler, 3.5). Elsewhere the missing `{` is a syntax error (E1101). Experimental (`dyn-handler`): the same holds for a top-level `dyn_handler_decl` without a body (`[effect.dyn-handler]`).
-- Experimental (`dyn-handler`). `dyn` is a contextual keyword immediately before `handler` (`[kw.contextual]`). Inside `provide { ... }`, `provide_item` accepts `fn`, `handler M { ... }`, `dyn handler M(...) { ... }` and `release block`. Inside a static `handler` member implementation `handler M { ... }`, `init`, `release`, and legacy `handler_decl` forms with fields are not allowed.
+- Experimental (`dyn-handler`). `dyn` is a contextual keyword immediately before `handler` (`[kw.contextual]`). Inside `provide { ... }`, `provide_item` accepts `fn`, `handler M { ... }`, `dyn handler M(...) { ... }` and `release block`. Inside a static `handler` member implementation `handler M { ... }`, an `init`, a `release` and an inner handler with fields or with `:` are syntax errors (E1101).
 - An enum_decl has at least one variant. Never is the only type with no values.
 - When `derive` follows the newline right after a type_decl, enum_decl, or error_decl, that newline is not a terminator, and the derive continues the declaration (as written in the examples in 10.5). Blank lines and comment-only lines in between are skipped (as in the line continuation check in 2.5). Because `derive` is a contextual keyword, it is not part of the lexical line continuation rules in 2.5, and it is handled only at the position of a declaration.
 
@@ -151,8 +152,8 @@ type_arg   = type
 
 error_set  = "{" "}" | error_item { "|" error_item }
 error_item = type_ref | upper_name                            (* an error tag or a set type parameter; they can be mixed *)
-effect_set = "{" [ effect_item { "," effect_item } ] "}" | type_ref | upper_name
-effect_item = type_ref [ "[" type { "," type } "]" ] | upper_name   (* an effect (type arguments allowed) or a set type parameter; they can be mixed *)
+effect_set = "{" [ effect_item { "," effect_item } ] "}" | effect_item
+effect_item = type_ref [ "[" type_arg { "," type_arg } "]" ] | upper_name   (* an effect (type arguments allowed) or a set type parameter; they can be mixed *)
 ```
 
 ## 17.5 Expressions `[grammar.expr]`
@@ -161,7 +162,7 @@ effect_item = type_ref [ "[" type { "," type } "]" ] | upper_name   (* an effect
 block      = "{" { stmt NL } "}"
 stmt       = binding | effect_alias | local_fn | ensure_stmt | expr
 binding    = pattern [ ":" type ] "=" expr
-effect_alias = lower_name "<-" type_ref [ "[" type { "," type } "]" ]
+effect_alias = lower_name "<-" type_ref [ "[" type_arg { "," type_arg } "]" ]
 local_fn   = "fn" lower_name "(" [ params ] ")" [ signature ] block
 ensure_stmt = "ensure" ( pattern "=" expr [ "where" expr ] | expr ) "instead" block   (* experimental ensure; [fn.ensure] *)
 
@@ -178,7 +179,7 @@ cmp_expr   = add_expr [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) add_expr ]
 add_expr   = mul_expr { ( "+" | "-" ) mul_expr }
 mul_expr   = unary    { ( "*" | "/" | "%" ) unary }
 unary      = ( "!" | "-" ) unary
-           | "use" type_ref [ "[" type { "," type } "]" ]
+           | "use" type_ref [ "[" type_arg { "," type_arg } "]" ]
            | lambda
            | postfix
 postfix    = primary { "(" [ args ] ")" | "." lower_name | "." type_name "(" [ args ] ")" | "?" [ type_ref "?" ] | "!" }   (* "." type_name: a handler member, inside an init only; 8.4. "?" and "!": experimental option-error-operators *)

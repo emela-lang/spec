@@ -1,12 +1,15 @@
 /-!
 # The core language
 
-This is not a model of Emela as it is specified. It is a model of a language that Emela may
-become: one in which an effect and a resource are declared apart, a handler has no state and no
-lifetime, and a resource is made only by a scoped fn or by a scoped operation of an effect. None
-of this is in `spec/` or in the compiler, and no proposal for it has been accepted. What is proved
-here is proved of this language only. The words used for its declarations (`scoped fn`, `provide`,
-`finally`) are provisional.
+The part of the language of `spec/` that says which effects, capabilities and errors a computation
+may use, with the handlers of the experimental feature `dyn-handler` (`[effect.dyn-handler]`): a
+`dyn handler` and its `provide`, and static handlers. What is proved here is proved of this part
+only, and `README.md` lists where it differs from `spec/`.
+
+Some names of the model are not those of `spec/`. A resource is what a with acquires, which
+`spec/` calls the capability of the handler that the with opened. A `ScopedDecl` (`scoped fn` in
+some comments) is a top-level `dyn handler` or `handler`, and a scoped operation of an effect is a
+handler member.
 
 An interface is declared once, as an `effect`, and implemented by a `provide`. What a `provide`
 gives is a resource: it is acquired by a with and ends with it. The body of the with holds it as
@@ -199,16 +202,11 @@ def Opens.find (op : Name) : Opens → Option (Name × Setup)
   | .nil => none
   | .cons o p body rest => if o = op then some (p, body) else rest.find op
 
-/-- The body of a static handler member: a `provide` alone, without a release. -/
+/-- The body of a static handler or of a static handler member: a `provide` alone, without a
+release. -/
 def Setup.isStatic : Setup → Bool
   | .provide _ .unit _ => true
   | _ => false
-
-/-- The body of a top-level static handler: the bindings of the effects that its operations use
-(`[effect.decl]`: they are satisfied at the with that opens the handler), and its `provide`. -/
-def Setup.isStaticTop : Setup → Bool
-  | .withBind _ _ rest => rest.isStaticTop
-  | b => b.isStatic
 
 /-- What a `provide` gave: the operations of the resource, its `release` block and its
 members. -/
@@ -237,6 +235,11 @@ the host kinds. No handler implements one, and no with takes one out of R: only 
 launch provides them. -/
 def isHost (e : Name) : Bool :=
   e == "Io" || e == "Async" || e == "ProcessHost" || e == "PageHost"
+
+/-- What the host gives to `main` (`[effect.with]`): the host effects, and of the host kinds only
+ProcessHost. -/
+def isMain (e : Name) : Bool :=
+  e == "Io" || e == "Async" || e == "ProcessHost"
 
 /-- The External of a module (`[effect.external]`): the effect that stands for the host side
 effects of the external functions of that module. The model has one name for each module. Only

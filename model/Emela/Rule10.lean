@@ -60,8 +60,8 @@ def lateBy : Expr :=
 
 /-! ## A with around the `provide`: by name for the setup and the release, not for the operations -/
 
--- The operation uses the Clock of the place that calls it. The setup and the release use the
--- Clock that the dyn handler opened.
+-- The operation uses the Clock of the place that opens the dyn handler, which it binds. The setup
+-- and the release use the Clock that the dyn handler opened.
 #guard hasR (Rule9.withR "timed" (.int 0) Rule9.readR) [.eff "Clock"]
 #guard events (Rule9.withR "timed" (.int 0) Rule9.readR) == some [.eff "Clock" "now"]
 #guard events (withEff "Noisy" (Rule9.withR "timed" (.int 0) Rule9.readR))

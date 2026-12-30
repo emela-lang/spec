@@ -117,12 +117,13 @@ def Ty.accepts (param arg : Ty) : Bool :=
   | p, a => a.sub p
 
 /-- A callback (`[ext.boundary]`): a function on Int and (), whose R has only what the host
-gives, the host effects and the host kinds. It has no effect of the program and no capability:
-the host may keep it, and call it after the with of a capability has ended. -/
+gives, the host kinds and Io. It has no Async, as it is Immediate (`[type.effect-bound]`): the
+host does not wait for it. It has no effect of the program and no capability: the host may keep
+it, and call it after the with of a capability has ended. -/
 def Ty.callback : Ty → Bool
   | .fn p ret uses => p.simple && ret.simple && uses.all fun el =>
       match el with
-      | .eff x => isHost x
+      | .eff x => isHost x && x != "Async"
       | _ => false
   | _ => false
 
@@ -478,7 +479,7 @@ def argOnly (uses : RSet) : Bool :=
 
 def checkScoped (d : Decls) (x : Name × ScopedDecl) : Except String Unit := do
   must (argOnly x.2.uses) s!"{x.1}: a scoped fn uses effects and its argument only"
-  must (!x.2.static || (x.2.paramTy.isUnit && x.2.body.isStaticTop))
+  must (!x.2.static || (x.2.paramTy.isUnit && x.2.body.isStatic))
     s!"{x.1}: a static handler has no parameter, no setup and no release"
   must (!reserved x.2.iface) s!"{x.1}: no handler implements a host effect, a host kind or External"
   must (isExternal x.2.ext && !isHost x.2.ext && x.2.ext != "release")
@@ -523,11 +524,11 @@ the program is bound in the setup of the top-level dyn handler, and captured
 module are bound without being written. The setup and the release of a top-level dyn handler may
 use effects by name: they run at the with that opens it.
 
-A static handler follows the same rule here. `handler H: E` whose operations use `Log` is written
-with the binding that `spec/` gives it (`[effect.decl]`: an effect that an operation uses is
-satisfied at the with that opens the handler): `with log = Log` in front of its `provide`. A dyn
-handler member written directly in a static handler does not see these bindings: it uses no effect
-by name, and a handler whose dyn member needs one is a dyn handler itself.
+The operations of a static handler, `handler H: E`, and of a static member of it MAY use an effect
+by name. The handler requires it, and it is satisfied at the with that opens the handler
+(`[effect.decl]`; `spec/` has a warning for it, W4003, which is not here). A dyn handler member
+written directly in a static handler uses no effect by name, and a handler whose dyn member needs
+one is a dyn handler itself.
 
 What a with of a member provides by name around its `provide` (`with X by c`) is given to the
 setup and to the release of the member, not to its operations.
@@ -633,8 +634,7 @@ def topOk (d : Decls) (own : Name → Bool) (iface : Name) : Ctx → Setup → B
 mutual
 
 /-- The dyn handler members written directly in a static handler, or in a static member of it,
-use no effect by name. An effect that a static handler uses by name is a binding in front of its
-`provide` here, so these members are checked in `Γ`, where those bindings are not. -/
+use no effect by name. -/
 def dynMembersOk (d : Decls) (own : Name → Bool) (sigs : List OpenSig) : Ctx → Opens → Bool
   | _, .nil => true
   | Γ, .cons op p body rest =>
@@ -649,20 +649,16 @@ def dynMembersOk (d : Decls) (own : Name → Bool) (sigs : List OpenSig) : Ctx �
 def dynInStatic (d : Decls) (own : Name → Bool) (iface : Name) : Ctx → Setup → Bool
   | Γ, .provide _ _ opens =>
     dynMembersOk d own ((d.effects.lookup iface).map (·.opens) |>.getD []) Γ opens
-  | Γ, .withBind _ _ rest => dynInStatic d own iface Γ rest
   | _, _ => true
 
 end
 
 /-- A top-level declaration under the rule. -/
 def strictDecl (d : Decls) (sd : ScopedDecl) : Bool :=
-  -- The External of the module is bound by the declaration of the handler in that module. A
-  -- static handler may state that it requires the External of another module (`[effect.external]`);
-  -- an operation inside a `provide` of a dyn handler has no way to.
-  let own := fun x => isHost x || (if sd.static then isExternal x else x == sd.ext)
+  -- The External of the module is bound by the declaration of the handler in that module.
+  let own := fun x => isHost x || x == sd.ext
   let Γ := [(sd.param, paramTy 0 sd.paramTy)]
-  topOk d own sd.iface Γ sd.body &&
-    (!sd.static || dynInStatic d (fun x => isHost x || x == sd.ext) sd.iface Γ sd.body)
+  if sd.static then dynInStatic d own sd.iface Γ sd.body else topOk d own sd.iface Γ sd.body
 
 def checkStrict (d : Decls) (x : Name × ScopedDecl) : Except String Unit :=
   must (strictDecl d x.2)
