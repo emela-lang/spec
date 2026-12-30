@@ -3,7 +3,7 @@ title: An error does not hold a capability
 authors: [Allianaab2m]
 status: draft
 issue: https://github.com/emela-lang/emela/issues/1066
-touches: [error.decl, effect.escape, type.rules, diag.list]
+touches: [error.decl, effect.use, effect.escape, type.rules, diag.list]
 requires: []
 related: [capability-identity]
 ---
@@ -108,7 +108,7 @@ The other ways to put a capability into an error are closed already:
 - A function that captures a capability has it in its R, and the `uses` of a function type in a field cannot name it (E4301).
 - An error declaration has no type parameters (`[grammar.decl]`).
 
-No error in E records a capability after this, so two rules have nothing left to apply to and are removed: the sentence of `[type.rules]` on what an error records in its tag, and the conditions of `[effect.escape]` on the error type that leaves the body of a with, and on the error type of a function passed as an argument.
+No error in E records a capability after this, so two rules have nothing left to apply to and are removed: the sentence of `[type.rules]` on what an error records in its tag, and the conditions of `[effect.escape]` on the error type that leaves the body of a with, and on the error type of a function passed as an argument. The sentence of `[effect.use]` on a call with an effect alias as an argument no longer names the error of the call.
 
 ## Diagnostics
 
