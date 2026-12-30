@@ -55,6 +55,21 @@ module scenarios {
       .then(completeOf(1)).then(turnWith(-1)).then(end)
       .expect(s.runq == List(3, 2) and safe)
 
+  /// [task.group] The release of a task runs after the body of its group has ended. It can still use
+  /// what was opened outside the group (c), and what the body opened (d) it could never use.
+  run resourceOutlivesReleaseTest =
+    init
+      .then(openWith).then(openTasks).then(openWith)             // with c { with a = Tasks() { with d {
+      .then(startIn(0)).then(hostWith(-1))
+      .expect(s.ts[1].can == Set((0, 0)) and reach(s, 0) == Set((0, 0), (0, 2)))
+      .then(turnWith(-1)).then(openWith).then(hostWith(-1))      // the task opens a handler, and waits
+      .then(completeOf(0)).then(turnWith(-1)).then(end).then(end).then(end)   // d is released, a closes
+      .then(turnWith(-1)).then(unwind).then(hostWith(-1))        // the task waits in its release
+      .expect(s.gs[0].st == "closing" and s.ts[1].can == Set((0, 0)) and reach(s, 0) == Set((0, 0)))
+      .then(completeOf(1)).then(turnWith(-1)).then(end).then(unwind)
+      .then(turnWith(-1)).then(end)                              // the release of c begins
+      .expect(and { ended(1), s.gs[0].st == "done", reach(s, 0) == Set(), safe })
+
   /// F4. A task fails after the last wait of the body was answered. The body ends with a value.
   run valueAfterFailureTest =
     init

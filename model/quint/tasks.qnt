@@ -51,20 +51,27 @@ module tasks {
   /// `ans`: the answer of that wait: no, ok, none (the task or the body ended without a value), or
   /// fail (`next` ends with the failure of the body).
   /// `joins`: the tasks that wait to join it, in the order in which they started to wait.
+  /// `can`: the resources in the R of f, empty once the task has ended.
   type Task = {
     g: int, st: str, w: str, wt: int, ans: str, intr: bool, ctl: Out, fr: List[Frame],
-    joins: List[int]
+    joins: List[int], can: Set[Resource]
   }
+
+  /// What a with of kind `with` makes: the task that opened it, and the place of its frame on the
+  /// stack of that task. A place is used again only after the frame is gone. No task that has not
+  /// ended can use the resource then (`resourcesOutliveTasks`), so the two are not confused.
+  type Resource = (int, int)
 
   /// `kind`: group, background or generator. The body of a generator is its only member in `ts`.
   /// `outside`: a background whose with was interrupted from outside. `line`: the calls of `next`
   /// that wait, in order. `full`: a value was yielded that no `next` has taken.
   /// `st`: open, closing (its body ended), done. `fails`: the failures of its tasks in order.
   /// `early`: how many of them came before its body ended. `mayFail`: its E can be non-empty.
+  /// `outer`: the groups that can be in its R. `can`: the resources that can be, empty once it is done.
   type Group = {
     kind: str, outside: bool, line: List[int], full: bool,
     owner: int, st: str, fails: List[Out], early: int, body: Out, res: Out,
-    mayFail: bool, outer: Set[int]
+    mayFail: bool, outer: Set[int], can: Set[Resource]
   }
 
   type State = {
@@ -100,7 +107,7 @@ module tasks {
 
   pure val FREE: Task = {
     g: -1, st: "run", w: "none", wt: -1, ans: "no", intr: false, ctl: GO, fr: List(),
-    joins: List()
+    joins: List(), can: Set()
   }
 
   pure def top(t: Task): Frame = t.fr[t.fr.length() - 1]
@@ -185,7 +192,7 @@ module tasks {
     range(0, MAXT).foldl(x, (y, t) =>
       if (t >= y.ts.length()) y
       else if (y.ts[t].g == g and y.ts[t].st == "idle")
-        setT(y, t, { ...y.ts[t], st: "end", ctl: INTR, intr: true })
+        setT(y, t, { ...y.ts[t], st: "end", ctl: INTR, intr: true, can: Set() })
       else if (y.ts[t].g == g and y.ts[t].st != "end")
         wake(setT(y, t, { ...y.ts[t], intr: true }), t)
       else y)
@@ -241,7 +248,7 @@ module tasks {
 
   /// The task has ended. `handler`: on_failure ended with `out`.
   pure def finishTask(x: State, t: int, out: Out, handler: bool): State = {
-    val x2 = switch(setT(x, t, { ...x.ts[t], st: "end", ctl: out }))
+    val x2 = switch(setT(x, t, { ...x.ts[t], st: "end", ctl: out, can: Set() }))
     val g = x.ts[t].g
     val x3 =
       if (g < 0 or out.k != "raise") x2
@@ -327,7 +334,7 @@ module tasks {
     val f = top(x.ts[t])
     val res = if (x.gs[f.g].kind == "group") groupResult(x.gs[f.g], f.g, f.saved)
               else otherResult(x.gs[f.g], f.saved)
-    val y = setG(x, f.g, { ...x.gs[f.g], st: "done", res: res })
+    val y = setG(x, f.g, { ...x.gs[f.g], st: "done", res: res, can: Set() })
     setT(y, t, { ...pop(x.ts[t]), st: "run", w: "none", wt: -1, ans: "no",
                  ctl: if (res.k == "val") GO else res })
   }
@@ -424,6 +431,19 @@ module tasks {
   pure def usable(x: State, t: int): Set[int] =
     openGroups(x, t).union(if (x.ts[t].g < 0) Set() else x.gs[x.ts[t].g].outer)
 
+  /// The resources that the task can use: those of its R, and those it opened itself, until their
+  /// release begins.
+  pure def reach(x: State, t: int): Set[Resource] = {
+    val fr = x.ts[t].fr
+    x.ts[t].can.union(fr.indices().filter(i => fr[i].k == "with" and not(fr[i].rel)).map(i => (t, i)))
+  }
+
+  /// The resources that a function started on `g` by `t` can use. The R of a group is fixed outside
+  /// its with, so what was opened inside is not among them (E4301, E4405).
+  /// `m_captures_inside`: everything that `t` can use.
+  pure def captured(x: State, t: int, g: int): Set[Resource] =
+    if (on("m_captures_inside")) reach(x, t) else reach(x, t).intersect(x.gs[g].can)
+
   /// The tasks it can join: of a group whose body it runs, or an earlier task of a group outside.
   pure def joinable(x: State, t: int): Set[int] =
     x.ts.indices().filter(u => x.ts[u].g >= 0 and x.gs[x.ts[u].g].kind == "group" and {
@@ -440,9 +460,14 @@ module tasks {
     val y = push({ ...x, gs: x.gs.append({
       kind: kind, outside: false, line: List(), full: false,
       owner: t, st: "open", fails: List(), early: 0, body: GO, res: GO,
-      mayFail: canFail(x, t), outer: usable(x, t),
+      mayFail: canFail(x, t),
+      // `m_any_group`: every group opened before, also one whose with has ended.
+      outer: if (on("m_any_group")) x.gs.indices() else usable(x, t),
+      can: reach(x, t),
     }) }, t, "group", g)
-    if (kind == "generator") { ...y, ts: y.ts.append({ ...FREE, g: g, st: "idle" }) } else y
+    if (kind == "generator")
+      { ...y, ts: y.ts.append({ ...FREE, g: g, st: "idle", can: y.gs[g].can }) }
+    else y
   }
 
   pure def raiseIn(x: State, t: int, die: bool): State =
@@ -459,7 +484,8 @@ module tasks {
       val n = x.ts.length()
       val late = x.gs[g].kind == "background" and reachedFromOutside(x, g)
                  and not(on("m_late_start_runs"))
-      { ...x, ts: x.ts.append({ ...FREE, g: g, st: "new", intr: late }), fresh: x.fresh.append(n) }
+      { ...x, ts: x.ts.append({ ...FREE, g: g, st: "new", intr: late,
+                                 can: captured(x, t, g) }), fresh: x.fresh.append(n) }
     }
 
   /// A call of a suspend operation that waits for the host.
@@ -576,6 +602,8 @@ module tasks {
                    added.indices().filter(i => added[i] == a.gs[ka.g].owner) else Set()
     // A release ends in this step. `f.saved` is how the body ended.
     val released = popped and f.k == "with" and f.rel
+    // The release of the with on top begins, or the with is gone without one.
+    val leaves = f.k == "with" and not(f.rel) and (popped or kb.fr[la - 1].rel)
     val firstDefect = f.saved.k.in(Set("raise", "deliv")) and f.saved.die
     { ...b,
       hit: if (began and kb.ctl.k == "intr" and (ka.intr or arrived(a, t) == Set())) b.hit.union(Set(t)) else b.hit,
@@ -636,6 +664,9 @@ module tasks {
                         kb.ctl.k != "raise" or not(kb.ctl.die) or kb.ctl.id != ka.ctl.id
                       else kb.ctl != (if (f.saved.k == "val") GO else f.saved)),
                     "release_result"))
+        .union(flag(leaves and b.ts.indices().exists(v =>
+                      b.ts[v].st != "end" and b.ts[v].can.contains((t, la - 1))),
+                    "released_in_use"))
         .union(flag(popped and f.k == "attempt" and kb.ctl.k == "go" and ka.ctl.k == "raise"
                       and ka.ctl.die and ka.ctl.tg != NONE, "attempt_in_unwinding"))
         // The caller is not unwinding, no release holds an interruption off, and join has no value.
@@ -943,6 +974,20 @@ module tasks {
   /// 23. [task.cause] attempt during unwinding does not receive a defect.
   val attemptNotInUnwinding = not(s.bad.contains("attempt_in_unwinding"))
 
+  /// 24. [dyn.with], [effect.escape] When the release of a with begins, no task that has not ended can
+  /// use what the with made.
+  val resourcesOutliveTasks = not(s.bad.contains("released_in_use"))
+
+  /// 25. [task.group], [task.background] The groups that a task can use have not begun their release.
+  val groupsOutliveTasks = s.ts.indices().forall(t =>
+    (s.ts[t].st != "end" and s.ts[t].g >= 0) implies
+      s.gs[s.ts[t].g].outer.forall(g => s.gs[g].st == "open"))
+
+  /// 26. [type.rules] What the result of a join or of `next` can hold, the task that receives it can
+  /// use itself.
+  val resultsInReach = s.ts.indices().forall(t => s.ts[t].st != "end" implies
+    usable(s, t).forall(g => s.gs[g].can.subseteq(reach(s, t))))
+
   /// What holds in the base model.
   val safe = safeButInterrupted and interruptedOnlyByGroup and interruptedNotReported
 
@@ -964,6 +1009,7 @@ module tasks {
     backgroundStarts, backgroundPassesOn, lateStartDoesNotRun,
     tasksRunInOrder, interruptedInOrder, joinersInOrder,
     releaseDefectIsResult, taskDefectIsResult, attemptNotInUnwinding,
+    resourcesOutliveTasks, groupsOutliveTasks, resultsInReach,
   }
 
   // Sentences of the specification that do not hold in the base model (README, "Findings").
