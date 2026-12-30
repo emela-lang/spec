@@ -154,7 +154,8 @@ theorem infer_resOp_inv {recv : Expr} {op : Name} {arg : Expr}
 theorem infer_lam_inv {x : Name} {t0 : Ty} {body : Expr}
     (h : infer d Γ (.lam x t0 body) = .ok (t, r)) :
     t0.written 0 = true ∧ ∃ u r', infer d ((x, paramTy Γ.length t0) :: Γ) body = .ok (u, r') ∧
-      t = .fn t0 (u.close Γ.length 0) (rclose Γ.length 0 r') ∧ r = [] := by
+      t = .fn t0 (u.close Γ.length 0) (rclose Γ.length 0 r') ∧ r = [] ∧
+      u.holds (.free Γ.length) = false := by
   cases hw : t0.written 0 with
   | false => simp [infer, hw, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
   | true =>
@@ -162,9 +163,14 @@ theorem infer_lam_inv {x : Name} {t0 : Ty} {body : Expr}
     | error err => simp [infer, hw, h1, bind, Except.bind, pure, Except.pure] at h
     | ok v =>
       obtain ⟨u, r'⟩ := v
-      simp [infer, hw, h1, bind, Except.bind, pure, Except.pure] at h
-      obtain ⟨rfl, rfl⟩ := h
-      exact ⟨rfl, u, r', rfl, rfl, rfl⟩
+      cases hh : u.holds (.free Γ.length) with
+      | true =>
+        simp [infer, hw, h1, hh, bind, Except.bind, pure, Except.pure, throw, throwThe,
+          MonadExceptOf.throw] at h
+      | false =>
+        simp [infer, hw, h1, hh, bind, Except.bind, pure, Except.pure] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact ⟨rfl, u, r', rfl, rfl, rfl, hh⟩
 
 theorem infer_app_inv {f a : Expr} (h : infer d Γ (.app f a) = .ok (t, r)) :
     ∃ p u r0 rf ta ra, infer d Γ f = .ok (.fn p u r0, rf) ∧ infer d Γ a = .ok (ta, ra) ∧
@@ -215,6 +221,7 @@ theorem infer_withBy_inv {e x : Name} {body : Expr}
       · simp [infer, hx, hi, throw, throwThe, MonadExceptOf.throw] at h
     | unit => simp [infer, hx, throw, throwThe, MonadExceptOf.throw] at h
     | int => simp [infer, hx, throw, throwThe, MonadExceptOf.throw] at h
+    | state a set => simp [infer, hx, throw, throwThe, MonadExceptOf.throw] at h
     | fn p u r' => simp [infer, hx, throw, throwThe, MonadExceptOf.throw] at h
 
 theorem infer_fail_inv {tag : Name} {t0 : Ty} (h : infer d Γ (.fail tag t0) = .ok (t, r)) :
@@ -303,6 +310,73 @@ theorem infer_withRes_inv {x : Name} {acq : Acq} {arg body : Expr}
           obtain ⟨rfl, rfl⟩ := h
           exact ⟨ta, ra, iface, racq, rb, rfl, h1, h2, hm, rfl⟩
 
+/-- `with x = State(e) { body }`. -/
+theorem infer_withState_inv {x : Name} {a : Ty} {e body : Expr}
+    (h : infer d Γ (.withState x a e body) = .ok (t, r)) :
+    ∃ te re rb, infer d Γ e = .ok (te, re) ∧ a.contentOk Γ = true ∧ te.sub a = true ∧
+      infer d ((x, .state a [.free Γ.length]) :: Γ) body = .ok (t, rb) ∧
+      t.mentions (.free Γ.length) = false ∧
+      r = runion re (rremove (.res (.free Γ.length)) rb) := by
+  cases h0 : infer d Γ e with
+  | error err => simp [infer, h0, bind, Except.bind] at h
+  | ok v =>
+    obtain ⟨te, re⟩ := v
+    cases hc : a.contentOk Γ with
+    | false => simp [infer, h0, hc, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+    | true =>
+      cases hs : te.sub a with
+      | false =>
+        simp [infer, h0, hc, hs, bind, Except.bind, pure, Except.pure, throw, throwThe,
+          MonadExceptOf.throw] at h
+      | true =>
+        cases h2 : infer d ((x, .state a [.free Γ.length]) :: Γ) body with
+        | error err => simp [infer, h0, hc, hs, h2, bind, Except.bind, pure, Except.pure] at h
+        | ok v2 =>
+          obtain ⟨u, rb⟩ := v2
+          cases hm : u.mentions (.free Γ.length) with
+          | true =>
+            simp [infer, h0, hc, hs, h2, hm, bind, Except.bind, pure, Except.pure, throw, throwThe,
+              MonadExceptOf.throw] at h
+          | false =>
+            simp [infer, h0, hc, hs, h2, hm, bind, Except.bind, pure, Except.pure] at h
+            obtain ⟨rfl, rfl⟩ := h
+            exact ⟨te, re, rb, rfl, rfl, hs, rfl, hm, rfl⟩
+
+theorem infer_stGet_inv {recv : Expr} (h : infer d Γ (.stGet recv) = .ok (t, r)) :
+    ∃ set rr, infer d Γ recv = .ok (.state t set, rr) ∧ r = runion rr (set.map .res) := by
+  cases h0 : infer d Γ recv with
+  | error err => simp [infer, h0, bind, Except.bind] at h
+  | ok v =>
+    obtain ⟨tr, rr⟩ := v
+    cases tr with
+    | state a set =>
+      simp [infer, h0, bind, Except.bind, pure, Except.pure] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact ⟨set, rr, rfl, rfl⟩
+    | _ => simp [infer, h0, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+
+theorem infer_stSet_inv {recv arg : Expr} (h : infer d Γ (.stSet recv arg) = .ok (t, r)) :
+    ∃ a set rr ta ra, infer d Γ recv = .ok (.state a set, rr) ∧ infer d Γ arg = .ok (ta, ra) ∧
+      ta.sub a = true ∧ t = .unit ∧ r = runion (runion rr ra) (set.map .res) := by
+  cases h0 : infer d Γ recv with
+  | error err => simp [infer, h0, bind, Except.bind] at h
+  | ok v =>
+    obtain ⟨tr, rr⟩ := v
+    cases tr with
+    | state a set =>
+      cases h1 : infer d Γ arg with
+      | error err => simp [infer, h0, h1, bind, Except.bind] at h
+      | ok v2 =>
+        obtain ⟨ta, ra⟩ := v2
+        cases hs : ta.sub a with
+        | false =>
+          simp [infer, h0, h1, hs, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+        | true =>
+          simp [infer, h0, h1, hs, bind, Except.bind, pure, Except.pure] at h
+          obtain ⟨rfl, rfl⟩ := h
+          exact ⟨a, set, rr, ta, ra, rfl, rfl, hs, rfl, rfl⟩
+    | _ => simp [infer, h0, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+
 /-- A with of a resource without a name. -/
 theorem infer_withRes_none_inv {acq : Acq} {arg body : Expr}
     (h : infer d Γ (.withRes none acq arg body) = .ok (t, r)) :
@@ -378,6 +452,7 @@ theorem acquired_res_inv {d : Decls} {Γ : Ctx} {x op : Name} {ta : Ty} {iface :
           exact ⟨i, set, sig, rfl, h0, hc, rfl, rfl⟩
     | unit => simp [acquired, hx, throw, throwThe, MonadExceptOf.throw] at h
     | int => simp [acquired, hx, throw, throwThe, MonadExceptOf.throw] at h
+    | state a set => simp [acquired, hx, throw, throwThe, MonadExceptOf.throw] at h
     | fn p u r => simp [acquired, hx, throw, throwThe, MonadExceptOf.throw] at h
 
 /-- What a with acquires does not implement a host effect or a host kind. -/
@@ -419,6 +494,9 @@ theorem Ty.resSet_mentions {t : Ty} {g : Reg} (h : g ∈ t.resSet) : t.mentions 
 theorem paramTy_wf {n : Nat} {t0 : Ty} (h : t0.written 0 = true) : (paramTy n t0).wf 0 := by
   cases t0 with
   | res i set => intro j hj; simp at hj
+  | state a set =>
+    simp only [Ty.written, Bool.and_eq_true] at h
+    exact ⟨Ty.written_wf h.1, by intro j hj; simp at hj⟩
   | unit => exact Ty.written_wf h
   | int => exact Ty.written_wf h
   | fn p u r0 => exact Ty.written_wf h
@@ -427,6 +505,9 @@ theorem paramTy_mentions {n l : Nat} {t0 : Ty} (h : t0.written 0 = true)
     (hm : (paramTy n t0).mentions (.free l) = true) : l = n := by
   cases t0 with
   | res i set => simpa [paramTy, Ty.mentions] using hm
+  | state a set =>
+    simp only [Ty.written, Bool.and_eq_true] at h
+    simpa [paramTy, Ty.mentions, Ty.written_no_free h.1] using hm
   | unit => simp [paramTy, Ty.mentions] at hm
   | int => simp [paramTy, Ty.mentions] at hm
   | fn p u r0 =>
@@ -446,6 +527,14 @@ theorem Names.tail {Γ : Ctx} {x : Name} {t : Ty} {l : Nat} (h : Names ((x, t) :
     rw [hne] at hm
     cases hm
   · exact ⟨y, ty, hy, hm⟩
+
+/-- The content of a state is well formed, and names only what the context does. -/
+theorem contentOk_inv {Γ : Ctx} {a : Ty} (h : a.contentOk Γ = true) :
+    a.wf 0 ∧ ∀ l, a.mentions (.free l) = true → Names Γ l := by
+  obtain ⟨hw, hm⟩ := Ty.scoped_ok h
+  refine ⟨hw, fun l hl => ?_⟩
+  obtain ⟨⟨x, tx⟩, hx, hmx⟩ := List.any_eq_true.mp (hm l hl)
+  exact ⟨x, tx, hx, hmx⟩
 
 /-- The only resources that acquiring puts into R are those of the argument, and those of the
 resource that makes it. -/
@@ -502,6 +591,7 @@ theorem ExternDecl.cbNeeds_host {x : ExternDecl}
   | unit => rw [hp] at hel; simp at hel
   | int => rw [hp] at hel; simp at hel
   | res i set => rw [hp] at hel; simp at hel
+  | state a set => rw [hp] at hel; simp at hel
 
 /-- The type that `infer` gives is well formed, its R refers to no parameter of a function type,
 and both name only resources that some type of the context names. -/
@@ -626,7 +716,7 @@ theorem infer_ok {d : Decls} (hd : DeclsOk d) : ∀ {e : Expr} {Γ : Ctx} {t : T
           exact hfr l (.inl (by simp [Ty.mentions, hl]))
   | lam x t0 body ih =>
     intro Γ t r hΓ h
-    obtain ⟨hw, u, r', h1, rfl, rfl⟩ := infer_lam_inv h
+    obtain ⟨hw, u, r', h1, rfl, rfl, hh⟩ := infer_lam_inv h
     have hΓ' : ∀ y ty, (y, ty) ∈ (x, paramTy Γ.length t0) :: Γ → ty.wf 0 := by
       intro y ty hy
       rcases List.mem_cons.mp hy with hy | hy
@@ -650,7 +740,7 @@ theorem infer_ok {d : Decls} (hd : DeclsOk d) : ∀ {e : Expr} {Γ : Ctx} {t : T
       · simp only [Ty.mentions, Bool.or_eq_true, List.contains_iff_mem] at hl
         rcases hl with (hl | hl) | hl
         · rw [Ty.written_no_free hw] at hl; cases hl
-        · obtain ⟨hm, hne⟩ := Ty.mentions_close hwu hl
+        · obtain ⟨hm, hne⟩ := Ty.mentions_close hwu hh hl
           exact key l hne (hfu l (.inl hm))
         · obtain ⟨g, hg, hgl⟩ := res_mem_rclose.mp hl
           obtain ⟨rfl, hne⟩ := Reg.close_eq_free hgl
@@ -767,6 +857,78 @@ theorem infer_ok {d : Decls} (hd : DeclsOk d) : ∀ {e : Expr} {Γ : Ctx} {t : T
         · obtain ⟨hl, hne⟩ := mem_rremove.mp hl
           have hne' : l ≠ Γ.length := fun e' => hne (by rw [e'])
           exact key l hne' (hfb l (.inr hl))
+  | withState x a e body ihe ihb =>
+    intro Γ t r hΓ h
+    obtain ⟨te, re, rb, h0, hc, _, h1, hm, rfl⟩ := infer_withState_inv h
+    obtain ⟨_, hbe, hfe⟩ := ihe hΓ h0
+    obtain ⟨hwa, hna⟩ := contentOk_inv hc
+    have hΓ' : ∀ y ty, (y, ty) ∈ (x, Ty.state a [.free Γ.length]) :: Γ → ty.wf 0 := by
+      intro y ty hy
+      rcases List.mem_cons.mp hy with hy | hy
+      · cases hy; exact ⟨hwa, by intro j hj; simp at hj⟩
+      · exact hΓ _ _ hy
+    obtain ⟨hwb, hbb, hfb⟩ := ihb hΓ' h1
+    have key : ∀ l, l ≠ Γ.length →
+        Names ((x, Ty.state a [.free Γ.length]) :: Γ) l → Names Γ l := by
+      intro l hne hn
+      cases hma : a.mentions (.free l) with
+      | true => exact hna l hma
+      | false =>
+        apply hn.tail
+        simp [Ty.mentions, hne, hma]
+    refine ⟨hwb, ?_, ?_⟩
+    · intro k hk
+      rcases mem_runion.mp hk with hk | hk
+      · exact hbe k hk
+      · exact hbb k (mem_rremove.mp hk).1
+    · intro l hl
+      rcases hl with hl | hl
+      · have hne : l ≠ Γ.length := by
+          intro e'
+          rw [e', hm] at hl
+          cases hl
+        exact key l hne (hfb l (.inl hl))
+      · rcases mem_runion.mp hl with hl | hl
+        · exact hfe l (.inr hl)
+        · obtain ⟨hl, hne⟩ := mem_rremove.mp hl
+          exact key l (fun e' => hne (by rw [e'])) (hfb l (.inr hl))
+  | stGet recv ih =>
+    intro Γ t r hΓ h
+    obtain ⟨set, rr, h0, rfl⟩ := infer_stGet_inv h
+    obtain ⟨hw, hb, hf⟩ := ih hΓ h0
+    refine ⟨hw.1, ?_, ?_⟩
+    · intro k hk
+      rcases mem_runion.mp hk with hk | hk
+      · exact hb k hk
+      · exact Nat.not_lt_zero _ (hw.2 k (by simpa using hk))
+    · intro l hl
+      rcases hl with hl | hl
+      · exact hf l (.inl (by simp [Ty.mentions, hl]))
+      · rcases mem_runion.mp hl with hl | hl
+        · exact hf l (.inr hl)
+        · have hl' : Reg.free l ∈ set := by simpa using hl
+          exact hf l (.inl (by simp [Ty.mentions, hl']))
+  | stSet recv arg ihr iha =>
+    intro Γ t r hΓ h
+    obtain ⟨a, set, rr, ta, ra, h0, h1, _, rfl, rfl⟩ := infer_stSet_inv h
+    obtain ⟨hw, hb, hf⟩ := ihr hΓ h0
+    obtain ⟨_, hba, hfa⟩ := iha hΓ h1
+    refine ⟨trivial, ?_, ?_⟩
+    · intro k hk
+      rcases mem_runion.mp hk with hk | hk
+      · rcases mem_runion.mp hk with hk | hk
+        · exact hb k hk
+        · exact hba k hk
+      · exact Nat.not_lt_zero _ (hw.2 k (by simpa using hk))
+    · intro l hl
+      rcases hl with hl | hl
+      · simp [Ty.mentions] at hl
+      · rcases mem_runion.mp hl with hl | hl
+        · rcases mem_runion.mp hl with hl | hl
+          · exact hf l (.inr hl)
+          · exact hfa l (.inr hl)
+        · have hl' : Reg.free l ∈ set := by simpa using hl
+          exact hf l (.inl (by simp [Ty.mentions, hl']))
   | withRes x acq arg body iha ihb =>
     intro Γ t r hΓ h
     cases x with

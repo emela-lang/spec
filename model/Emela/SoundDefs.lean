@@ -31,6 +31,7 @@ def Ty.placed (η : Place) : Ty → Ty
   | .unit => .unit
   | .int => .int
   | .res iface set => .res iface (set.map (Reg.placed η))
+  | .state a set => .state (a.placed η) (set.map (Reg.placed η))
   | .fn p ret uses => .fn (p.placed η) (ret.placed η) (rplaced η uses)
 
 /-- Under `k` function types, the type refers only to their parameters, and the type of every
@@ -39,6 +40,7 @@ def Ty.wf : Nat → Ty → Prop
   | _, .unit => True
   | _, .int => True
   | k, .res _ set => ∀ j, Reg.bound j ∈ set → j < k
+  | k, .state a set => a.wf 0 ∧ ∀ j, Reg.bound j ∈ set → j < k
   | k, .fn p ret uses =>
     p.written 0 = true ∧ ret.wf (k + 1) ∧ ∀ j, Elem.res (.bound j) ∈ uses → j < k + 1
 
@@ -47,6 +49,7 @@ def Ty.under (n : Nat) : Ty → Prop
   | .unit => True
   | .int => True
   | .res _ set => ∀ l, Reg.free l ∈ set → l < n
+  | .state a set => a.under n ∧ ∀ l, Reg.free l ∈ set → l < n
   | .fn p ret uses => p.under n ∧ ret.under n ∧ ∀ l, Elem.res (.free l) ∈ uses → l < n
 
 /-- The type of each binder names only the resources of the binders outside it, and its own. -/
@@ -65,6 +68,8 @@ structure CellTy where
   place : Place
   /-- What the operations and the release may use, in that context. -/
   allowed : RSet
+  /-- For a state, the type of what it holds, with every resource named by its place. -/
+  content : Option Ty
 
 abbrev StoreTy := List CellTy
 
@@ -77,6 +82,9 @@ inductive HasTy (d : Decls) (Δ : StoreTy) : Val → Ty → Prop
   | res {id : Nat} {iface : Name} {set : List Reg} {ct : CellTy} :
       Δ[id]? = some ct → ct.iface = iface → Reg.free id ∈ set →
       HasTy d Δ (.res id) (.res iface set)
+  | state {id : Nat} {a : Ty} {set : List Reg} {ct : CellTy} :
+      Δ[id]? = some ct → ct.content = some a → Reg.free id ∈ set →
+      HasTy d Δ (.res id) (.state a set)
   /-- A function value is checked where it was made, and may be used at any type above that. -/
   | clo {x : Name} {t : Ty} {body : Expr} {env : Env} {Γ : Ctx} {η : Place} {tf T : Ty} :
       EnvTy d Δ env Γ η → CtxOk Γ → infer d Γ (.lam x t body) = .ok (tf, []) →
@@ -123,6 +131,11 @@ def SetupOk (d : Decls) : Name → RSet → Ctx → Setup → Prop
       SetupOk d iface (allowed ++ [.res (.free Γ.length)])
         ((x, .res ifc [.free Γ.length]) :: Γ) rest
 
+  | iface, allowed, Γ, .withState x a e rest =>
+    ∃ t r, infer d Γ e = .ok (t, r) ∧ rsubset r allowed = true ∧ a.contentOk Γ = true ∧
+      t.sub a = true ∧
+      SetupOk d iface (allowed ++ [.res (.free Γ.length)])
+        ((x, .state a [.free Γ.length]) :: Γ) rest
   | _, allowed, _, .fail tag => Elem.err tag ∈ allowed
   | _, _, _, .panic => True
   | iface, allowed, Γ, .withBy e x rest =>
@@ -142,7 +155,7 @@ def OpensOk (d : Decls) : RSet → Ctx → List OpenSig → List (Name × List N
   | _, _, _, _, .nil => True
   | allowed, Γ, sigs, fails, .cons op p body rest =>
     (∃ sig, sigs.find? (·.name == op) = some sig ∧
-      (sig.param.simple = true ∨ ∃ i, sig.param = .res i []) ∧
+      (sig.param.simple = true ∨ sig.param.isRes = true ∧ sig.param.written 0 = true) ∧
       SetupOk d sig.iface (allowed ++ paramRes Γ.length sig.param ++ (failsOf fails op).map .err)
         ((p, paramTy Γ.length sig.param) :: Γ) body) ∧
     OpensOk d allowed Γ sigs fails rest
@@ -181,6 +194,15 @@ theorem SetupOk.withRes_iff {d : Decls} {iface : Name} {allowed : RSet} {Γ : Ct
         ((x, .res ifc [.free Γ.length]) :: Γ) rest := by
   rw [SetupOk]
 
+theorem SetupOk.withState_iff {d : Decls} {iface : Name} {allowed : RSet} {Γ : Ctx} {x : Name}
+    {a : Ty} {e : Expr} {rest : Setup} :
+    SetupOk d iface allowed Γ (.withState x a e rest) ↔
+    ∃ t r, infer d Γ e = .ok (t, r) ∧ rsubset r allowed = true ∧ a.contentOk Γ = true ∧
+      t.sub a = true ∧
+      SetupOk d iface (allowed ++ [.res (.free Γ.length)])
+        ((x, .state a [.free Γ.length]) :: Γ) rest := by
+  rw [SetupOk]
+
 theorem SetupOk.withBy_iff {d : Decls} {iface : Name} {allowed : RSet} {Γ : Ctx} {x e : Name}
     {rest : Setup} :
     SetupOk d iface allowed Γ (.withBy e x rest) ↔
@@ -207,7 +229,7 @@ theorem OpensOk.cons_iff {d : Decls} {allowed : RSet} {Γ : Ctx} {sigs : List Op
     {fails : List (Name × List Name)} {op p : Name} {body : Setup} {rest : Opens} :
     OpensOk d allowed Γ sigs fails (.cons op p body rest) ↔
     (∃ sig, sigs.find? (·.name == op) = some sig ∧
-      (sig.param.simple = true ∨ ∃ i, sig.param = .res i []) ∧
+      (sig.param.simple = true ∨ sig.param.isRes = true ∧ sig.param.written 0 = true) ∧
       SetupOk d sig.iface (allowed ++ paramRes Γ.length sig.param ++ (failsOf fails op).map .err)
         ((p, paramTy Γ.length sig.param) :: Γ) body) ∧
     OpensOk d allowed Γ sigs fails rest := by
@@ -219,7 +241,7 @@ theorem OpensOk.find {d : Decls} {allowed : RSet} {Γ : Ctx} {sigs : List OpenSi
     {body : Setup} : (opens : Opens) → OpensOk d allowed Γ sigs fails opens →
     opens.find op = some (p, body) →
     ∃ sig, sigs.find? (·.name == op) = some sig ∧
-      (sig.param.simple = true ∨ ∃ i, sig.param = .res i []) ∧
+      (sig.param.simple = true ∨ sig.param.isRes = true ∧ sig.param.written 0 = true) ∧
       SetupOk d sig.iface (allowed ++ paramRes Γ.length sig.param ++ (failsOf fails op).map .err)
         ((p, paramTy Γ.length sig.param) :: Γ) body
   | .nil, _, h => by simp [Opens.find] at h
@@ -236,9 +258,9 @@ theorem OpensOk.find {d : Decls} {allowed : RSet} {Γ : Ctx} {sigs : List OpenSi
 /-- What `checkImpl` checks. -/
 structure ImplOk (d : Decls) (iface p : Name) (pt : Ty) (allowed : RSet) (body : Setup) :
     Prop where
-  param : pt.simple = true ∨ ∃ i, pt = .res i []
+  param : pt.simple = true ∨ pt.isRes = true ∧ pt.written 0 = true
   /-- The only resource a dyn handler may state is the one it was given. -/
-  resArg : ∀ g, Elem.res g ∈ allowed → g = .free 0 ∧ ∃ i, pt = .res i []
+  resArg : ∀ g, Elem.res g ∈ allowed → g = .free 0 ∧ pt.isRes = true ∧ pt.written 0 = true
   body : SetupOk d iface allowed [(p, paramTy 0 pt)] body
 
 /-- What `Decls.wf` checks (`Decls.wf_ok`). -/
@@ -246,7 +268,7 @@ structure DeclsOk (d : Decls) : Prop where
   effOps : ∀ e ed, find "effect" d.effects e = .ok ed → ∀ sig ∈ ed.ops,
     sig.param.simple = true ∧ sig.ret.simple = true
   effOpens : ∀ e ed, find "effect" d.effects e = .ok ed → ∀ sig ∈ ed.opens,
-    sig.param.simple = true ∨ ∃ i, sig.param = .res i []
+    sig.param.simple = true ∨ sig.param.isRes = true ∧ sig.param.written 0 = true
   /-- No dyn handler and no member provides a host effect, a host kind or External
   (`[effect.host]`, `[effect.external]`), and no effect is declared with such a name. -/
   opensPlain : ∀ e ed, find "effect" d.effects e = .ok ed → ∀ sig ∈ ed.opens,
@@ -342,9 +364,13 @@ structure CellOk (d : Decls) (M : List Name) (Δ : StoreTy) (σ : Array Cell) (i
     ∃ u r, infer d ((x, p) :: ct.ctx) body = .ok (u, r) ∧
       ∀ el, el ∈ r → ∃ e, el = Elem.eff e ∧ (e = m ∨ e ∈ M)
 
-def StoreOk (d : Decls) (M : List Name) (Δ : StoreTy) (σ : Array Cell) : Prop :=
-  σ.size = Δ.length ∧
-  ∀ id c ct, σ[id]? = some c → Δ[id]? = some ct → CellOk d M Δ σ id c ct
+/-- The store agrees with what is known of it, and `μ`, what the states hold, too. -/
+structure StoreOk (d : Decls) (M : List Name) (Δ : StoreTy) (σ : Array Cell)
+    (μ : Nat → Option Val) : Prop where
+  size : σ.size = Δ.length
+  cells : ∀ id c ct, σ[id]? = some c → Δ[id]? = some ct → CellOk d M Δ σ id c ct
+  /-- A state holds a value of its type. -/
+  mem : ∀ id ct a, Δ[id]? = some ct → ct.content = some a → ∃ v, μ id = some v ∧ HasTy d Δ v a
 
 /-! ## What may leave the program -/
 
@@ -395,7 +421,7 @@ def Post (d : Decls) (M : List Name) (Δ : StoreTy) (s : St) (τ : Ty) (ρ : RSe
   | .error err => Cut M s err
   | .ok (v, s') =>
     ∃ ext evs, ((∃ o, v = .stop o ∧ StopOk M ρ m o) ∨ HasTy d (Δ ++ ext) v τ) ∧
-      StoreOk d M (Δ ++ ext) s'.store ∧
+      StoreOk d M (Δ ++ ext) s'.store s'.mem ∧
       Frame s.store s'.store ∧ s'.events = s.events ++ evs ∧ ∀ ev ∈ evs, EvOk M ev
 
 /-- What acquiring a resource of the interface `iface` must give: unless the fuel ran out, the
@@ -406,7 +432,7 @@ def PostOpen (d : Decls) (M : List Name) (Δ : StoreTy) (s : St) (hs : Stack) (�
     (iface : Name) : Except Err (Opened × List Nat × St) → Prop
   | .error err => Cut M s err
   | .ok (oid, fins, s') =>
-    ∃ ext evs, StoreOk d M (Δ ++ ext) s'.store ∧
+    ∃ ext evs, StoreOk d M (Δ ++ ext) s'.store s'.mem ∧
       Pending s.store s'.store (oid.toList ++ fins) ∧
       s'.events = s.events ++ evs ∧ (∀ ev ∈ evs, EvOk M ev) ∧
       (∀ id, oid = .got id →
@@ -419,7 +445,7 @@ def PostFin (d : Decls) (M : List Name) (σ0 : Array Cell) (Δ : StoreTy) (s : S
     Except Err (Bool × St) → Prop
   | .error err => Cut M s err
   | .ok (_, s') =>
-    ∃ ext evs, StoreOk d M (Δ ++ ext) s'.store ∧ Frame σ0 s'.store ∧
+    ∃ ext evs, StoreOk d M (Δ ++ ext) s'.store s'.mem ∧ Frame σ0 s'.store ∧
       s'.events = s.events ++ evs ∧ ∀ ev ∈ evs, EvOk M ev
 
 end Emela

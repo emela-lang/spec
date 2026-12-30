@@ -67,6 +67,13 @@ theorem Ty.close_id {n : Nat} : ∀ {t : Ty} {k : Nat}, t.mentions (.free n) = f
     rw [regs_close_id]
     intro hm
     simp [Ty.mentions, hm] at h
+  | state a set _ =>
+    intro k h
+    simp only [Ty.mentions, Bool.or_eq_false_iff] at h
+    simp only [Ty.close]
+    rw [regs_close_id]
+    intro hm
+    simp [hm] at h
   | fn p ret uses _ ihr =>
     intro k h
     simp only [Ty.mentions, Bool.or_eq_false_iff] at h
@@ -89,6 +96,16 @@ theorem Ty.placed_wf {η : Place} : ∀ {t : Ty} {k : Nat}, t.wf k → (t.placed
       simp [Reg.placed] at hgj
       subst hgj
       exact h _ hg
+  | state a set iha =>
+    intro k h
+    refine ⟨iha h.1, fun j hj => ?_⟩
+    obtain ⟨g, hg, hgj⟩ := List.mem_map.mp hj
+    cases g with
+    | free l => simp [Reg.placed] at hgj
+    | bound j' =>
+      simp [Reg.placed] at hgj
+      subst hgj
+      exact h.2 _ hg
   | fn p ret uses _ ihr =>
     intro k h
     obtain ⟨hp, hr, hu⟩ := h
@@ -103,6 +120,9 @@ theorem Ty.placed_wf {η : Place} : ∀ {t : Ty} {k : Nat}, t.wf k → (t.placed
       exact hu _ hg
 
 /-! ## Parameters -/
+
+theorem Ty.simple_not_res {t : Ty} (h : t.simple = true) : t.isRes = false := by
+  cases t <;> simp [Ty.simple] at h <;> rfl
 
 theorem paramTy_under {n : Nat} {t0 : Ty} (h : t0.written 0 = true) :
     (paramTy n t0).under (n + 1) :=
@@ -122,40 +142,57 @@ theorem accepts_not_res {p ta : Ty} (h : p.isRes = false) (hacc : p.accepts ta =
   refine ⟨hsub, ?_⟩
   cases ta with
   | res j s => cases p <;> simp [Ty.isRes] at h <;> simp [Ty.sub] at hsub
+  | state a s => cases p <;> simp [Ty.isRes] at h <;> simp [Ty.sub] at hsub
   | _ => rfl
 
 theorem Ty.simple_under {t : Ty} {n : Nat} (h : t.simple = true) : t.under n :=
   Ty.under_of_mentions fun l hl => by rw [Ty.simple_mentions h] at hl; cases hl
 
-theorem paramTy_ok {pt : Ty} (h : pt.simple = true ∨ ∃ i, pt = .res i []) :
-    (paramTy 0 pt).under 1 ∧ (paramTy 0 pt).wf 0 := by
-  rcases h with h | ⟨i, rfl⟩
-  · have : paramTy 0 pt = pt := by cases pt <;> simp [Ty.simple] at h <;> rfl
-    rw [this]
-    exact ⟨Ty.simple_under h, Ty.simple_wf h⟩
-  · refine ⟨?_, ?_⟩
-    · intro l hl
-      simp at hl
-      omega
-    · intro j hj
-      simp at hj
+theorem paramTy_ok {n : Nat} {pt : Ty}
+    (h : pt.simple = true ∨ pt.isRes = true ∧ pt.written 0 = true) :
+    (paramTy n pt).under (n + 1) ∧ (paramTy n pt).wf 0 := by
+  have hw : pt.written 0 = true := by
+    rcases h with h | h
+    · cases pt <;> simp [Ty.simple] at h <;> rfl
+    · exact h.2
+  exact ⟨paramTy_under hw, paramTy_wf hw⟩
 
-/-- A resource given to a resource parameter is in the store, and is one of those its type
-names. -/
-theorem arg_res_of {d : Decls} {Δ : StoreTy} {va : Val} {i : Name} {set0 : List Reg} {ta : Ty}
-    {η : Place} (hacc : (Ty.res i set0).accepts ta = true) (hva : HasTy d Δ va (ta.placed η)) :
-    ∃ ida ct, va = .res ida ∧ Δ[ida]? = some ct ∧ ct.iface = i ∧
-      Reg.free ida ∈ ta.resSet.map (Reg.placed η) := by
-  cases ta with
-  | res j s' =>
-    have hij : i = j := by simpa [Ty.accepts] using hacc
-    subst hij
-    simp only [Ty.placed] at hva
-    obtain ⟨ida, cta, rfl, hcta, hcti, hmem⟩ := hva.res_inv
-    exact ⟨ida, cta, rfl, hcta, hcti, by simpa [Ty.resSet] using hmem⟩
-  | unit => simp [Ty.accepts, Ty.sub] at hacc
-  | int => simp [Ty.accepts, Ty.sub] at hacc
-  | fn p u r => simp [Ty.accepts, Ty.sub] at hacc
+/-- A capability given to a parameter that takes one is in the store, is one of those its type
+names, and has the type of the parameter as the body sees it. -/
+theorem arg_cap {d : Decls} {Δ : StoreTy} {va : Val} {p ta : Ty} {η : Place}
+    (hr : p.isRes = true) (hw : p.written 0 = true) (hacc : p.accepts ta = true)
+    (hva : HasTy d Δ va (ta.placed η)) :
+    ∃ ida, va = .res ida ∧ Reg.free ida ∈ ta.resSet.map (Reg.placed η) ∧
+      ∀ (n : Nat) (π : Place), HasTy d Δ va ((paramTy n p).placed (π.set n ida)) := by
+  cases p with
+  | res i set0 =>
+    cases ta with
+    | res j s' =>
+      have hij : i = j := by simpa [Ty.accepts] using hacc
+      subst hij
+      simp only [Ty.placed] at hva
+      obtain ⟨ida, cta, rfl, hcta, hcti, hmem⟩ := hva.res_inv
+      refine ⟨ida, rfl, by simpa [Ty.resSet] using hmem, fun n π => ?_⟩
+      have : (paramTy n (Ty.res i set0)).placed (π.set n ida) = .res i [.free ida] := by
+        simp [paramTy, Ty.placed, Reg.placed, Place.set]
+      rw [this]
+      exact .res hcta hcti (by simp)
+    | _ => simp [Ty.accepts, Ty.sub] at hacc
+  | state a set0 =>
+    cases ta with
+    | state b s' =>
+      have hab : a = b := by simpa [Ty.accepts] using hacc
+      subst hab
+      simp only [Ty.written, Bool.and_eq_true] at hw
+      simp only [Ty.placed, Ty.written_placed hw.1] at hva
+      obtain ⟨ida, cta, rfl, hcta, hcti, hmem⟩ := hva.state_inv
+      refine ⟨ida, rfl, by simpa [Ty.resSet] using hmem, fun n π => ?_⟩
+      have : (paramTy n (Ty.state a set0)).placed (π.set n ida) = .state a [.free ida] := by
+        simp [paramTy, Ty.placed, Reg.placed, Place.set, Ty.written_placed hw.1]
+      rw [this]
+      exact .state hcta hcti (by simp)
+    | _ => simp [Ty.accepts, Ty.sub] at hacc
+  | _ => simp [Ty.isRes] at hr
 
 /-- The place of a value, when it is a resource. -/
 def Val.place (v : Val) : Place := fun _ =>
@@ -163,43 +200,13 @@ def Val.place (v : Val) : Place := fun _ =>
   | .res id => id
   | _ => 0
 
-/-- The argument of a dyn handler has the type its body was checked with. -/
-theorem param_env {d : Decls} {Δ : StoreTy} {va : Val} {pt ta : Ty} {η : Place} (p : Name)
-    (hpt : pt.simple = true ∨ ∃ i, pt = .res i []) (hacc : pt.accepts ta = true)
-    (hva : HasTy d Δ va (ta.placed η)) :
-    EnvTy d Δ [(p, va)] [(p, paramTy 0 pt)] va.place := by
-  refine .cons ?_ .nil
-  rcases hpt with hs | ⟨i, rfl⟩
-  · have hv := HasTy.of_accepts_simple hs hacc hva
-    have hp : paramTy 0 pt = pt := by cases pt <;> simp [Ty.simple] at hs <;> rfl
-    rw [hp, Ty.simple_placed hs]
-    exact hv
-  · obtain ⟨ida, cta, rfl, hcta, hcti, _⟩ := arg_res_of hacc hva
-    have : (paramTy 0 (Ty.res i [])).placed (Val.place (.res ida)) = .res i [.free ida] := by
-      simp [paramTy, Ty.placed, Reg.placed, Val.place]
-    rw [this]
-    exact .res hcta hcti (by simp)
-
 theorem HasTy.res_lt {d : Decls} {Δ : StoreTy} {id : Nat} {t : Ty} (h : HasTy d Δ (.res id) t) :
     id < Δ.length := by
   cases h with
   | res hc _ _ => exact (List.getElem?_eq_some_iff.mp hc).1
+  | state hc _ _ => exact (List.getElem?_eq_some_iff.mp hc).1
 
 /-! ## Stores -/
-
-theorem get_push_lt {σ : Array Cell} {c : Cell} {id : Nat} (h : id < σ.size) :
-    (σ.push c)[id]? = σ[id]? := by
-  simp [Array.getElem?_push, Nat.ne_of_lt h]
-
-theorem get_push_size {σ : Array Cell} {c : Cell} : (σ.push c)[σ.size]? = some c := by simp
-
-theorem get_modify_ne {σ : Array Cell} {f : Cell → Cell} {i j : Nat} (h : i ≠ j) :
-    (σ.modify i f)[j]? = σ[j]? := by
-  simp [Array.getElem?_modify, h]
-
-theorem get_modify_eq {σ : Array Cell} {f : Cell → Cell} {i : Nat} :
-    (σ.modify i f)[i]? = σ[i]?.map f := by
-  simp [Array.getElem?_modify]
 
 theorem Live.push {σ : Array Cell} {c : Cell} {id : Nat} (h : Live σ id) : Live (σ.push c) id := by
   have hid := h.lt
@@ -210,83 +217,73 @@ theorem StackLive.push {σ : Array Cell} {hs : Stack} {c : Cell} (h : StackLive 
     StackLive (σ.push c) hs :=
   fun e id hm => (h e id hm).push
 
-/-- A store that agrees still agrees with one more cell that agrees. -/
-theorem StoreOk.push {d : Decls} {Δ : StoreTy} {σ : Array Cell} (h : StoreOk d M Δ σ) {c : Cell}
-    {ct : CellTy} (hc : CellOk d M (Δ ++ [ct]) (σ.push c) σ.size c ct) :
-    StoreOk d M (Δ ++ [ct]) (σ.push c) := by
-  refine ⟨by simp [h.1], ?_⟩
-  intro id c' ct' hc' hct'
-  by_cases hid : id < σ.size
-  · rw [get_push_lt hid] at hc'
-    rw [List.getElem?_append_left (by rw [← h.1]; exact hid)] at hct'
-    exact (h.2 id c' ct' hc' hct').weaken [ct] (fun _ hl => hl.push)
-  · have hlt := lt_of_get hc'
+/-- A store that agrees still agrees with one more cell that agrees. When the cell is a state, it
+holds a value of its type; what the other states hold is as it was. -/
+theorem StoreOk.pushMem {d : Decls} {Δ : StoreTy} {σ : Array Cell} {μ μ' : Nat → Option Val}
+    (h : StoreOk d M Δ σ μ) {c : Cell} {ct : CellTy}
+    (hc : CellOk d M (Δ ++ [ct]) (σ.push c) σ.size c ct) (hμ : ∀ id, id < σ.size → μ' id = μ id)
+    (hnew : ∀ a, ct.content = some a → ∃ v, μ' σ.size = some v ∧ HasTy d (Δ ++ [ct]) v a) :
+    StoreOk d M (Δ ++ [ct]) (σ.push c) μ' := by
+  have hlast : ∀ {id : Nat} {ct' : CellTy}, (Δ ++ [ct])[id]? = some ct' → ¬ id < σ.size →
+      id = σ.size ∧ ct' = ct := by
+    intro id ct' hct' hid
+    have hlt := (List.getElem?_eq_some_iff.mp hct').1
     have hid' : id = σ.size := by
+      have := h.size
       simp at hlt
       omega
     subst hid'
-    rw [get_push_size] at hc'
-    cases hc'
-    have : ct' = ct := by
-      rw [h.1] at hct'
-      simpa using hct'.symm
-    subst this
-    exact hc
+    rw [h.size] at hct'
+    exact ⟨rfl, by simpa using hct'.symm⟩
+  refine ⟨by simp [h.size], ?_, ?_⟩
+  · intro id c' ct' hc' hct'
+    by_cases hid : id < σ.size
+    · rw [get_push_lt hid] at hc'
+      rw [List.getElem?_append_left (by rw [← h.size]; exact hid)] at hct'
+      exact (h.cells id c' ct' hc' hct').weaken [ct] (fun _ hl => hl.push)
+    · obtain ⟨rfl, rfl⟩ := hlast hct' hid
+      rw [get_push_size] at hc'
+      cases hc'
+      exact hc
+  · intro id ct' a hct' ha
+    by_cases hid : id < σ.size
+    · rw [List.getElem?_append_left (by rw [← h.size]; exact hid)] at hct'
+      obtain ⟨v, hv, hvt⟩ := h.mem id ct' a hct' ha
+      exact ⟨v, by rw [hμ id hid]; exact hv, hvt.weaken _⟩
+    · obtain ⟨rfl, rfl⟩ := hlast hct' hid
+      exact hnew a ha
 
-/-- Releasing a cell keeps the store in agreement when every cell acquired after it is already
-released: no live cell uses it. -/
-theorem StoreOk.release {d : Decls} {Δ : StoreTy} {σ : Array Cell} (h : StoreOk d M Δ σ) {id : Nat}
-    (hrel : ∀ id', id < id' → id' < σ.size → ∃ c, σ[id']? = some c ∧ c.released = true) :
-    StoreOk d M Δ (σ.modify id fun c => { c with released := true }) := by
-  refine ⟨by simp [h.1], ?_⟩
-  intro j c' ct' hc' hct'
-  by_cases hj : id = j
+/-- One more cell that is not a state. -/
+theorem StoreOk.push {d : Decls} {Δ : StoreTy} {σ : Array Cell} {μ : Nat → Option Val}
+    (h : StoreOk d M Δ σ μ) {c : Cell} {ct : CellTy}
+    (hc : CellOk d M (Δ ++ [ct]) (σ.push c) σ.size c ct) (hn : ct.content = none := by rfl) :
+    StoreOk d M (Δ ++ [ct]) (σ.push c) μ :=
+  h.pushMem hc (fun _ _ => rfl) (fun a ha => by rw [hn] at ha; cases ha)
+
+/-- Putting a value of its type in a state. -/
+theorem StoreOk.put {d : Decls} {Δ : StoreTy} {s : St} (h : StoreOk d M Δ s.store s.mem)
+    {id : Nat} {ct : CellTy} {a : Ty} {v : Val} (hct : Δ[id]? = some ct)
+    (ha : ct.content = some a) (hv : HasTy d Δ v a) :
+    StoreOk d M Δ (s.put id v).store (s.put id v).mem := by
+  refine ⟨h.size, h.cells, fun j ct' a' hct' ha' => ?_⟩
+  by_cases hj : j = id
   · subst hj
-    rw [get_modify_eq] at hc'
-    cases hc0 : σ[id]? with
-    | none => simp [hc0] at hc'
-    | some c0 =>
-      simp [hc0] at hc'
-      subst hc'
-      have hok := h.2 id c0 ct' hc0 hct'
-      exact { iface := hok.iface, ctx := hok.ctx, env := hok.env, impl := hok.impl,
-              scope := hok.scope, older := hok.older, live := fun hr => by simp at hr,
-              notGiven := hok.notGiven, host := hok.host, innerDep := hok.innerDep,
-              innerOk := hok.innerOk, baseOk := hok.baseOk, baseOlder := hok.baseOlder,
-              baseLive := fun hr => by simp at hr,
-              needs := hok.needs, cbOk := hok.cbOk }
-  · rw [get_modify_ne hj] at hc'
-    have hok := h.2 j c' ct' hc' hct'
-    refine { iface := hok.iface, ctx := hok.ctx, env := hok.env, impl := hok.impl,
-             scope := hok.scope, older := hok.older, live := ?_,
-             notGiven := hok.notGiven, host := hok.host, innerDep := hok.innerDep,
-             innerOk := hok.innerOk, baseOk := hok.baseOk, baseOlder := hok.baseOlder,
-             baseLive := ?_, needs := hok.needs, cbOk := hok.cbOk }
-    rotate_left
-    · -- What was provided around its with is older than it, so it is not what is released.
-      intro hr e j' hm
-      have hlt := hok.baseOlder e j' hm
-      have hl := hok.baseLive hr e j' hm
-      by_cases hid : j' = id
-      · rw [hid] at hlt
-        obtain ⟨c'', hc'', hr''⟩ := hrel j hlt (lt_of_get hc')
-        rw [hc'] at hc''
-        cases hc''
-        rw [hr] at hr''
-        cases hr''
-      · obtain ⟨c'', hc'', hr''⟩ := hl
-        exact ⟨c'', by rw [get_modify_ne (Ne.symm hid)]; exact hc'', hr''⟩
-    intro hr l hl
-    have hlt := hok.older l hl
-    by_cases hid : ct'.place l = id
-    · rw [hid] at hlt
-      obtain ⟨c'', hc'', hr''⟩ := hrel j hlt (lt_of_get hc')
-      rw [hc'] at hc''
-      cases hc''
-      rw [hr] at hr''
-      cases hr''
-    · obtain ⟨c'', hc'', hr''⟩ := hok.live hr l hl
-      exact ⟨c'', by rw [get_modify_ne (Ne.symm hid)]; exact hc'', hr''⟩
+    rw [hct] at hct'
+    cases hct'
+    rw [ha] at ha'
+    cases ha'
+    exact ⟨v, by simp [St.put], hv⟩
+  · obtain ⟨v', hv', hvt⟩ := h.mem j ct' a' hct' ha'
+    exact ⟨v', by simp [St.put, hj, hv'], hvt⟩
+
+/-- A state that lives, read: what it holds has its type. -/
+theorem stateOf_ok {d : Decls} {Δ : StoreTy} {s : St} (h : StoreOk d M Δ s.store s.mem)
+    {id : Nat} {ct : CellTy} {a : Ty} (hct : Δ[id]? = some ct) (ha : ct.content = some a)
+    (hl : Live s.store id) (op : Name) :
+    ∃ v, stateOf s op (.res id) = .ok (id, v) ∧ HasTy d Δ v a := by
+  obtain ⟨c, hc, hr⟩ := hl
+  obtain ⟨v, hv, hvt⟩ := h.mem id ct a hct ha
+  exact ⟨v, by simp [stateOf, hc, hr, hv, pure, Except.pure], hvt⟩
 
 /-- Releasing the first of what is left to release. -/
 theorem Pending.release_head {σ0 σ : Array Cell} {cid : Nat} {rest : List Nat}
@@ -318,8 +315,8 @@ theorem Pending.release_head {σ0 σ : Array Cell} {cid : Nat} {rest : List Nat}
 /-- A cell that the host implements, or that stands for an effect of the host: it uses nothing,
 and nothing is provided for it. -/
 theorem CellOk.bare {d : Decls} {Δ : StoreTy} {σ : Array Cell} {id : Nat} {e : Name}
-    {g : Option (Option Name)} (hg : g ≠ some none) (hM : ∀ x, g = some (some x) → x ∈ M) :
-    CellOk d M Δ σ id { iface := e, given := g } ⟨e, [], fun l => l, []⟩ :=
+    {g : Option (Option Name)} {o : Option Ty} (hg : g ≠ some none) (hM : ∀ x, g = some (some x) → x ∈ M) :
+    CellOk d M Δ σ id { iface := e, given := g } ⟨e, [], fun l => l, [], o⟩ :=
   { iface := rfl, ctx := .nil, env := .nil,
     impl := fun ri hri => (by cases hri),
     scope := fun l hl => (by cases hl),
@@ -336,22 +333,31 @@ theorem CellOk.bare {d : Decls} {Δ : StoreTy} {σ : Array Cell} {id : Nat} {e :
     needs := fun _ h => (by cases h),
     cbOk := fun _ _ _ _ h => (by cases h) }
 
+/-- Opening a state that holds a value of its type. -/
+theorem StoreOk.state {d : Decls} {Δ : StoreTy} {s : St} (h : StoreOk d M Δ s.store s.mem) {v : Val}
+    {a : Ty} (hv : HasTy d Δ v a) :
+    StoreOk d M (Δ ++ [⟨"State", [], fun l => l, [], some a⟩]) (s.allocState v).store
+      (s.allocState v).mem :=
+  StoreOk.pushMem h (CellOk.bare (by simp) (fun _ hx => by cases hx))
+    (fun id hid => by simp [St.allocState, Nat.ne_of_lt hid])
+    (fun a' ha' => by cases ha'; exact ⟨v, by simp [St.allocState], hv.weaken _⟩)
+
 /-- The cell that the host implements, added to a store that agrees. -/
 theorem PostOpen.host {d : Decls} {Δ : StoreTy} {s : St} {hs : Stack} {ρ : RSet} {iface : Name}
-    (hstore : StoreOk d M Δ s.store) (evs evs' : List Event) (hevs : evs' = s.events ++ evs)
+    (hstore : StoreOk d M Δ s.store s.mem) (evs evs' : List Event) (hevs : evs' = s.events ++ evs)
     (hmay : ∀ ev ∈ evs, EvOk M ev) :
     PostOpen d M Δ s hs ρ iface
       (.ok (.got s.store.size, [],
         { s with events := evs', store := s.store.push { iface := iface } })) := by
-  have hcellok : CellOk d M (Δ ++ [⟨iface, [], fun l => l, []⟩])
+  have hcellok : CellOk d M (Δ ++ [⟨iface, [], fun l => l, [], none⟩])
       (s.store.push { iface := iface }) s.store.size { iface := iface }
-      ⟨iface, [], fun l => l, []⟩ :=
+      ⟨iface, [], fun l => l, [], none⟩ :=
     CellOk.bare (by simp) (fun x hx => by cases hx)
   have hstp := hstore.push hcellok
-  refine ⟨[⟨iface, [], fun l => l, []⟩], evs, hstp, ?_, hevs, hmay,
+  refine ⟨[⟨iface, [], fun l => l, [], none⟩], evs, hstp, ?_, hevs, hmay,
     fun _ h => (by
       cases h
-      exact ⟨⟨iface, [], fun l => l, []⟩, by simp [hstore.1], rfl⟩), fun _ h => (by cases h)⟩
+      exact ⟨⟨iface, [], fun l => l, [], none⟩, by simp [hstore.1], rfl⟩), fun _ h => (by cases h)⟩
   exact
     { kept := fun id hid => get_push_lt hid
       grew := by simp
@@ -366,9 +372,6 @@ theorem PostOpen.host {d : Decls} {Δ : StoreTy} {s : St} {hs : Stack} {ρ : RSe
         exact ⟨Nat.le_refl _, _, get_push_size, rfl⟩
       sorted := by simp }
 
-theorem Ty.simple_not_res {t : Ty} (h : t.simple = true) : t.isRes = false := by
-  cases t <;> simp [Ty.simple] at h <;> rfl
-
 theorem mem_paramRes {n : Nat} {pt : Ty} {el : Elem} (h : el ∈ paramRes n pt) :
     el = .res (.free n) ∧ pt.isRes = true := by
   unfold paramRes at h
@@ -381,34 +384,28 @@ theorem mem_paramRes {n : Nat} {pt : Ty} {el : Elem} (h : el ∈ paramRes n pt) 
 /-- The argument of a dyn handler, bound after what its body sees besides: both have the types
 the body was checked with. -/
 theorem member_env {d : Decls} {Δ : StoreTy} {va : Val} {pt ta : Ty} {η : Place} {env : Env}
-    {Γ : Ctx} {π : Place} (p : Name) (hpt : pt.simple = true ∨ ∃ i, pt = .res i [])
+    {Γ : Ctx} {π : Place} (p : Name) (hpt : pt.simple = true ∨ pt.isRes = true ∧ pt.written 0 = true)
     (hacc : pt.accepts ta = true) (hva : HasTy d Δ va (ta.placed η)) (hctx : CtxOk Γ)
     (henv : EnvTy d Δ env Γ π) :
     EnvTy d Δ ((p, va) :: env) ((p, paramTy Γ.length pt) :: Γ) (π.set Γ.length (va.place 0)) ∧
       CtxOk ((p, paramTy Γ.length pt) :: Γ) := by
   have hre : EnvTy d Δ env Γ (π.set Γ.length (va.place 0)) :=
     henv.reindex hctx fun l hl => by simp [Place.set, Nat.ne_of_lt hl]
-  rcases hpt with hs | ⟨i, rfl⟩
+  obtain ⟨hu, hw⟩ := paramTy_ok (n := Γ.length) hpt
+  refine ⟨.cons ?_ hre, .cons hu hw hctx⟩
+  rcases hpt with hs | ⟨hr, hwr⟩
   · have hv := HasTy.of_accepts_simple hs hacc hva
-    have hp : paramTy Γ.length pt = pt := by cases pt <;> simp [Ty.simple] at hs <;> rfl
-    rw [hp]
-    exact ⟨.cons (by rw [Ty.simple_placed hs]; exact hv) hre,
-      .cons (Ty.simple_under hs) (Ty.simple_wf hs) hctx⟩
-  · obtain ⟨ida, cta, rfl, hcta, hcti, _⟩ := arg_res_of hacc hva
-    have hp : paramTy Γ.length (Ty.res i []) = .res i [.free Γ.length] := rfl
-    rw [hp]
-    have : (Ty.res i [.free Γ.length]).placed (π.set Γ.length (Val.place (.res ida) 0))
-        = .res i [.free ida] := by
-      simp [Ty.placed, Reg.placed, Val.place, Place.set]
-    exact ⟨.cons (by rw [this]; exact .res hcta hcti (by simp)) hre,
-      .cons (by intro l hl; simp at hl; omega) (by intro j hj; simp at hj) hctx⟩
+    rw [paramTy_not_res (Ty.simple_not_res hs), Ty.simple_placed hs]
+    exact hv
+  · obtain ⟨ida, rfl, _, hty⟩ := arg_cap hr hwr hacc hva
+    exact hty Γ.length π
 
 /-- The resource given as the argument is one that R names, when R has those of the argument. -/
-theorem arg_in {d : Decls} {Δ : StoreTy} {va : Val} {i : Name} {ta : Ty} {η : Place} {racq : RSet}
-    (hacc : (Ty.res i []).accepts ta = true) (hva : HasTy d Δ va (ta.placed η))
+theorem arg_in {d : Decls} {Δ : StoreTy} {va : Val} {p ta : Ty} {η : Place} {racq : RSet}
+    (hp : p.isRes = true ∧ p.written 0 = true) (hacc : p.accepts ta = true) (hva : HasTy d Δ va (ta.placed η))
     (hsub : ∀ g, g ∈ ta.resSet → Elem.res g ∈ racq) :
     Elem.res (.free (va.place 0)) ∈ rplaced η racq := by
-  obtain ⟨ida, _, rfl, _, _, hmem⟩ := arg_res_of hacc hva
+  obtain ⟨ida, rfl, hmem, _⟩ := arg_cap hp.1 hp.2 hacc hva
   obtain ⟨g', hg', hgp⟩ := List.mem_map.mp hmem
   exact res_mem_rplaced.mpr ⟨g', hsub g' hg', hgp⟩
 
@@ -447,14 +444,14 @@ front of a `T` that has what was provided around the with that acquired it: thos
 order and live; the resources it uses, and itself, live; and what it requires by name is answered
 there. -/
 theorem cell_run {d : Decls} {Δ : StoreTy} {σ : Array Cell} {T : Stack} {id : Nat} {c : Cell}
-    {ct : CellTy} (hst : StoreOk d M Δ σ) (hc : σ[id]? = some c) (hct : Δ[id]? = some ct)
+    {ct : CellTy} (hst : StoreOk d M Δ σ μ) (hc : σ[id]? = some c) (hct : Δ[id]? = some ct)
     (hrel : c.released = false) (hsub : ∀ q, q ∈ c.base → q ∈ T)
     (hstk : StackOk d Δ T) (hsl : StackLive σ T) :
     StackOk d Δ (c.inner ++ T) ∧ StackLive σ (c.inner ++ T) ∧
     (∀ l, Elem.res (.free l) ∈ ct.allowed → Live σ (ct.place l)) ∧
     (∀ x, Elem.eff x ∈ ct.allowed → Have (c.inner ++ T) M x) ∧
     Live σ id := by
-  have hcok := hst.2 id c ct hc hct
+  have hcok := hst.cells id c ct hc hct
   have hdep := hcok.live hrel
   refine ⟨hcok.innerOk.append hstk, StackLive.append ?_ hsl, hdep, ?_, c, hc, hrel⟩
   · intro e j hm
@@ -568,10 +565,9 @@ theorem impl_ok {d : Decls} {Δ : StoreTy} {σ : Array Cell} {η : Place} {ta : 
   have hzero : ∀ l, Elem.res (.free l) ∈ allowed →
       l = 0 ∧ Elem.res (.free (va.place 0)) ∈ rplaced η racq := by
     intro l hl
-    obtain ⟨hl0, i, hpt⟩ := himpl.resArg _ hl
+    obtain ⟨hl0, hpt⟩ := himpl.resArg _ hl
     cases hl0
-    rw [hpt] at hacc
-    exact ⟨rfl, arg_in hacc hva (hargs hl)⟩
+    exact ⟨rfl, arg_in hpt hacc hva (hargs hl)⟩
   refine ⟨_, _, himpl.body, hctx', henv', ?_, ?_⟩
   · intro l hl
     obtain ⟨rfl, _⟩ := hzero l hl
@@ -587,7 +583,7 @@ of; or how the body of the member was checked, and that what the body may use ca
 it runs, which is with what the resource runs with. -/
 theorem member_ok {d : Decls} {Δ : StoreTy} {σ : Array Cell} {η : Place} {ta : Ty}
     {va : Val} {id : Nat} {c : Cell} {ct : CellTy} {op : Name} {sig : OpenSig} {racq : RSet}
-    (hstore : StoreOk d M Δ σ) (hc : σ[id]? = some c) (hct : Δ[id]? = some ct)
+    (hstore : StoreOk d M Δ σ μ) (hc : σ[id]? = some c) (hct : Δ[id]? = some ct)
     (hrel : c.released = false) (hsig : d.effOpen ct.iface op = .ok sig)
     (hacc : sig.param.accepts ta = true) (hva : HasTy d Δ va (ta.placed η))
     (hargs : ∀ g, g ∈ ta.resSet → Elem.res g ∈ racq)
@@ -605,7 +601,7 @@ theorem member_ok {d : Decls} {Δ : StoreTy} {σ : Array Cell} {η : Place} {ta 
       (∀ x, Elem.eff x ∈ allowed → Have (c.inner ++ c.outer hs) M x) ∧
       StackOk d Δ (c.outer hs) ∧ StackLive σ (c.outer hs) ∧
       (∀ tag, Elem.err tag ∈ allowed → tag ∈ d.openFails ct.iface op)) := by
-  have hcok := hstore.2 id c ct hc hct
+  have hcok := hstore.cells id c ct hc hct
   have hsig' : d.effOpen c.iface op = .ok sig := by rw [hcok.iface]; exact hsig
   cases himpl : c.impl with
   | none =>
@@ -640,7 +636,7 @@ theorem member_ok {d : Decls} {Δ : StoreTy} {σ : Array Cell} {η : Place} {ta 
     have hsplit : ∀ l, Elem.res (.free l) ∈ rplain ct.allowed ++
           paramRes ct.ctx.length sig.param ++ (failsOf ed.openFails op).map .err →
         (Elem.res (.free l) ∈ ct.allowed ∧ l < ct.ctx.length) ∨
-        (l = ct.ctx.length ∧ ∃ i, sig.param = .res i []) := by
+        (l = ct.ctx.length ∧ sig.param.isRes = true ∧ sig.param.written 0 = true) := by
       intro l hl
       rcases List.mem_append.mp hl with h | h
       · rcases List.mem_append.mp h with h | h
@@ -650,7 +646,8 @@ theorem member_ok {d : Decls} {Δ : StoreTy} {σ : Array Cell} {η : Place} {ta 
           have hln : l = ct.ctx.length := by simpa using hel
           refine .inr ⟨hln, ?_⟩
           rcases hpt with hs' | hi
-          · rw [Ty.simple_not_res hs'] at hres
+          · exfalso
+            rw [Ty.simple_not_res hs'] at hres
             cases hres
           · exact hi
       · simp at h
@@ -659,11 +656,10 @@ theorem member_ok {d : Decls} {Δ : StoreTy} {σ : Array Cell} {η : Place} {ta 
       fun l hl => by simp [Place.set, Nat.ne_of_lt hl]
     have hpn : (ct.place.set ct.ctx.length (va.place 0)) ct.ctx.length = va.place 0 := by
       simp [Place.set]
-    have hargin : (∃ i, sig.param = .res i []) →
+    have hargin : (sig.param.isRes = true ∧ sig.param.written 0 = true) →
         Elem.res (.free (va.place 0)) ∈ rplaced η racq := by
-      rintro ⟨i, hi⟩
-      rw [hi] at hacc
-      exact arg_in hacc hva hargs
+      intro hp
+      exact arg_in hp hacc hva hargs
     refine .inr ⟨p, body, _, _, _, ?_, hbody, hctx', henv', hstk', hsl', ?_, ?_, ?_, ?_,
       hcok.baseOk.outer hs, (hcok.baseLive hrel).outer hs, ?_⟩
     · simp [memberOf, hc, hrel, hsig', himpl, hpb, orStuck, bind, Except.bind, pure, Except.pure]
@@ -703,7 +699,7 @@ with, and that what the body may use lives, or is answered by them. The dyn hand
 one, or a member of a live resource. -/
 theorem resolve_ok {d : Decls} (hd : DeclsOk d) {Δ : StoreTy} {σ : Array Cell} {hs : Stack}
     {env : Env} {Γ : Ctx} {η : Place} {acq : Acq} {ta : Ty} {va : Val} {iface : Name}
-    {racq : RSet} (henv : EnvTy d Δ env Γ η) (hstore : StoreOk d M Δ σ)
+    {racq : RSet} (henv : EnvTy d Δ env Γ η) (hstore : StoreOk d M Δ σ μ)
     (hstack : StackOk d Δ hs) (hslive : StackLive σ hs)
     (hacq : acquired d Γ acq ta = .ok (iface, racq)) (hva : HasTy d Δ va (ta.placed η))
     (hI : ∀ x, Elem.eff x ∈ racq → Have hs M x)
@@ -830,9 +826,9 @@ theorem keep_ok {d : Decls} {Δ : StoreTy} {s : St} {η : Place} {xd : ExternDec
     (hpar : xd.param.simple = true ∨ (xd.param.callback = true ∧ xd.pure = false))
     (hext : isExternal xd.ext = true ∧ isHost xd.ext = false)
     (hacc : xd.takes.accepts ta = true) (hva : HasTy d Δ va (ta.placed η))
-    (hst : StoreOk d M Δ s.store)
+    (hst : StoreOk d M Δ s.store s.mem)
     (hM : ∀ el, el ∈ xd.cbNeeds → ∃ e, el = Elem.eff e ∧ e ∈ M) :
-    ∃ ext, StoreOk d M (Δ ++ ext) (s.keep xd.ext xd.cbParam va).store ∧
+    ∃ ext, StoreOk d M (Δ ++ ext) (s.keep xd.ext xd.cbParam va).store (s.keep xd.ext xd.cbParam va).mem ∧
       Frame s.store (s.keep xd.ext xd.cbParam va).store ∧
       (s.keep xd.ext xd.cbParam va).events = s.events ∧
       (s.keep xd.ext xd.cbParam va).intr = s.intr := by
@@ -853,17 +849,19 @@ theorem keep_ok {d : Decls} {Δ : StoreTy} {s : St} {η : Place} {xd : ExternDec
           obtain ⟨_, _, _, _, rfl, _⟩ := infer_lam_inv hinf
           simp [Ty.placed, Ty.sub] at hsub
       subst hv
-      exact ⟨[], (by simpa using hst : StoreOk d M (Δ ++ []) s.store), Frame.refl _, rfl, rfl⟩
+      exact ⟨[], (by simpa using hst : StoreOk d M (Δ ++ []) s.store s.mem), Frame.refl _, rfl, rfl⟩
     | int =>
       rw [hp] at hva'
       obtain ⟨n, rfl⟩ := hva'.int_inv
-      exact ⟨[], (by simpa using hst : StoreOk d M (Δ ++ []) s.store), Frame.refl _, rfl, rfl⟩
+      exact ⟨[], (by simpa using hst : StoreOk d M (Δ ++ []) s.store s.mem), Frame.refl _, rfl, rfl⟩
     | res i set => simp [hp, Ty.simple] at hsimple
+    | state a set => simp [hp, Ty.simple] at hsimple
     | fn p ret uses => simp [hp, Ty.simple] at hsimple
   · cases hp : xd.param with
     | unit => simp [hp, Ty.callback] at hcb
     | int => simp [hp, Ty.callback] at hcb
     | res i set => simp [hp, Ty.callback] at hcb
+    | state a set => simp [hp, Ty.callback] at hcb
     | fn p ret uses =>
       rw [hp] at hcb
       simp only [Ty.callback, Bool.and_eq_true, List.all_eq_true] at hcb
@@ -895,7 +893,7 @@ theorem keep_ok {d : Decls} {Δ : StoreTy} {s : St} {η : Place} {xd : ExternDec
         obtain ⟨e, he⟩ := heffs _ hl
         cases he
       rw [hplaced] at hva'
-      obtain ⟨x, body, cenv, Γc, ηc, uc, rc, rfl, hcenv, hcctx, _, hbody, _, hsubr⟩ := hva'.fn_inv
+      obtain ⟨x, body, cenv, Γc, ηc, uc, rc, rfl, hcenv, hcctx, _, hbody, _, hsubr, _⟩ := hva'.fn_inv
       rw [paramTy_not_res (Ty.simple_not_res hps)] at hbody
       -- What the body uses: the External of the module, or what the entry answers.
       have hrc : ∀ el, el ∈ rc → ∃ e, el = Elem.eff e ∧ (e = xd.ext ∨ e ∈ M) := by
@@ -920,11 +918,11 @@ theorem keep_ok {d : Decls} {Δ : StoreTy} {s : St} {η : Place} {xd : ExternDec
           obtain ⟨e, he⟩ := heffs _ hin
           cases he
       rw [hcbp]
-      have hcellok : CellOk d M (Δ ++ [⟨"", Γc, ηc, []⟩])
+      have hcellok : CellOk d M (Δ ++ [⟨"", Γc, ηc, [], none⟩])
           (s.store.push { iface := "", released := true, env := cenv, cb := some (xd.ext, x, p, body) })
           s.store.size
           { iface := "", released := true, env := cenv, cb := some (xd.ext, x, p, body) }
-          ⟨"", Γc, ηc, []⟩ :=
+          ⟨"", Γc, ηc, [], none⟩ :=
         { iface := rfl, ctx := hcctx, env := hcenv.weaken _,
           impl := fun ri hri => (by cases hri),
           scope := fun l hl => (by cases hl),
@@ -943,7 +941,7 @@ theorem keep_ok {d : Decls} {Δ : StoreTy} {s : St} {η : Place} {xd : ExternDec
           cbOk := fun m x' p' body' h => by
             cases h
             exact ⟨hext.1, hext.2, hps, uc, rc, hbody, hrc⟩ }
-      refine ⟨[⟨"", Γc, ηc, []⟩], hst.push hcellok, ?_, rfl, rfl⟩
+      refine ⟨[⟨"", Γc, ηc, [], none⟩], hst.push hcellok, ?_, rfl, rfl⟩
       exact
         { kept := fun id hid => get_push_lt hid
           grew := by simp [St.keep, St.alloc]

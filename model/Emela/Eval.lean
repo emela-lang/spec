@@ -168,6 +168,9 @@ structure St where
   /-- The numbers that the host will answer with, the next one first: one for each answer, and `0`
   when there are no more. Nothing is known of them. -/
   host : List Int := []
+  /-- What each state holds (`[effect.state]`), by its place in the store. It is apart from the
+  store: a cell does not change while it lives, and what a state holds does. -/
+  mem : Nat → Option Val := fun _ => none
 
 /-- An interruption has arrived. -/
 def St.arrived (s : St) : Bool := s.intr == some 0
@@ -182,6 +185,15 @@ def St.record (s : St) (ev : Event) : St := { s with events := s.events ++ [ev] 
 
 /-- Adds a cell at the end of the store. -/
 def St.alloc (s : St) (c : Cell) : St := { s with store := s.store.push c }
+
+/-- Opens a state that holds `v`. Its cell has no operation of an effect and no release block. -/
+def St.allocState (s : St) (v : Val) : St :=
+  { s with store := s.store.push { iface := "State" },
+           mem := fun i => if i = s.store.size then some v else s.mem i }
+
+/-- Puts `v` in the state at `id`. -/
+def St.put (s : St) (id : Nat) (v : Val) : St :=
+  { s with mem := fun i => if i = id then some v else s.mem i }
 
 /-- Marks the cell at `id` as released. -/
 def St.release (s : St) (id : Nat) : St :=
@@ -203,6 +215,18 @@ inductive Err where
   /-- An operation on a released resource. -/
   | released (id : Nat) (op : Name)
   deriving Repr
+
+/-- The place of the state that a value is, when it still lives, and what the state holds. -/
+def stateOf (s : St) (op : Name) : Val → Except Err (Nat × Val)
+  | .res id =>
+    match s.store[id]? with
+    | none => throw (.stuck "no such state")
+    | some c =>
+      if c.released then throw (.released id op)
+      else match s.mem id with
+        | some v => pure (id, v)
+        | none => throw (.stuck s!"{op} is called on a resource that is not a state")
+  | _ => throw (.stuck s!"{op} is called on a value that is not a state")
 
 def orStuck : Except String α → Except Err α
   | .ok a => .ok a
@@ -389,6 +413,25 @@ def eval (d : Decls) : Nat → Env → Stack → Expr → St → Except Err (Val
       match v.stopOf with
       | some o => if catches tag o then eval d fuel env hs h s else pure (v, s)
       | none => pure (v, s)
+    | .withState x _ e body => do
+      let (v, s) ← eval d fuel env hs e s
+      if v.isStop then pure (v, s) else do
+        let id := s.store.size
+        let (v, s) ← eval d fuel ((x, .res id) :: env) hs body (s.allocState v)
+        -- The state ends, however the body ended. Its release does nothing.
+        pure (v, s.release id)
+    | .stGet recv => do
+      let (r, s) ← eval d fuel env hs recv s
+      if r.isStop then pure (r, s) else do
+        let (_, v) ← stateOf s "get" r
+        pure (v, s)
+    | .stSet recv arg => do
+      let (r, s) ← eval d fuel env hs recv s
+      if r.isStop then pure (r, s) else do
+        let (va, s) ← eval d fuel env hs arg s
+        if va.isStop then pure (va, s) else do
+          let (id, _) ← stateOf s "set" r
+          pure (.unit, s.put id va)
     | .withBind x e body =>
       match findHandler e hs with
       -- A resource provides `e` by name here: `x` is that resource, under another identity.
@@ -463,6 +506,15 @@ def setup (d : Decls) :
         | .got idin => do
           let (o, fins, s) ← setup d fuel hs inner iface ((x, .res idin) :: env) rest s
           pure (o, fins ++ idin :: finsIn, s)
+    -- The state ends after the resource that is provided.
+    | .withState x _ e rest => do
+      let (v, s) ← eval d fuel env (inner ++ hs) e s
+      match v.stopOf with
+      | some o => pure (.stopped o, [], s)
+      | none => do
+        let idA := s.store.size
+        let (o, fins, s) ← setup d fuel hs inner iface ((x, .res idA) :: env) rest (s.allocState v)
+        pure (o, fins ++ [idA], s)
     -- The resource that `x` holds answers `e` by name for everything inside: the rest of the
     -- setup, and the operations, the members and the release of the `provide`.
     | .withBy e x rest =>
