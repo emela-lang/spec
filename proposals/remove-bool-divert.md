@@ -1,7 +1,7 @@
 ---
 title: Remove postfix ! and ? on Bool
 authors: [somnicattus]
-status: accepted
+status: implemented
 issue:
 touches: [intro.experimental, fn.operator, error.escape, error.fails, type.rules, lib.prelude, lib.api-rules, api.bool, diag.list]
 requires: [option-error-operators]
