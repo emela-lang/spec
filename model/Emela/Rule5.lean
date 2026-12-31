@@ -65,15 +65,15 @@ def rejected (d : Decls) : Bool :=
 def checksWith (d : Decls) (e : Expr) : Bool := (infer d Γ e).toOption.isSome
 
 /-- Whether running the program with these declarations breaks what `holds` asks. -/
-def breaks (d : Decls) (e : Expr) : Bool :=
+def breaks (d : Decls) (e : Expr) (host : List Int := []) : Bool :=
   match infer d Γ e with
   | .error _ => false
   | .ok (_, r) =>
-    match run d Γ e with
+    match run d Γ e 1000 none host with
     | .ok (evs, store) =>
       !(evs.all (fun ev => r.contains (Event.elem ev)) && store.all (fun c => c.given == some none || c.released)
-        && !errOutside d Γ e r)
-    | .error .fuel => false
+        && !errOutside d Γ e r host)
+    | .error (.fuel evs) => !evs.all fun ev => r.contains (Event.elem ev)
     | .error _ => true
 
 -- The setup uses an effect that the dyn handler does not state.

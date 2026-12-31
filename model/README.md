@@ -29,7 +29,7 @@ or when a theorem or a definition depends on anything but the three axioms of Le
 | `Emela/Check.lean` | The checker: `infer` gives the type and the R of an expression, `Decls.wf` checks the declarations |
 | `Emela/Eval.lean` | The interpreter: `run` gives what leaves the program, the store, and how the run ended |
 | `Emela/Sample.lean` | The declarations the tests use |
-| `Emela/Rule1.lean` … `Rule17.lean` | One rule each: examples that are accepted and rejected, and generated programs whose run is compared with their R |
+| `Emela/Rule1.lean` … `Rule18.lean` | One rule each: examples that are accepted and rejected, and generated programs whose run is compared with their R |
 | `Emela/SoundDefs.lean` … `WfLemmas.lean` | The proof of soundness |
 | `Emela/Host.lean` | The theorems about the host, errors and interruption |
 | `Emela/Axioms.lean` | The axioms each theorem depends on |
@@ -52,21 +52,32 @@ The rules, and the proposals they come from:
 | `Rule15` | Interruption: where it arrives, and that a release is not interrupted |
 | `Rule16` | Callbacks that the host keeps (`[ext.boundary]`) |
 | `Rule17` | What an operation does does not depend on where it is called (#111, section 6 of "Meaning") |
+| `Rule18` | A program that does not end, and one that does what the host answers |
 
 ## What is proved
 
 For declarations that check (`Decls.wf`) and a closed program `e` with `infer d [] e = (t, r)`,
-for every amount of fuel and every moment at which an interruption arrives:
+for every amount of fuel, every moment at which an interruption arrives, and whatever the host
+answers with:
 
 | Theorem | Statement |
 |---|---|
-| `sound_program` | Unless the fuel runs out, the run ends. No operation is without a provider, and no resource is used after its release. Everything that leaves the program is an effect in `r`. Every resource that was opened is released |
+| `sound_program` | No operation is without a provider, and no resource is used after its release. Everything that leaves the program is an effect in `r`, also when the fuel runs out first. When the run ends, every resource that was opened is released |
+| `seen_sound` | The part of it about what leaves the program, for a run that ends and for one whose fuel runs out |
 | `not_reached`, `no_io`, `no_wait`, `no_external` | What is not in `r`, the program does not do: without `Io` it does not reach the host, without `Async` it does not wait, without the External of a module it calls no external function of the module outside the handlers of the module |
 | `pure_silent` | A computation whose R is empty lets nothing out |
 | `sound_main`, `main_inside` | For a `main`, whose R has only what the host gives: the same, and no external function is called outside the handlers of its module |
 | `fails_sound`, `no_fail` | When the run ends with an error, the error is in the E of the program. No error leaves a release |
 | `interrupted_waits` | A computation without `Async` in its R does not end interrupted |
 | `call_place`, `open_place` | For a resource held as a value: what an operation or a member of it does is the same at every place that calls or opens it. It depends on the place only in whether a release is running there. This holds for every declaration, checked or not |
+
+A program that does not end runs out of every amount of fuel. As `Err.fuel` has what left the
+program by then, the theorems say what such a program does, too. They do not say that a program
+ends.
+
+The answers of the host are a list, given before the run (`St.host`), and `0` after its end. That
+is every host, also one that answers by what the program did before: a run with a given amount of
+fuel gets finitely many answers, and they are such a list.
 
 The proof is by induction on the fuel of the interpreter. Its invariant says, for every provider on
 the stack of a running body, that the provider is live and has what it needs.
@@ -86,7 +97,8 @@ the stack of a running body, that the provider is live and has what it needs.
 
 Tasks and groups (so an interruption arrives from outside, at a moment the test chooses), type
 parameters and set variables, function types in the parameters of operations, labels, layers,
-generators, traits, and every diagnostic that is a warning.
+generators, traits, an external function that does not return or answers with a value that is not of
+its type, and every diagnostic that is a warning.
 
 ## Changing it
 

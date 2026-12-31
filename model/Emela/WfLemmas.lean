@@ -307,17 +307,20 @@ theorem Decls.wf_ok {d : Decls} (h : d.wf = .ok ()) : DeclsOk d := by
 /-- Rules 1 to 3 are sound for a program.
 
 Take declarations that `Decls.wf` accepts, and a program that `infer` accepts in the empty
-context, with effect set `r`. Run it with no handler around it. Unless the fuel runs out, it ends:
-it does not get stuck, and it does not use a released resource. Every operation that reached the
-host is an operation of an effect in `r`, and every resource it acquired is released. -/
+context, with effect set `r`. Run it with no handler around it. Whatever
+the host answers with (`host`) and whenever an interruption arrives (`k`), it does not get stuck,
+and it does not use a released resource. Every operation that reached the host is an operation of an
+effect in `r`: for a program that does not end, whatever amount of fuel it is given. When it ends,
+every resource it acquired is released. -/
 theorem sound_program {d : Decls} (hwf : d.wf = .ok ()) {e : Expr} {t : Ty} {r : RSet}
-    (h : infer d [] e = .ok (t, r)) (fuel : Nat) (k : Option Nat) :
-    match run d [] e fuel k with
-    | .error .fuel => True
+    (h : infer d [] e = .ok (t, r)) (fuel : Nat) (k : Option Nat)
+    (host : List Int) :
+    match run d [] e fuel k host with
+    | .error (.fuel evs) => ∀ ev, ev ∈ evs → ∃ f op, ev = .eff f op ∧ Elem.eff f ∈ r
     | .error _ => False
     | .ok (evs, store) =>
       (∀ ev, ev ∈ evs → ∃ f op, ev = .eff f op ∧ Elem.eff f ∈ r) ∧
       ∀ (id : Nat) (c : Cell), store[id]? = some c → c.released = true :=
-  sound_closed (Decls.wf_ok hwf) h fuel k
+  sound_closed (Decls.wf_ok hwf) h fuel k host
 
 end Emela

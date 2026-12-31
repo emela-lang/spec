@@ -105,8 +105,9 @@ theorem HasTy.fn_inv {d : Decls} {Δ : StoreTy} {v : Val} {p u : Ty} {r : RSet}
     subst hp
     exact ⟨_, _, _, _, _, uc, rc, rfl, henv, hctx, hw, hb, hu, hr⟩
 
-theorem HasTy.someVal {d : Decls} {Δ : StoreTy} {t : Ty} (h : t.simple = true) :
-    HasTy d Δ t.someVal t := by
+/-- Whatever the host answers with has the type. -/
+theorem HasTy.answer {d : Decls} {Δ : StoreTy} {t : Ty} {host : List Int} (h : t.simple = true) :
+    HasTy d Δ (t.answer host) t := by
   cases t with
   | unit => exact .unit
   | int => exact .int
@@ -596,39 +597,33 @@ theorem StopOk.uncaught {η : Place} {r1 r2 : RSet} {tag : Option Name} {o : Sto
       refine err_mem_rplaced.mpr (mem_runion.mpr (.inl ?_))
       exact mem_rremove.mpr ⟨h', by simpa using hne⟩
 
-/-- An error says the same whatever was expected of the run. -/
-theorem Post.error {Δ' : StoreTy} {s' : St} {τ' : Ty} {ρ' : RSet} {m' : Bool} {err : Err}
-    (h : Post d M Δ s τ ρ m (.error err)) : Post d M Δ' s' τ' ρ' m' (.error err) := by
+/-- A run whose fuel ran out, seen from where an earlier part of it began. -/
+theorem Cut.rebase {s1 : St} {evs1 : List Event} {err : Err}
+    (hev1 : s1.events = s.events ++ evs1) (hmay1 : ∀ ev, ev ∈ evs1 → EvOk M ev)
+    (h : Cut M s1 err) : Cut M s err := by
   cases err with
-  | fuel => trivial
+  | fuel evs =>
+    obtain ⟨evs2, rfl, hmay2⟩ := h
+    refine ⟨evs1 ++ evs2, by simp [hev1, List.append_assoc], ?_⟩
+    intro ev hmem
+    rcases List.mem_append.mp hmem with hmem | hmem
+    · exact hmay1 ev hmem
+    · exact hmay2 ev hmem
   | stuck msg => exact h.elim
   | released id op => exact h.elim
 
-theorem Post.fuel {err : Err} (h : Post d M Δ s τ ρ m (.error err)) : err = .fuel := by
-  cases err with
-  | fuel => rfl
-  | stuck msg => exact h.elim
-  | released id op => exact h.elim
+theorem Cut.here : Cut M s (.fuel s.events) := ⟨[], by simp, by simp⟩
 
-theorem PostOpen.fuel {iface : Name} {err : Err} (h : PostOpen d M Δ s hs ρ iface (.error err)) :
-    err = .fuel := by
-  cases err with
-  | fuel => rfl
-  | stuck msg => exact h.elim
-  | released id op => exact h.elim
+/-- A run whose fuel ran out says the same whatever was expected of it. -/
+theorem Post.error {err : Err} (h : Post d M Δ s τ ρ m (.error err)) : Cut M s err := h
 
-theorem PostFin.fuel {σ0 : Array Cell} {err : Err}
-    (h : PostFin d M σ0 Δ s (.error err)) : err = .fuel := by
-  cases err with
-  | fuel => rfl
-  | stuck msg => exact h.elim
-  | released id op => exact h.elim
-
-/-- A run that changes nothing but the events. -/
-theorem Post.ok {v : Val} {evs : List Event} (hst : StoreOk d M Δ s.store) (hv : HasTy d Δ v τ)
-    (hmay : ∀ ev, ev ∈ evs → EvOk M ev) :
-    Post d M Δ s τ ρ m (.ok (v, { s with events := s.events ++ evs })) :=
-  ⟨[], evs, .inr (by simpa using hv), by simpa using hst, Frame.refl _, rfl, hmay⟩
+/-- A run that changes nothing of the store. -/
+theorem Post.ok {v : Val} {evs : List Event} {s' : St} (hst : StoreOk d M Δ s.store)
+    (hv : HasTy d Δ v τ)
+    (hmay : ∀ ev, ev ∈ evs → EvOk M ev) (hs : s'.store = s.store := by rfl)
+    (hevs : s'.events = s.events ++ evs := by rfl) : Post d M Δ s τ ρ m (.ok (v, s')) :=
+  ⟨[], evs, .inr (by simpa using hv), by simpa [hs] using hst, by rw [hs]; exact Frame.refl _,
+    hevs, hmay⟩
 
 /-- A run whose value has a type has every type above it, and a run that ends within a set ends
 within every larger one. -/
@@ -671,7 +666,7 @@ theorem Post.rebase {ext1 : StoreTy} {evs1 : List Event} {s1 : St}
     (hmay1 : ∀ ev, ev ∈ evs1 → EvOk M ev)
     (h : Post d M (Δ ++ ext1) s1 τ ρ m res) : Post d M Δ s τ ρ m res := by
   cases res with
-  | error err => exact h.error
+  | error err => exact Cut.rebase hev1 hmay1 h
   | ok vs =>
     obtain ⟨v, s2⟩ := vs
     obtain ⟨ext2, evs2, hv, hst2, hfr2, hev2, hmay2⟩ := h
@@ -689,10 +684,7 @@ theorem PostOpen.mono {iface : Name} {ρ' : RSet} {res : Except Err (Opened × L
     (hsub : ∀ tag, Elem.err tag ∈ ρ' → Elem.err tag ∈ ρ)
     (h : PostOpen d M Δ s hs ρ' iface res) : PostOpen d M Δ s hs ρ iface res := by
   cases res with
-  | error err =>
-    have := h.fuel
-    subst this
-    trivial
+  | error err => exact h
   | ok r =>
     obtain ⟨id, fins, s'⟩ := r
     obtain ⟨ext, evs, hst, hp, hevs, hmay, hct, hstop⟩ := h
@@ -703,10 +695,7 @@ theorem PostOpen.remask {iface : Name} {hs' : Stack} {res : Except Err (Opened �
     (hm : masked hs' = true → masked hs = true)
     (h : PostOpen d M Δ s hs ρ iface res) : PostOpen d M Δ s hs' ρ iface res := by
   cases res with
-  | error err =>
-    have := h.fuel
-    subst this
-    trivial
+  | error err => exact h
   | ok r =>
     obtain ⟨id, fins, s'⟩ := r
     obtain ⟨ext, evs, hst, hp, hevs, hmay, hct, hstop⟩ := h
@@ -719,10 +708,7 @@ theorem PostOpen.rebase {iface : Name} {ext1 : StoreTy} {evs1 : List Event} {s1 
     (hmay1 : ∀ ev, ev ∈ evs1 → EvOk M ev)
     (h : PostOpen d M (Δ ++ ext1) s1 hs ρ iface res) : PostOpen d M Δ s hs ρ iface res := by
   cases res with
-  | error err =>
-    have := h.fuel
-    subst this
-    trivial
+  | error err => exact Cut.rebase hev1 hmay1 h
   | ok r =>
     obtain ⟨id, fins, s2⟩ := r
     obtain ⟨ext2, evs2, hst2, hp2, hev2, hmay2, hct, hstop⟩ := h

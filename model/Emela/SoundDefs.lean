@@ -353,6 +353,12 @@ def EvOk (M : List Name) : Event → Prop
   | .eff x _ => x ∈ M
   | .res _ _ => False
 
+/-- A run from the state `s` that stopped before its end: only because the fuel ran out, and what
+had left it by then is what the entry answers. -/
+def Cut (M : List Name) (s : St) : Err → Prop
+  | .fuel evs => ∃ evs', evs = s.events ++ evs' ∧ ∀ ev ∈ evs', EvOk M ev
+  | _ => False
+
 /-- What a run did to the store: it kept every cell that was there as it was, and released every
 cell it added. -/
 structure Frame (σ σ' : Array Cell) : Prop where
@@ -380,14 +386,13 @@ def StopOk (M : List Name) (ρ : RSet) (m : Bool) : Stop → Prop
   | .interrupted => "Async" ∈ M ∧ m = false
 
 /-- What a run of code of type `τ` and of E and R `ρ` must give, from the state `s`: unless the
-fuel ran out, a value of the type, an error of its E, a defect or an interruption; a store that
+fuel ran out (`Cut`), a value of the type, an error of its E, a defect or an interruption; a store that
 still agrees in
 which the cells that were there are as they were and the cells that were added are released; and
 only events that the entry answers. -/
 def Post (d : Decls) (M : List Name) (Δ : StoreTy) (s : St) (τ : Ty) (ρ : RSet) (m : Bool) :
     Except Err (Val × St) → Prop
-  | .error .fuel => True
-  | .error _ => False
+  | .error err => Cut M s err
   | .ok (v, s') =>
     ∃ ext evs, ((∃ o, v = .stop o ∧ StopOk M ρ m o) ∨ HasTy d (Δ ++ ext) v τ) ∧
       StoreOk d M (Δ ++ ext) s'.store ∧
@@ -399,8 +404,7 @@ of `ρ` or a defect; the places of those to release after it; a store that still
 events that the entry answers. `hs` is what is provided around the with. -/
 def PostOpen (d : Decls) (M : List Name) (Δ : StoreTy) (s : St) (hs : Stack) (ρ : RSet)
     (iface : Name) : Except Err (Opened × List Nat × St) → Prop
-  | .error .fuel => True
-  | .error _ => False
+  | .error err => Cut M s err
   | .ok (oid, fins, s') =>
     ∃ ext evs, StoreOk d M (Δ ++ ext) s'.store ∧
       Pending s.store s'.store (oid.toList ++ fins) ∧
@@ -413,8 +417,7 @@ def PostOpen (d : Decls) (M : List Name) (Δ : StoreTy) (s : St) (hs : Stack) (�
 cell added since `σ0` is released, and only events that the entry answers. -/
 def PostFin (d : Decls) (M : List Name) (σ0 : Array Cell) (Δ : StoreTy) (s : St) :
     Except Err (Bool × St) → Prop
-  | .error .fuel => True
-  | .error _ => False
+  | .error err => Cut M s err
   | .ok (_, s') =>
     ∃ ext evs, StoreOk d M (Δ ++ ext) s'.store ∧ Frame σ0 s'.store ∧
       s'.events = s.events ++ evs ∧ ∀ ev ∈ evs, EvOk M ev
