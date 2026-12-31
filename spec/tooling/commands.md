@@ -184,10 +184,11 @@ Running:
   | `project` | `base` (the project directory), `entry` (null when there is none), `library_only` and `single_file`; null when no project was determined |
   | `inputs` | `files` and `dirs`, the files and directories that the answer depends on; null when it depends on something else (below) |
   | `output` | What `emit` wrote; null for `check`, when there is an error, and for a library-only project without `--tests` |
+  | `remarks` | With `emit --remarks`, the optimization remarks recorded for the build; null otherwise (including for `check`, without `--remarks`, when there is an error, and for a library-only project without `--tests`) |
 
 - `project` and `inputs` are present when `ok` is false, as far as they were determined.
 - Every path in the answer is absolute, except the paths in `output`, which are relative to `output.dir` (below).
-- `api` is 1 in the first version of the answer. It goes up when a key is removed or changes its meaning, or when a key whose value is one of listed strings (`severity`, `outcome`) gets a new value, which MAY happen in any release. A key MAY be added without a change of `api`.
+- `api` is 1 in the first version of the answer. It goes up when any key (including keys of objects inside `remarks` or `related`) is removed or changes its meaning, or when a key whose value is one of listed strings (`severity`, `outcome`, and `kind` of `remarks`) gets a new value or loses an existing value, which MAY happen in any release. A key MAY be added without a change of `api`.
 - A diagnostic has `severity` (`error` or `warning`), `code` (null when it has none), `message`, `location` (null when it has none), `labels` and `notes`. `labels` are the secondary locations, each with `message` and `location`, in the order of their locations. `notes` is a list of strings, the notes and help of the diagnostic in the order they are printed, each as printed after `= ` (`note: ...`, `help: ...`).
 - A location has `path`, `start` and `end`. `start` and `end` have `line` and `column`, counted as in `[diag]`; both are null when the location is a whole file or directory. `start` is the position of the first character of the range, and `end` the position just after its last character, so `start` and `end` are the same for an empty range.
 
@@ -227,6 +228,29 @@ Output of `emit`:
 - For `native`, running a C compiler (`[target.native.cc]`) in `dir` with `flags`, `-o`, `executable`, `sources` and `libs`, in this order, makes the executable that `emela build` (with `--tests`, `emela test`) makes with that compiler when `EMELA_CC_ARGS` is not set. `emela compiler` reads neither `EMELA_CC` nor `EMELA_CC_ARGS`.
 - A tool that adds flags puts compile flags after `flags` and libraries after `libs`. A flag added by a tool that changes how the emitted C, the runtime and the bundled C sources are compiled or linked MAY make the executable give results that differ from the other targets, or end abnormally: `[target]` does not hold for it. Which flags do so is not listed. The values of `flags` and `libs` are implementation-defined.
 - For `wasm`, running wasmtime with `args`, `entry` and the arguments of the program, in this order, runs the program as `emela run` does (with `--tests`, as `emela test` does). For an HTTP service, the arguments written after `--` of `emela run` (`[target.wasm.run]`) go between `args` and `entry`.
+
+Optimization remarks:
+
+- `emela compiler emit` accepts `--remarks` (including together with `--tests`, `--filter`, `--require-main`, and `--experimental-<name>`) for every build target (`js`, `native`, `wasm`), inheriting all existing `emit` argument and target error rules (including unsupported host/target combinations such as `native` on Windows, where errors produce `remarks: null`). An implementation MAY emit an empty list on a target that records no remarks. Passing `--remarks` to `emela compiler check`, `emela check`, `emela lint`, `emela build`, `emela run`, or `emela test` is an error in the command-line arguments.
+- `--remarks` is an ordinary flag, not an experimental feature (`[intro.experimental]`), and is not read from `Pome.toml`.
+- `--remarks` MUST NOT change the emitted files, `emela`, `api`, `ok`, `diagnostics`, `rendered`, `project`, `inputs`, `output`, the exit code, or the observable behavior of the compiled program.
+- When `remarks` is not null, it is a list of objects (empty, `[]`, when `emit --remarks` produces output and zero remarks are recorded), each with these keys.
+
+  | Key | Value |
+  |---|---|
+  | `kind` | One of `applied` (the compiler performed an optimization at this site), `missed` (the compiler considered or attempted an optimization at this site and could not apply it), and `advice` (the compiler observed a source pattern where an explicit data type, algorithm, or API change may improve performance, without a specific optimization pass failing) |
+  | `topic` | An implementation-defined string of lower-case ASCII letters and digits joined by `-` (matching `[a-z0-9]+(-[a-z0-9]+)*`) naming the remark category |
+  | `pass` | An implementation-defined string naming the compiler pass or analysis that produced the remark |
+  | `function` | A string starting with the Emela path of the enclosing function or module item (such as `Main.step`), matching `[cmd.profile]`, or null when the remark does not belong to a function. Any suffix distinguishing monomorphizations, local `fn`s, anonymous functions, trait `impl` methods, handler operations, `init`, `release`, or `const` initializers is unspecified |
+  | `location` | The primary source location in the `{ "path", "start", "end" }` form above (`start` and `end` are both null for a whole-file remark), or null when no source file applies (such as a whole-program pass) |
+  | `message` | An English description of the remark |
+  | `suggestion` | An English hint describing a source-level data type, algorithm, or API change that may improve performance; MUST NOT be null when `kind` is `advice`, and is a string or null for `applied` and `missed` |
+  | `related` | A list of secondary locations in the same `{ "message", "location" }` form as diagnostic `labels` (with non-null `location`; `start` and `end` are both null for a whole-file secondary location), ordered by `(location.path, location.start.line, location.start.column, location.end.line, location.end.column, message)` (with `start: null` before numbered lines; empty when none) |
+
+- Which remarks are emitted, their `topic`, `pass`, `message`, and `suggestion`, and the conditions under which an optimization applies or misses are implementation-defined (`[target.unspecified]`) and MAY change in any release without changing `api`.
+- Remarks are not diagnostics (`[diag]`). They have no diagnostic code, do not affect `ok` or exit codes, and are not reported by `emela check`, `emela lint`, `emela build`, `emela run`, or `emela test`.
+- Under the invariance condition of `inputs` above, `remarks` MUST be identical and deterministically ordered by primary `location.path` (`location: null` last), `location.start.line`, `location.start.column` (`start: null` before numbered lines), `location.end.line`, `location.end.column`, `topic`, `kind`, `pass`, `function` (`null` last), `message`, `suggestion` (`null` last), and `related` (compared lexicographically over `(location.path, location.start.line, location.start.column, location.end.line, location.end.column, message)`, with `start: null` before numbered lines). String fields compare in Unicode scalar value order. Remarks from separate monomorphizations MAY be kept distinct or deduplicated deterministically.
+- Remarks are reported for the modules of the project (and of the test root with `--tests`, covering the build selected by `--filter` when given). Whether dependency Pomes (using their absolute paths in the Pome cache or `[replace]` directory) are included is implementation-defined. Bundled core and std modules MUST NOT appear in `location` or `related` unless `EMELA_LIB_DIR` is set and not empty (`[cmd.lib-dir]`), in which case their locations use their absolute paths under `EMELA_LIB_DIR`.
 
 ## Core and std from a directory `[cmd.lib-dir]`
 
