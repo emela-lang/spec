@@ -19,6 +19,8 @@ This section defines the contents of the responses that `emela lsp` (`[cmd.lsp]`
   - `textDocument/codeAction` (`[lsp.code-action]`)
   - `textDocument/inlayHint` (`[lsp.inlay-hint]`)
   - `textDocument/semanticTokens/full`, `textDocument/semanticTokens/range` (`[lsp.semantic-tokens]`)
+  - `emela/optimizationRemarks` (`[lsp.optimization-remarks]`)
+- `initialize` advertises `capabilities.experimental.emelaOptimizationRemarks: true`.
 - The completion trigger characters are `.` and `@`. The signature help trigger characters are `(` and `,`.
 - The server does not answer `completionItem/resolve`. Completion items carry their full contents in the first response.
 - Documents with URIs that are not `file:` (`untitled:` and so on) are not handled. Unsaved buffers get no diagnostics.
@@ -31,7 +33,7 @@ This section defines the contents of the responses that `emela lsp` (`[cmd.lsp]`
 - The project a document belongs to is determined from its path by the rules of `[module.name]`. For a file inside a project, the input is the project directory, as with `emela check <project>` (the entry is `src/main.emel`). If no `Pome.toml` is found, the file is in single-file mode, and that file is the entry. Every open single file is checked as an entry.
 - In single-file mode, only the files reachable from the entry through imports are read (`[module.name]`).
 - If a folder in `workspaceFolders` of initialize (or `rootUri` if absent) has a `Pome.toml`, the server checks that project and reports diagnostics even before any file is opened. It does nothing for folders without `Pome.toml`.
-- The check that produces diagnostics is the same as `emela lint` without `--fix` (`[cmd.lint]`): that of `emela check`, with lints. Because no target is chosen, target-dependent checks are not run (`[ext.decl]`).
+- The check that produces diagnostics is the same as `emela lint` without `--fix` (`[cmd.lint]`): that of `emela check`, with lints. Because no target is chosen, target-dependent checks are not run (`[ext.decl]`). The opt-in request `emela/optimizationRemarks` (`[lsp.optimization-remarks]`) is the sole exception: it runs target-dependent checking and compilation in memory for the requested target without publishing those diagnostics through `textDocument/publishDiagnostics`.
 - The language server applies the `[experimental]` of each Pome, as the commands do. It has no flags for experimental features.
 - When answering a request, the server checks again with the contents at that point. When changes arrive in succession, the server reads all arrived notifications before checking, and if more changes have arrived after the check, it checks again without sending that result.
 
@@ -282,3 +284,44 @@ capabilities: x, y
 - The doc shown in hover, completion, and signature help is taken from the `##` comments of the sources used for checking (including unsaved contents, dependency Pomes, and the bundled core and std). Unlike `emela doc`, which shows only `pub` definitions, the language server shows docs whether the definition is public or not.
 - From each line of a doc, only `##` and the one space right after it are removed. Line breaks and deeper indentation are kept.
 - A doc that is empty or only whitespace is not attached. Candidates without a doc, local variables, and reserved words are not shown the doc of another definition.
+
+## Optimization remarks `[lsp.optimization-remarks]`
+
+`emela/optimizationRemarks` is an opt-in custom JSON-RPC request that returns compiler optimization remarks for one document and one build target without writing build output to disk.
+
+- Request parameters: `{ "textDocument": { "uri": DocumentUri }, "target"?: "js" | "native" | "wasm" }`.
+  - If `target` is present and is not one of the strings `"js"`, `"native"`, or `"wasm"` (including `null`, non-strings, or unknown strings), the server responds with JSON-RPC error `InvalidParams` (`-32602`). Parameter validation (`-32602`) is checked before the cases that return `null` below.
+  - If `target` is omitted: in single-file mode the target is `"js"`; in a project the target is `[build].target` from `Pome.toml`, or `"js"` if absent or not a string (`[module.pome]`). An unknown string in `[build].target` fails target resolution with E2302.
+  - An explicit valid `target` overrides `[build].target` (even when `[build].target` is an unknown string, so no E2302 is reported).
+- The server returns `null` when the document is unhandled or has no buildable target:
+  - the URI scheme is not `file:` or is a Windows UNC path (`[lsp.capabilities]`);
+  - the document is closed and its file cannot be read (open documents always use their unsaved in-memory text);
+  - the URI points into `~/.emela/bundled/` (of this or any other compiler version) or to a bundled core/std module path under `EMELA_LIB_DIR` (`[lsp.bundled-source]`);
+  - inside a project (`Pome.toml` found), the file is outside both the source root and the test root (for example under `scripts/`);
+  - inside a project, neither an entry nor a library root exists as resolved by `[module.name]` (including `main.emelx` and `lib.emelx` when experimental `markup` is enabled) and the requested file is under the source root; or
+  - inside a library-only project (a library root exists without an entry as resolved by `[module.name]`), the requested file is under the source root rather than the test root.
+- For all other requests, the server compiles in memory using the workspace state of `[lsp.project]` (unsaved open buffers, disk contents for closed files, and `[experimental]` from each Pome's `Pome.toml`, with no CLI flags). It writes no build output to disk, never writes `~/.emela/bundled/`, and does not access the network (dependencies are read only from the cache and missing dependencies are reported as E2306, `[cmd.lsp]`, `[module.pome]`).
+  - Single-file mode (no ancestor `Pome.toml`): uses the requested file as entry for the chosen target (`[cmd.compiler]`).
+  - Project file under the source root (`src/`): uses the same inputs, entry (as resolved by `[module.name]`, including `main.emelx` when experimental `markup` is enabled), and target-dependent checks as `emela compiler emit --target <target>` (`[cmd.compiler]`, without `--require-main`, so an entry without `fn main()` succeeds; the test root and `[dev-dependencies]` are not read, so errors in `test/` do not block remarks on `src/` files).
+  - Project file under the test root (`test/`): uses the same inputs and target-dependent checks as `emela compiler emit --tests --target <target>` (`[cmd.compiler]`, reading `src/`, `test/`, and `[dev-dependencies]`; supported for library-only projects as well).
+  - Remarks are recorded only for modules compiled into that build; an unreachable module under `src/` returns an empty `remarks` list on success.
+- Response result object:
+  - On success: `{ "target": "<target>", "version": integer | null, "remarks": [ ... ], "diagnostics": [] }`.
+  - On compilation failure (one or more errors, including syntax or type errors, target-dependent errors such as E2307, E5001, or E5201–E5204, missing cached dependencies E2306, unsupported host/target combinations such as `native` on Windows, or an unknown `[build].target` E2302 when `target` was omitted — in which case `target` is `null`): `{ "target": "<target>" | null, "version": integer | null, "remarks": null, "diagnostics": [ { "uri": DocumentUri, "diagnostic": Diagnostic }, ... ] }`.
+  - `version` is the last received LSP document version for an open document, and `null` for a closed document (`[lsp.diagnostics]`).
+  - `diagnostics` lists the error diagnostics of that target check in the order of `[diag]`, with each `diagnostic` formatted as in `[lsp.diagnostics]` (`Diagnostic.code` is omitted when a diagnostic has no code, such as unsupported host/target combinations, and diagnostics without a position use the fallback location rules of `[lsp.diagnostics]`), and MUST NOT be sent through `textDocument/publishDiagnostics`.
+- Only remarks whose primary source location matches the requested document are included in `remarks`: matching checks exact requested URI equality first, and otherwise compares paths with symlinks resolved (the full file path when the file exists on disk, or up to the longest existing ancestor directory for unsaved new buffers not yet written to disk). Remarks with no primary source location are excluded.
+- Each remark object has these keys:
+  - `kind`: one of `"applied"` (the compiler performed an optimization at this site), `"missed"` (the compiler considered or attempted an optimization at this site and could not apply it), or `"advice"` (the compiler observed a source pattern where an explicit data type, algorithm, or API change may improve performance, without a specific optimization pass failing).
+  - `topic`: a non-null implementation-defined string of lower-case ASCII letters and digits joined by `-` (matching `[a-z0-9]+(-[a-z0-9]+)*`).
+  - `pass`: a non-null implementation-defined string naming the compiler pass or analysis that produced the remark.
+  - `function`: a string starting with the Emela path of the enclosing function or module item (matching `[cmd.profile]`), or `null` when none applies; suffixes distinguishing monomorphizations, local `fn`s, anonymous functions, trait `impl` methods, handler operations, `init`, `release`, or `const` initializers are unspecified.
+  - `range`: a non-null LSP `Range` (0-based line, 0-based UTF-16 `character` offset, computed against the snapshot used for compilation; a whole-file location becomes the empty range `0:0..0:0`, matching `[lsp.diagnostics]`).
+  - `message`: a non-null English description of the remark.
+  - `suggestion`: an English hint describing a source-level data type, algorithm, or API change that may improve performance, or `null` when none applies; MUST NOT be `null` when `kind` is `"advice"`.
+  - `related`: a list of `{ "message": string, "location": { "uri": DocumentUri, "range": Range } }` entries ordered by `(location.uri, location.range.start, location.range.end, message)` (empty `[]` when none), where `location.range` is non-null (a whole-file secondary location becomes `0:0..0:0`).
+- Every `related[].location.uri` and `diagnostics[].uri` follows `[lsp.diagnostics]` and `[lsp.capabilities]`: an open document uses the URI received from the editor; a closed file under a workspace folder uses the URI formed by joining its path to the workspace folder path received from the editor without resolving symlinks; any other file (such as a dependency Pome in the cache, a `[replace]` directory outside workspace folders, or a file under `EMELA_LIB_DIR`) uses a `%`-encoded `file:` URI (`[lsp.capabilities]`). Bundled core and std files MUST NOT appear in `related[].location` unless `EMELA_LIB_DIR` is set and not empty (`[cmd.lib-dir]`, `[lsp.bundled-source]`).
+- Neither remarks nor target-dependent diagnostics from this request are ever sent through `textDocument/publishDiagnostics`, and this request MUST NOT change the response to any other LSP request.
+- Which remarks are emitted, their `topic`, `pass`, `message`, and `suggestion`, and the conditions under which an optimization applies or misses are implementation-defined (`[target.unspecified]`) and MAY change in any release. An implementation MAY return an empty `remarks` list in the result object on a target that records no remarks.
+- Checking, target lowering/optimization, and UTF-16 range conversion MUST use the same document snapshot; if new edits arrive before replying, the server applies the re-check rule of `[lsp.project]` (or responds with `RequestCancelled` `-32800` if cancelled via `$/cancelRequest`).
+- For an identical requested document URI, workspace snapshot, dependency-cache contents, and resolved target, a non-cancelled response MUST be identical and `remarks` MUST be deterministically ordered by `range.start`, `range.end`, `topic`, `kind`, `pass`, `function` (`null` last), `message`, `suggestion` (`null` last), and `related` (compared lexicographically over `(location.uri, location.range.start, location.range.end, message)`). String fields compare in Unicode scalar value order.

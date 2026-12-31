@@ -349,4 +349,4 @@ Other commands:
 
 - Takes no arguments and runs as a language server over standard input and output.
 - On receiving the exit notification, it ends with 0. When it stops on a protocol error, it prints one line to standard error and ends with 1.
-- Reads the test root and `[dev-dependencies]` (`[module.pome]`). Dependencies are read only from the cache, and the server does not go to the network (`[pome.lock]`).
+- Reads the test root and `[dev-dependencies]` (`[module.pome]`; `emela/optimizationRemarks` on a source-root document omits them, `[lsp.optimization-remarks]`). Dependencies are read only from the cache, and the server does not go to the network (`[pome.lock]`).
