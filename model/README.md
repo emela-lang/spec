@@ -33,6 +33,7 @@ or when a theorem or a definition depends on anything but the three axioms of Le
 | `Emela/SoundDefs.lean` … `WfLemmas.lean` | The proof of soundness |
 | `Emela/Host.lean` | The theorems about the host, errors and interruption |
 | `Emela/Axioms.lean` | The axioms each theorem depends on |
+| `Emela/Tail/` | Tail calls and W3102, in a language and a machine of their own (`Emela/Tail/README.md`) |
 
 The rules, and the proposals they come from:
 
