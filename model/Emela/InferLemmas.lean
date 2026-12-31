@@ -85,10 +85,10 @@ theorem infer_let_inv {x : Name} {e body : Expr} (h : infer d Γ (.let_ x e body
       exact ⟨t1, r1, r2, rfl, h2, rfl⟩
 
 theorem infer_effOp_inv {e op : Name} {arg : Expr} (h : infer d Γ (.effOp e op arg) = .ok (t, r)) :
-    ∃ sig ta ra, d.effOp e op = .ok sig ∧ infer d Γ arg = .ok (ta, ra) ∧
+    ∃ sig ta ra, d.effOp (d.base e) op = .ok sig ∧ infer d Γ arg = .ok (ta, ra) ∧
       sig.param.accepts ta = true ∧ t = sig.ret ∧
-      r = runion ra ([.eff e] ++ (d.opFails e op).map .err) := by
-  cases h0 : d.effOp e op with
+      r = runion ra ([.eff e] ++ (d.opFails (d.base e) op).map .err) := by
+  cases h0 : d.effOp (d.base e) op with
   | error err => simp [infer, h0, bind, Except.bind] at h
   | ok sig =>
     cases h1 : infer d Γ arg with
@@ -155,16 +155,17 @@ theorem infer_lam_inv {x : Name} {t0 : Ty} {body : Expr}
     (h : infer d Γ (.lam x t0 body) = .ok (t, r)) :
     t0.written 0 = true ∧ ∃ u r', infer d ((x, paramTy Γ.length t0) :: Γ) body = .ok (u, r') ∧
       t = .fn t0 (u.close Γ.length 0) (rclose Γ.length 0 r') ∧ r = [] := by
-  cases hw : t0.written 0 with
-  | false => simp [infer, hw, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+  cases hw' : (t0.written 0 && t0.noLabel d) with
+  | false => simp [infer, hw', bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
   | true =>
+    have hw := (Bool.and_eq_true _ _ ▸ hw').1
     cases h1 : infer d ((x, paramTy Γ.length t0) :: Γ) body with
-    | error err => simp [infer, hw, h1, bind, Except.bind, pure, Except.pure] at h
+    | error err => simp [infer, hw', h1, bind, Except.bind, pure, Except.pure] at h
     | ok v =>
       obtain ⟨u, r'⟩ := v
-      simp [infer, hw, h1, bind, Except.bind, pure, Except.pure] at h
+      simp [infer, hw', h1, bind, Except.bind, pure, Except.pure] at h
       obtain ⟨rfl, rfl⟩ := h
-      exact ⟨rfl, u, r', rfl, rfl, rfl⟩
+      exact ⟨hw, u, r', rfl, rfl, rfl⟩
 
 theorem infer_app_inv {f a : Expr} (h : infer d Γ (.app f a) = .ok (t, r)) :
     ∃ p u r0 rf ta ra, infer d Γ f = .ok (.fn p u r0, rf) ∧ infer d Γ a = .ok (ta, ra) ∧
@@ -192,7 +193,7 @@ theorem infer_app_inv {f a : Expr} (h : infer d Γ (.app f a) = .ok (t, r)) :
 /-- `with E by x { body }`. -/
 theorem infer_withBy_inv {e x : Name} {body : Expr}
     (h : infer d Γ (.withBy e x body) = .ok (t, r)) :
-    ∃ set rb, Γ.lookup x = some (.res e set) ∧ reserved e = false ∧
+    ∃ set rb, Γ.lookup x = some (.res (d.base e) set) ∧ reserved e = false ∧
       infer d Γ body = .ok (t, rb) ∧
       r = runion (set.map .res) (rremove (.eff e) rb) := by
   cases hx : Γ.lookup x with
@@ -200,9 +201,9 @@ theorem infer_withBy_inv {e x : Name} {body : Expr}
   | some tx =>
     cases tx with
     | res i set =>
-      by_cases hi : i = e
+      by_cases hi : i = d.base e
       · subst hi
-        cases hh : reserved i with
+        cases hh : reserved e with
         | true => simp [infer, hx, hh, throw, throwThe, MonadExceptOf.throw] at h
         | false =>
           cases h1 : infer d Γ body with
@@ -257,13 +258,13 @@ theorem infer_escape_inv {tag : Option Name} {e hh : Expr}
 /-- `with x = E { body }`. -/
 theorem infer_withBind_inv {x e : Name} {body : Expr}
     (h : infer d Γ (.withBind x e body) = .ok (t, r)) :
-    ∃ rb, reserved e = false ∧ infer d ((x, .res e [.free Γ.length]) :: Γ) body = .ok (t, rb) ∧
+    ∃ rb, reserved e = false ∧ infer d ((x, .res (d.base e) [.free Γ.length]) :: Γ) body = .ok (t, rb) ∧
       t.mentions (.free Γ.length) = false ∧
       r = runion [.eff e] (rremove (.res (.free Γ.length)) rb) := by
   cases hres : reserved e with
   | true => simp [infer, hres, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
   | false =>
-    cases h2 : infer d ((x, .res e [.free Γ.length]) :: Γ) body with
+    cases h2 : infer d ((x, .res (d.base e) [.free Γ.length]) :: Γ) body with
     | error err => simp [infer, hres, h2, bind, Except.bind, pure, Except.pure] at h
     | ok v2 =>
       obtain ⟨u, rb⟩ := v2
@@ -330,7 +331,7 @@ end
 theorem acquired_fn_inv {d : Decls} {Γ : Ctx} {f : Name} {ta : Ty} {iface : Name} {racq : RSet}
     (h : acquired d Γ (.fn f) ta = .ok (iface, racq)) :
     ∃ sd, d.scopedFn f = .ok sd ∧ sd.paramTy.accepts ta = true ∧ iface = sd.iface ∧
-      racq = ropen 0 ta.resSet sd.uses ++ sd.fails.map .err := by
+      racq = runion (ropen 0 ta.resSet sd.uses) (ta.resSet.map .res) ++ sd.fails.map .err := by
   cases h0 : d.scopedFn f with
   | error err => simp [acquired, h0, bind, Except.bind] at h
   | ok sd =>
@@ -343,9 +344,9 @@ theorem acquired_fn_inv {d : Decls} {Γ : Ctx} {f : Name} {ta : Ty} {iface : Nam
 
 theorem acquired_eff_inv {d : Decls} {Γ : Ctx} {e op : Name} {ta : Ty} {iface : Name}
     {racq : RSet} (h : acquired d Γ (.eff e op) ta = .ok (iface, racq)) :
-    ∃ sig, d.effOpen e op = .ok sig ∧ sig.param.accepts ta = true ∧ iface = sig.iface ∧
-      racq = runion [.eff e] (ta.resSet.map .res) ++ (d.openFails e op).map .err := by
-  cases h0 : d.effOpen e op with
+    ∃ sig, d.effOpen (d.base e) op = .ok sig ∧ sig.param.accepts ta = true ∧ iface = sig.iface ∧
+      racq = runion [.eff e] (ta.resSet.map .res) ++ (d.openFails (d.base e) op).map .err := by
+  cases h0 : d.effOpen (d.base e) op with
   | error err => simp [acquired, h0, bind, Except.bind] at h
   | ok sig =>
     cases hc : sig.param.accepts ta with
@@ -391,11 +392,37 @@ theorem acquired_plain {d : Decls} (hd : DeclsOk d) {Γ : Ctx} {acq : Acq} {ta :
   | eff e op =>
     obtain ⟨sig, h0, _, rfl, _⟩ := acquired_eff_inv h
     obtain ⟨ed, hed, hmem, _⟩ := effOpen_inv h0
-    exact hd.opensPlain e ed hed sig hmem
+    exact hd.opensPlain _ ed hed sig hmem
   | res x op =>
     obtain ⟨i, set, sig, _, h0, _, rfl, _⟩ := acquired_res_inv h
     obtain ⟨ed, hed, hmem, _⟩ := effOpen_inv h0
     exact hd.opensPlain i ed hed sig hmem
+
+/-- Nor does it implement a label. -/
+theorem acquired_base {d : Decls} (hd : DeclsOk d) {Γ : Ctx} {acq : Acq} {ta : Ty}
+    {iface : Name} {racq : RSet} (h : acquired d Γ acq ta = .ok (iface, racq)) :
+    d.base iface = iface := by
+  cases acq with
+  | fn f =>
+    obtain ⟨sd, h0, _, rfl, _⟩ := acquired_fn_inv h
+    exact hd.scopedBase f sd h0
+  | eff e op =>
+    obtain ⟨sig, h0, _, rfl, _⟩ := acquired_eff_inv h
+    obtain ⟨ed, hed, hmem, _⟩ := effOpen_inv h0
+    exact hd.opensBase _ ed hed sig hmem
+  | res x op =>
+    obtain ⟨i, set, sig, _, h0, _, rfl, _⟩ := acquired_res_inv h
+    obtain ⟨ed, hed, hmem, _⟩ := effOpen_inv h0
+    exact hd.opensBase i ed hed sig hmem
+
+/-- An effect that is declared, or a label of one, has a name that a handler can provide. -/
+theorem base_plain {d : Decls} (hd : DeclsOk d) {e : Name} {ed : EffectDecl}
+    (h : find "effect" d.effects (d.base e) = .ok ed) : reserved e = false := by
+  cases hl : d.labels.lookup e with
+  | some b => exact hd.labelPlain e (by simp [Decls.isLabel, hl])
+  | none =>
+    simp only [Decls.base, hl, Option.getD_none] at h
+    exact hd.effPlain e ed h
 
 /-- The scoped operation that `effOpen` gives is the first of that name. -/
 theorem effOpen_find {d : Decls} {e op : Name} {sig : OpenSig} (h : d.effOpen e op = .ok sig) :
@@ -458,9 +485,11 @@ theorem acquired_ok {d : Decls} (hd : DeclsOk d) {Γ : Ctx} {acq : Acq} {ta : Ty
     obtain ⟨sd, h0, _, _, rfl⟩ := acquired_fn_inv h
     intro g hg
     rcases List.mem_append.mp hg with hg | hg
-    · rcases res_mem_ropen.mp hg with ⟨hg, hne⟩ | ⟨_, hs⟩
-      · exact absurd (hd.scopedUses f sd h0 g hg) hne
-      · exact .inl hs
+    · rcases mem_runion.mp hg with hg | hg
+      · rcases res_mem_ropen.mp hg with ⟨hg, hne⟩ | ⟨_, hs⟩
+        · exact absurd (hd.scopedUses f sd h0 g hg) hne
+        · exact .inl hs
+      · exact .inl (by simpa using hg)
     · simp at hg
   | eff e op =>
     obtain ⟨sig, _, _, _, rfl⟩ := acquired_eff_inv h
@@ -564,7 +593,7 @@ theorem infer_ok {d : Decls} (hd : DeclsOk d) : ∀ {e : Expr} {Γ : Ctx} {t : T
     intro Γ t r hΓ h
     obtain ⟨sig, ta, ra, h0, h1, _, rfl, rfl⟩ := infer_effOp_inv h
     obtain ⟨ed, hed, hsig, _⟩ := effOp_inv h0
-    obtain ⟨_, hret⟩ := hd.effOps e ed hed sig hsig
+    obtain ⟨_, hret⟩ := hd.effOps _ ed hed sig hsig
     obtain ⟨_, hb, hf⟩ := ih hΓ h1
     refine ⟨Ty.simple_wf hret, ?_, ?_⟩
     · intro k hk
@@ -739,14 +768,14 @@ theorem infer_ok {d : Decls} (hd : DeclsOk d) : ∀ {e : Expr} {Γ : Ctx} {t : T
   | withBind x e body ihb =>
     intro Γ t r hΓ h
     obtain ⟨rb, _, h1, hm, rfl⟩ := infer_withBind_inv h
-    have hΓ' : ∀ y ty, (y, ty) ∈ (x, Ty.res e [.free Γ.length]) :: Γ → ty.wf 0 := by
+    have hΓ' : ∀ y ty, (y, ty) ∈ (x, Ty.res (d.base e) [.free Γ.length]) :: Γ → ty.wf 0 := by
       intro y ty hy
       rcases List.mem_cons.mp hy with hy | hy
       · cases hy; intro j hj; simp at hj
       · exact hΓ _ _ hy
     obtain ⟨hwb, hbb, hfb⟩ := ihb hΓ' h1
     have key : ∀ l, l ≠ Γ.length →
-        Names ((x, Ty.res e [.free Γ.length]) :: Γ) l → Names Γ l := by
+        Names ((x, Ty.res (d.base e) [.free Γ.length]) :: Γ) l → Names Γ l := by
       intro l hne hn
       apply hn.tail
       simp [Ty.mentions, hne]

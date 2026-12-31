@@ -1,6 +1,6 @@
 import Lean
 import Emela.Host
-import Emela.Rule17
+import Emela.Rule19
 
 /-!
 # The axioms the theorems depend on

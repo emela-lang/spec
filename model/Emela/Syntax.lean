@@ -275,7 +275,17 @@ def ExternDecl.outside (x : ExternDecl) : List Name :=
 
 structure Decls where
   effects : List (Name × EffectDecl) := []
+  /-- `effect L of E` (`[effect.label]`): the label `L`, and its underlying effect `E`. -/
+  labels : List (Name × Name) := []
   scopedFns : List (Name × ScopedDecl) := []
   externs : List (Name × ExternDecl) := []
+
+/-- The effect whose operations and handler members `e` has: the underlying effect of a label, and
+an effect itself. In R, and for what provides it, a label is an effect of its own. -/
+def Decls.base (d : Decls) (e : Name) : Name := (d.labels.lookup e).getD e
+
+/-- Whether `e` is a label. No handler implements one (E4003), and no capability type has one
+(E2106). -/
+def Decls.isLabel (d : Decls) (e : Name) : Bool := (d.labels.lookup e).isSome
 
 end Emela

@@ -242,7 +242,7 @@ def resolve (d : Decls) (hs : Stack) (env : Env) (store : Array Cell) (acq : Acq
     -- module: the External of the module is removed there.
     pure (sd.iface, some (sd.param, sd.body, [], [(sd.ext, .mark)], hs), none)
   | .eff eff op => do
-    let sig ← orStuck (d.effOpen eff op)
+    let sig ← orStuck (d.effOpen (d.base eff) op)
     match findHandler eff hs with
     | none => pure (sig.iface, none, some (.eff eff op))
     -- A resource that was acquired without a name answers, with its member.
@@ -298,7 +298,7 @@ def eval (d : Decls) : Nat → Env → Stack → Expr → St → Except Err (Val
       if va.isStop then pure (va, s) else do
         match findHandler eff hs with
         | none =>
-          let sig ← orStuck (d.effOp eff op)
+          let sig ← orStuck (d.effOp (d.base eff) op)
           pure (sig.ret.someVal, s.record (.eff eff op))
         | some (.mark, _) => throw (.stuck s!"{eff} has no operations")
         | some (.masked, _) => throw (.stuck s!"{eff} has no operations")
@@ -386,7 +386,7 @@ def eval (d : Decls) : Nat → Env → Stack → Expr → St → Except Err (Val
       | none => do
         let id := s.store.size
         let (v, s) ← eval d fuel ((x, .res id) :: env) hs body
-          (s.alloc { iface := e, given := some (some e) })
+          (s.alloc { iface := d.base e, given := some (some e) })
         pure (v, s.release id)
     | .withRes x acq arg body => do
       let (va, s) ← eval d fuel env hs arg s
@@ -467,7 +467,7 @@ def setup (d : Decls) :
       | none => do
         let idA := s.store.size
         let (o, fins, s) ← setup d fuel hs inner iface ((x, .res idA) :: env) rest
-          (s.alloc { iface := e, given := some (some e) })
+          (s.alloc { iface := d.base e, given := some (some e) })
         pure (o, fins ++ [idA], s)
 
 /-- Acquires the resource that `acq` gives for the argument `va`. Gives its place, and the places
