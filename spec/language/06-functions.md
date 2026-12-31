@@ -85,7 +85,7 @@ pairs: List[(String, Int)] = List.zip(names, scores)
 
 - So the names that a binding binds are visible in its rest, and an if or a match written as a statement does not hold its rest: the rest runs after it, whichever branch ran. A local fn is a binding of its name whose name is also visible in its own body (6.9).
 - Experimental (`ensure`). An ensure statement is the statement whose match has an arm without `S` (`[fn.ensure]`).
-- Experimental (`scoped-with`). A statement `scoped with items` is a with whose body is its rest: the statement and its rest `S` are the same as the expression `with items { S }` (`[effect.with]`), which becomes the last expression of the block. It has no value and cannot be the last statement of its block (E1117). The items are released when the block ends, those of a later scoped with first.
+- A statement `scoped with items` is a with whose body is its rest: the statement and its rest `S` are the same as the expression `with items { S }` (`[effect.with]`), which becomes the last expression of the block. It has no value and cannot be the last statement of its block (E1117). The items are released when the block ends, those of a later scoped with first.
 
 ```emel
 {
@@ -243,7 +243,7 @@ The following are not tail positions.
 
 - The body of an anonymous function, the body of a local fn and the body of a loop expression, as positions of the enclosing function (a call there to the enclosing function is not a call to the function itself)
 - The target expression of `escape` (the escape arms can run after it)
-- The body of `with` (the handler's release runs after it), and so the rest of a scoped with (Experimental, `scoped-with`)
+- The body of `with` (the handler's release runs after it), and so the rest of a scoped with
 
 A call to the function itself looks like a tail call when it would be in tail position if the target of an `escape` were in the position of the `escape`, and the body of a `with` in the position of the `with`, at any depth of nesting. `emela lint` reports such a call that is not in tail position, because it is not guaranteed not to consume stack (W3102, `[cmd.lint]`).
 

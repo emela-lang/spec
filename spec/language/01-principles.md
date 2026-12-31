@@ -47,7 +47,6 @@ An experimental feature is a part of the specification that is not yet stable. A
 | `option-error-operators` | 0.29.2 | Postfix `!`, `?` and `?T?` operators, `Result[A, E]`, and `Option.Missing` |
 | `default-arguments` | — | Default values of parameters (`[fn.args]`) |
 | `ensure` | — | The ensure statement (`[fn.ensure]`) and the reserved words `ensure` and `instead` |
-| `scoped-with` | — | The statement `scoped with` (`[fn.block]`) |
 | `markup` | — | `.emelx` files, in which markup can be written (`[fn.markup]`) |
 
 Each proposal that adds an experimental feature adds a row.
