@@ -1050,7 +1050,7 @@ pub fn run_success(request: Request) -> Output
 - No shell is involved. Each element of `args` is one argument of the program, as it is.
 - A Request is made with `new` and changed with the other functions. `new` gives the program the directory and the environment of this process, an empty standard input, and a `max_output` of 67108864 (64 MiB).
 - `with_args` replaces the arguments and keeps the rest of the request.
-- `in_dir` runs the program in the directory `dir`. `dir` is the directory given by the last `in_dir`, and None without one.
+- `in_dir` runs the program in the directory `dir`. `dir` is the directory given by the last `in_dir`, and None without one. When it is not a directory that this process may enter, `run` of `SystemCommand` fails with CommandFailure without looking the program up, whatever `program` is. This is checked after the cases of the table below.
 - `with_env` and `without_env` add a change to the environment. The changes are applied in order. `clear_env` starts from an empty environment and drops the changes made so far.
 - Two Requests are equal when their contents are equal. The changes to the environment are equal when both or neither start from an empty environment, and the last change to each name is the same. The order of changes to different names does not matter.
 - `with_stdin` writes `input` to the standard input of the program and then closes it. It is not a failure when the program ends before it has read all of it. The standard input of this process is never given to the program.
