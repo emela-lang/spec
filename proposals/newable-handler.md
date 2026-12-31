@@ -85,6 +85,8 @@ A State is opened only as an item of a with, and lives until the end of that wit
 
 The first one was named in the discussion of emela-lang/spec#108 as a way to keep the state of a part of a screen until the part goes away, with the remark that it costs a task for each part that has a state.
 
+In that workaround the task has two roles. It keeps the State alive, by waiting inside the with that opened it, and it cleans up when the part goes away: interrupting the task unwinds it, which runs the releases of the withs it has open (`[task.interrupt]`), for example to stop following a change or to remove an event listener. This proposal takes over only the first role. A State no longer needs a task to stay alive, so the number of tasks follows from what has to wait or to be cleaned up, and not from the number of states. What has to be cleaned up still needs a with that ends at the right time, and so a task that is interrupted, or what emela-lang/spec#11 asks for.
+
 ### It is not only State
 
 The same holds for every handler that has nothing to clean up. A mutable array or hash map written as a handler needs a with for each one made. When a State holds a whole `Array` and `Array.set` replaces an element, each write copies the whole array (measured in "Implementation"), since the cost that `[api.std.array]` promises for `Array.set` does not cover an array held by a State. One State for each element avoids the copy, and needs a number of states that is known only at run time.
