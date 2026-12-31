@@ -1,7 +1,7 @@
 ---
 title: Hosts with an event loop of their own on the native target
 authors: [bea4dev]
-status: accepted
+status: implemented
 issue:
 touches: [ext.c-host, target.native.event-loop]
 requires: []
