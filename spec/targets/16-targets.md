@@ -73,4 +73,5 @@ Informative.
 | defect | An exception of a dedicated class | Propagated explicitly through return values (no exceptions) | Same |
 | Memory management | The host's GC | Reference counting in linear memory (Perceus style) | Reference counting (Perceus style) |
 | `Array.set` (`[api.std.array]`) | Copies | Updates in place when the reference count of the argument is 1 | Same as WASM |
+| Experimental (`dense-array`). `Array2d.set`, `Array2d.update` (`[api.std.array2d]`) | `set` copies (matching `Array.set`); `update` copies (or updates in place when unshared) | Field reads of the `Array2d` record are hoisted before consuming the flat backing `Array`, and `Array2d.update` uses bundled-only `Rootstock` slot-transfer primitives (with a non-colliding sentinel for reference-counted elements when `f` is `Immediate`), so a sole-referenced `Array2d` with an unshared backing `Array` updates in place | Same as WASM |
 | Runtime | The compiler writes it to the output directory | Linked into the emitted module | Compiled as C source together with the output |
