@@ -3,38 +3,7 @@ title: Opening a handler many times in one with
 authors: [somnicattus]
 status: draft
 issue:
-touches:
-  - glossary.terms
-  - intro.experimental
-  - kw.contextual
-  - module.resolution
-  - grammar.expr
-  - grammar.type
-  - fn.args
-  - error.decl
-  - effect.decl
-  - effect.use
-  - effect.with
-  - effect.handler
-  - effect.dyn-handler
-  - effect.newable (new)
-  - effect.layer
-  - effect.escape
-  - effect.state
-  - type.inference
-  - type.rules
-  - type.effect-bound
-  - trait.builtin
-  - ext.boundary
-  - dyn.with
-  - dyn.memory
-  - fmt.space
-  - lsp.hover
-  - lsp.navigation
-  - lsp.completion
-  - lsp.code-action
-  - lsp.semantic-tokens
-  - diag.list
+touches: [glossary.terms, intro.experimental, kw.contextual, module.resolution, grammar.expr, grammar.type, fn.args, error.decl, effect.decl, effect.use, effect.with, effect.handler, effect.dyn-handler, effect.newable (new), effect.layer, effect.escape, effect.state, type.inference, type.rules, type.effect-bound, trait.builtin, ext.boundary, dyn.with, dyn.memory, fmt.space, lsp.hover, lsp.navigation, lsp.completion, lsp.code-action, lsp.semantic-tokens, diag.list]
 requires: [dyn-handler, generic-effects-by-capability]
 related: [experimental-features, state-handler, capability-identity, capability-type, handler-member]
 ---
@@ -523,7 +492,7 @@ Codes that are also reported for the new forms:
   - `new State(0)`: ``= help: bind it with `with state = newable State`, and write `new state(...)` ``
 - E1102: `use newable H` as a type, with ``= help: write `newable State` without `use` ``.
 - E2106: the name after `newable` is not a handler (an effect, a layer).
-- E2111: a trailing `..` in the arguments of `new x(...)`. The other mistakes in the arguments are E3101, E3103 and E3104, as in a call.
+- E2111: a trailing `..` in the arguments of `new x(...)`, with ``= help: write every argument``. The other mistakes in the arguments are E3101, E3103 and E3104, as in a call.
 - E3001: a `newable State` passed where a `use State[S]` is expected. When H implements every effect expected, the help is ``= help: open one with `new state(...)` ``.
 - E3005: the type of the x of `new x(...)` is not determined.
 - E4104: parentheses after `newable H` in an item, with ``= help: write the arguments at `new` ``.
