@@ -73,4 +73,5 @@ Informative.
 | defect | An exception of a dedicated class | Propagated explicitly through return values (no exceptions) | Same |
 | Memory management | The host's GC | Reference counting in linear memory (Perceus style) | Reference counting (Perceus style) |
 | `Array.set` (`[api.std.array]`) | Copies | Updates in place when the reference count of the argument is 1 | Same as WASM |
+| Experimental (`array-update`). `Array.update` (`[api.std.array]`) | Copies (or updates in place when unshared) | When the array's reference count is 1 and `f`'s instantiated effect set is `Immediate`, moves the element out of its slot (writing a non-colliding sentinel for reference-counted elements so `f` owns the moved-out reference and any unwind on `fail` or defect drops only non-sentinel slots without double-freeing) and writes `f`'s return value back into the slot; copies otherwise | Same as WASM |
 | Runtime | The compiler writes it to the output directory | Linked into the emitted module | Compiled as C source together with the output |

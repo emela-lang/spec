@@ -50,5 +50,6 @@ An experimental feature is a part of the specification that is not yet stable. A
 | `scoped-with` | — | The statement `scoped with` (`[fn.block]`) |
 | `markup` | — | `.emelx` files, in which markup can be written (`[fn.markup]`) |
 | `dyn-handler` | — | Dynamic handlers (`dyn handler`), `provide { ... }`, static `handler` members, operations that capture their dependencies, and `dyn`/`provide` (`[effect.dyn-handler]`) |
+| `array-update` | — | Replacing one element of an `Array` through a function, `Array.update` (`[api.std.array]`) |
 
 Each proposal that adds an experimental feature adds a row.
