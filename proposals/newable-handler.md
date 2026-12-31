@@ -84,7 +84,7 @@ What changes is where a State can be made, and how many. That a reference to a S
 
 ## Proposal
 
-The syntax and the rules below apply only where the experimental feature `newable-handler` is enabled (`[intro.experimental]`). `newable State` needs no other feature. Declaring a `dyn handler` needs `dyn-handler`, as before.
+The syntax and the rules below apply only where the experimental feature `newable-handler` is enabled (`[intro.experimental]`). No other feature is needed: `dyn handler` is not experimental (`[effect.dyn-handler]`).
 
 ### Syntax
 
@@ -242,7 +242,7 @@ The following are not allowed, also when their release does nothing.
 
 - **The built-in handlers with an operation that waits (`Queue`, `Semaphore` and so on).** That a wait never ends (a defect `deadlock`) is found for each with that made what is waited for (`[dyn.suspend]`). A Queue made with `new` would be made by the with of x. When that with stays open for long, code that nobody can wake any more is not found while other code in the same with still runs.
 - **A `dyn handler` member of an effect (`with x = newable c.M`).** The side that received `c: use Files` does not know which handler implements the member, and cannot check that it has no release.
-- **A handler declared with `handler` that has an init.** `dyn handler` is to replace that form.
+- **A handler declared with `handler` that has an init.** That form is deprecated, and `dyn handler` replaces it (`[effect.handler]`).
 - **A static `handler`.** It has no parameters and no state, so there is no use in opening it many times. The capability of one opening, `with x = ConsoleLogger`, can be used instead.
 
 When a release is added to H, the code that writes `newable H` becomes a compile error. For a `dyn handler` that is public to other Pomes, adding a release breaks the users, as adding an effect to requires(H) does. Whether `newable H` can be written is decided from the body of H at the place where it is written; the declaration of H does not say it.
@@ -624,7 +624,7 @@ Alternatives for single rules:
 - **Allow `newable H` as an item without a name, on the right of `by` and in a layer.** A function with `uses { newable State }` could write `new State(0)`, and x would not have to be passed. Not chosen because it adds another kind of element to R, and passing x does the same with named items alone. Adding it later does not change the programs written with the rules of this proposal.
 - **Add syntax that says that the sets of capabilities of two arguments are the same.** Not chosen because it is not specific to this proposal (a function that collects capabilities by recursion meets it too), and is to be decided together with how set type parameters are written (emela-lang/spec#185). A function that returns the row or the new list can be written with the current rules.
 - **Prevent cycles, or prevent them from staying in memory.** Three ways were compared: forbidding an S that contains a State, remembering everything that a with made and emptying it at the end, and adding weak references. Not chosen because the first also forbids a list of `Row`; with the second, what is no longer used stays until the end of the with too, or another mechanism is needed to avoid it; and the third can be added later. When memory is freed is unspecified (`[dyn.memory]`), so allowing cycles does not conflict with the current rules.
-- **Make it part of the experimental feature `dyn-handler`.** Not chosen because, when `dyn-handler` becomes stable, removing the old form of `handler` starts. In one feature, either that waits for `newable`, or `newable` becomes stable before it has been tried enough.
+- **Make it part of `dyn-handler`, without an experimental feature of its own.** Not chosen because `dyn-handler` is stable now, and the removal of the old form of `handler` has started with it (`[effect.handler]`). As one feature, either that would have had to wait for `newable`, or `newable` would be stable before it has been tried enough.
 
 ## Prior art
 
