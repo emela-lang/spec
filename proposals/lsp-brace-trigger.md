@@ -1,7 +1,7 @@
 ---
 title: Completion after an opening brace
 authors: [Alliana]
-status: accepted
+status: implemented
 issue:
 touches: [lsp.capabilities, lsp.completion]
 requires: []
