@@ -19,7 +19,7 @@ This section defines the contents of the responses that `emela lsp` (`[cmd.lsp]`
   - `textDocument/codeAction` (`[lsp.code-action]`)
   - `textDocument/inlayHint` (`[lsp.inlay-hint]`)
   - `textDocument/semanticTokens/full`, `textDocument/semanticTokens/range` (`[lsp.semantic-tokens]`)
-- The completion trigger characters are `.` and `@`. The signature help trigger characters are `(` and `,`.
+- The completion trigger characters are `.`, `@` and `{`. The signature help trigger characters are `(` and `,`.
 - The server does not answer `completionItem/resolve`. Completion items carry their full contents in the first response.
 - Documents with URIs that are not `file:` (`untitled:` and so on) are not handled. Unsaved buffers get no diagnostics.
 - The path of a URI is expressed with `%` encoding. All characters other than alphanumerics and `-._~/` are encoded.
@@ -183,6 +183,7 @@ capabilities: x, y
 | label of a named argument | Property (`insertText` is `x: `) |
 
 - The candidates returned depend on the context determined from the text before the cursor, as follows.
+  - In a request whose `triggerCharacter` is `{`: nothing, unless that `{` opens the names of an `import`, an effect set (after `uses`, or written as a type argument), or an interpolation `#{ }` of a string. There, and in every other request, the contexts below apply.
   - Inside a comment (`#` or `##`, from the character after `#` to the end of the line) or inside the text of a string literal (`"` or `"""`): nothing. Inside an interpolation `#{ }` of a string, the contexts below apply as in code.
   - Right after `@`, with only a partially typed name: the attribute names `external`, `export`, `entry`, `test` and `deprecated` (`[kw.annotation]`). In the bundled sources, `intrinsic` follows them; elsewhere it is not shown, since writing it there is a compile error (E2201).
   - In the first argument of `@external(` and `@export(`, with only a partially typed name: the language names `js`, `wasm` and `c` (`[ext.decl]`, `[ext.export]`).
