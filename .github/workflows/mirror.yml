@@ -23,6 +23,10 @@ concurrency:
 jobs:
   mirror:
     runs-on: ubuntu-latest
+    # Holds the key of emela-bot, and admits only main.
+    environment:
+      name: emela-bot
+      deployment: false
     permissions: {}
     steps:
       - name: "Mint token to read the merge queue (GitHub App: emela-bot)"
