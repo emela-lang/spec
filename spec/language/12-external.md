@@ -95,7 +95,7 @@ Only values of the following types cross the boundary between the program and th
 - `Array[A]` (`Std.Array`), where `A` is a boundary type (so `Array[Array[Int]]` and `Array[Bytes]` are boundary types)
 - Types declared with `@external type`, whatever their type arguments are (a value of one is a host object, and holds no value of its type arguments that the program can take out without an external function)
 
-No other type is a boundary type: not a List, a tuple, a user-defined type, a capability type (`use E`) or a function type, whatever it contains. Such a value is converted to boundary types inside a handler.
+No other type is a boundary type: not a List, a tuple, a user-defined type, a capability type (`use E`; experimental `newable-handler`: also `newable H`) or a function type, whatever it contains. Such a value is converted to boundary types inside a handler.
 
 - A function of the program is not given to the host, and the host does not give one of its functions to the program.
   - To take what happens on the host, the program waits for it with an `@external suspend fn` (`[ext.call]`), and calls its own functions for it. Such a call takes only what happens while it waits: what happens while the program is not waiting is kept by the code on the host side (in a queue, for example) and given to the next call, or it is lost.
