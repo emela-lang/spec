@@ -242,6 +242,8 @@ The items of a with that encloses a `provide` are counted as follows.
 
 A handler with a release is not allowed because the time of its cleanup would be lost. In the prototype, when a handler with a release could be opened by an expression, its release ran right after it was opened, and its operations could still be called afterwards.
 
+This limit keeps the first version simple. If use of the experimental feature shows a need, handlers with a release can be allowed later, together with a way to release one of them before the end of the with ("Alternatives", emela-lang/spec#11).
+
 The following are not allowed, also when their release does nothing.
 
 - **The built-in handlers with an operation that waits (`Queue`, `Semaphore` and so on).** That a wait never ends (a defect `deadlock`) is found for each with that made what is waited for (`[dyn.suspend]`). A Queue made with `new` would be made by the with of x. When that with stays open for long, code that nobody can wake any more is not found while other code in the same with still runs.
