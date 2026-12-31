@@ -54,6 +54,10 @@ A State is opened only as an item of a with, and lives until the end of that wit
 
 The first one was named in the discussion of emela-lang/spec#108 as a way to keep the state of a part of a screen until the part goes away, with the remark that it costs a task for each part that has a state.
 
+**That this workaround works is the reason for this proposal.** A program can already make a number of states that is known only when it runs, refer to them from a data structure and add one later, and do all of this inside a function with `uses {}`. In the program that was checked (main 2c0b9427, JS and WASM), a function starts a task that opens `State(initial)` and answers requests, and returns the number that names the state. So the current rules do not keep such states out of programs. They only make each one cost a task and operations that wait, and leave it to the program to bring each request to the right task. A state that is no longer used stays, with its task, until the program tells the task to stop or the group ends. This proposal gives such states a direct form: one with still decides how long they live and what is in R. It also makes possible something that the workaround does not: a cycle of references ("Cycles").
+
+The cost was measured in the same discussion, for a screen of 1000 rows with a state each: 103.6 ms to create it and a heap of 50.6 MiB with a task for each row, and 73.7 ms and 31.7 MiB with the states as plain values.
+
 In that workaround the task has two roles. It keeps the State alive, by waiting inside the with that opened it, and it cleans up when the part goes away: interrupting the task unwinds it, which runs the releases of the withs it has open (`[task.interrupt]`), for example to stop following a change or to remove an event listener. This proposal takes over only the first role. A State no longer needs a task to stay alive, so the number of tasks follows from what has to wait or to be cleaned up, and not from the number of states. What has to be cleaned up still needs a with that ends at the right time, and so a task that is interrupted, or what emela-lang/spec#11 asks for.
 
 ### It is not only State
