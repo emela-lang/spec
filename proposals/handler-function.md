@@ -498,7 +498,7 @@ One new code:
 
 - E4412: `x = fn H` where H cannot be bound as a function. The note gives the reason: the `release` of a `provide`, an item of a with that encloses a `provide`, a built-in handler other than State, a handler declared with `handler`, or a handler member. The help is ``= help: open it as an item of `with`: `with x = H(...)` ``; for a static `handler`, which has no parentheses, ``= help: open it once, and use its capability: `with x = ConsoleLogger` ``.
 
-Codes that are also reported for the new item:
+Codes that are also reported for the new item. The helps show the names in the program in place of `State`, `state`, `Hits` and `rows`:
 
 - In a module that does not enable the feature: E1101 at `fn`, one diagnostic with the note of the feature and the help that enables it.
 - E1101:
