@@ -31,7 +31,6 @@ The following words act as keywords only in the positions shown. In any other po
 | `pure` | Before `fn` or `suspend fn` in a top-level fn declaration (`[ext.decl]`) |
 | `scoped` | The start of a statement, directly followed by `with` on the same line (`[fn.block]`) |
 | `dyn` | Immediately before `handler` in a top-level `dyn handler` declaration, an effect member declaration, or a member implementation (`[effect.dyn-handler]`) |
-| `newable` | Experimental (`newable-handler`). After the `=` of an item of a with, directly followed by a type name on the same line (`[effect.newable]`) |
 
 ## 3.3 Reserved for the future `[kw.future]`
 

@@ -18,7 +18,6 @@ This section defines the shape of the source the formatter outputs. The formatte
 - Blank lines between top-level declarations are kept as in the original source (0 or 1). No blank lines are added.
 - One space is placed before and after operators, after `,`, and after `:`. No space is placed before `:`, inside parentheses, or before and after `.` and `..`. Only the braces of an effect set get spaces inside (`uses { Io, Clock }`).
 - No space is placed before postfix `?` or `!`, or inside `?T?` (`x?ParseError?`), except that one space separates a `?` from the postfix `?` or `?T?` after it (`x?ParseError? ?Late?`, `[grammar.expr]`).
-- Experimental (`newable-handler`). Where `newable` is a keyword (`[grammar.expr]`), one space is placed between it and the name of the handler, and no line break.
 - The space between `-` and a number in a pattern is removed (`[fn.match]`).
 - The shorthand of named arguments and field patterns (`id:`) is kept as is. `id: id` is not rewritten to the shorthand either.
 - The `=` of bindings is not aligned, because adding one line would make the surrounding lines part of the diff.

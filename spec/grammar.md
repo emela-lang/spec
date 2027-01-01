@@ -210,7 +210,7 @@ with_items = with_item { "," with_item }
 loop_expr  = "loop" lower_name "(" [ loop_param { "," loop_param } ] ")" [ signature ] block   (* 6.8 *)
 loop_param = lower_name ":" [ expr ]
 with_item  = [ lower_name "=" ] supply
-           | lower_name "=" "newable" type_ref [ "[" type_arg { "," type_arg } "]" ]   (* experimental newable-handler; [effect.newable] *)
+           | lower_name "=" "fn" type_ref [ "[" type_arg { "," type_arg } "]" ]   (* experimental handler-function; [effect.handler-function] *)
            | type_ref [ "[" type_arg { "," type_arg } "]" ] "by" source   (* 8.9 *)
 source     = supply | cap_path
 cap_path   = ( lower_name | "self" ) { "." lower_name }
@@ -231,9 +231,9 @@ lambda_param = pattern [ ":" type ]
 - Whether a statement is a binding or an expression is decided by whether a sequence that reads as a pattern is immediately followed by `=` or `:`.
 - Experimental (`ensure`). A statement that starts with `ensure` is an ensure_stmt (`ensure` and `instead` are reserved words, `[kw.reserved]`). It has the pattern form when a sequence that reads as a pattern follows `ensure` and is immediately followed by `=` or `:`, as a binding is told from an expression; otherwise it has the Bool form. A type annotation on its pattern cannot be written: a `:` there is a syntax error (E1101, expected `=`). A left side that does not read as a pattern (`ensure a + b = 1 instead { .. }`) is E1111, as for a binding. A line that starts with `where` does not continue the previous line (`[lex.continuation]`), so a long pattern form is split inside brackets.
 - A statement is a scoped_with when it starts with the lower_name `scoped` directly followed by `with` on the same line. `scoped` is an identifier everywhere else. A scoped_with cannot be the last statement of its block (E1117).
-- Experimental (`newable-handler`). `newable` is a keyword only after the `=` of an item of a with, and only when a type name follows it on the same line. It is an identifier everywhere else. `newable` directly followed by a type name on the same line is also read as a keyword in three positions where it cannot be written: as an item of a with without a name, on the right of `by`, and as an item of a layer. Each is one syntax error at `newable` (E1101).
-- Experimental (`newable-handler`). A call (a cap_path directly followed by `(`) is neither a supply nor a source. Written as an item of a with, with a name or without (`with c = state(0)`), or on the right of `by` (`Hits by state(0)`), it is one syntax error at the cap_path (E1101, `[effect.newable]`).
-- Experimental (`newable-handler`). Parentheses after `newable H` are parsed, and are a compile error (E4104).
+- Experimental (`handler-function`). `fn` directly followed by a type name is also parsed in three positions where it cannot be written: as an item of a with without a name, on the right of `by`, and as an item of a layer. Each is one syntax error at `fn` (E1101).
+- Experimental (`handler-function`). A call (a cap_path directly followed by `(`) is neither a supply nor a source. Written as an item of a with, with a name or without (`with c = state(0)`), or on the right of `by` (`Hits by state(0)`), it is one syntax error at the cap_path (E1101, `[effect.handler-function]`).
+- Experimental (`handler-function`). Parentheses after `fn H` are parsed, and are a compile error (E4104).
 - An effect_alias is a statement (8.2). Whether a statement is an effect_alias is decided by whether a lower_name is immediately followed by `<-`.
 - `use E` is a type (`[grammar.type]`), not an expression. Written as an expression, also with `.` or `(` directly after it, it is a compile error (E4410, `[effect.use]`).
 - In an argument list, a positional argument cannot follow a named argument.
