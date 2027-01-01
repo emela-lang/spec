@@ -1,0 +1,29 @@
+// Renovate keeps the GitHub Actions of the workflows up to date. Most of the jobs that use them hold
+// the key of emela-bot, which can push to main.
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: [
+    'config:recommended',
+    // The actions are pinned to the commit of a release, with its version in a comment
+    // (`@<commit> # v1.2.3`), so that moving a tag does not change what a workflow runs. This pins
+    // the ones that a change adds by tag; an update moves the commit and the version together.
+    'helpers:pinGitHubActionDigests',
+    'github>emela-lang/renovate-config',
+  ],
+  timezone: 'Asia/Tokyo',
+  // Once a month, since every pull request needs the approvals of the Core team.
+  schedule: ['before 9am on the first day of the month'],
+  prHourlyLimit: 0,
+  packageRules: [
+    {
+      // A release that is pulled within a few days of publishing is never proposed.
+      matchManagers: ['github-actions'],
+      minimumReleaseAge: '3 days',
+    },
+    {
+      matchManagers: ['github-actions'],
+      matchUpdateTypes: ['minor', 'patch', 'digest'],
+      groupName: 'GitHub Actions',
+    },
+  ],
+}
