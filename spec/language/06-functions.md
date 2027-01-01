@@ -22,7 +22,7 @@ pub fn find(id: Int) -> User fails NotFound uses { Users } { ... }
 - An anonymous function is written `|x| x + 1`. The parameters are written between `|` and `|`, separated by `,` (`|acc, x| acc + x`). An anonymous function without parameters is written with the token `||` (`|| fetch(1)`). Parameter types can be omitted. There is no annotation of the return type.
 - The body is one expression and extends as far to the right as possible: it includes `|>`, binary operators, and postfix `match` and `escape`. It ends where an expression ends: at a `,` or a closing bracket, at the end of a statement, and at the end of an arm. A body of several statements is a block, `|x| { ... }`. A `{` after the parameter list always starts a block, because records and constructors are written with parentheses (5.1).
 - Since the body takes everything to its right, an anonymous function that is called, piped, or used as the left operand of an operator is enclosed in parentheses (`(|x| x + 1)(2)`).
-- `fn` is written only in declarations, local fns (6.9) and function types. `fn(...)` in an expression is a compile error (E1405).
+- `fn` is written only in declarations, local fns (6.9) and function types, and, experimental (`handler-function`), before the name of a handler in an item of a with (`x = fn H`, `[effect.handler-function]`). `fn(...)` in an expression is a compile error (E1405).
 - A parameter of an anonymous function, and of an fn in an impl or a handler (10.2, 8.4; and of the implementation of a `dyn handler` member, `[effect.dyn-handler]`), can be a pattern instead of a name (`|(key, value)| ...`, `|acc, _| acc`, `|Request(url:, ..)| url`). A type, when written, comes after the pattern (`|(a, b): (Int, Int)| a + b`).
   - A parameter pattern is limited, as for bindings, to patterns that always match (6.3, E3108).
   - `|p| body` means the same as `|t| { p = t; body }`, and `fn f(p) body` in an impl or a handler the same as `fn f(t) { p = t; body }` (and `dyn handler M(p) body`, implementing a member, the same as `dyn handler M(t) { p = t; body }`). Parameters are matched from left to right. Binding the same name in two parameters is a compile error (E2109).
@@ -96,7 +96,7 @@ pairs: List[(String, Int)] = List.zip(names, scores)
 }
 ```
 
-- Bindings inside a block are not generalized, and neither are local fns. Only top-level functions and consts are polymorphic.
+- Bindings inside a block are not generalized, and neither are local fns. Only top-level functions and consts are polymorphic, and, experimental (`handler-function`), the name x of an item `x = fn H` of a with (`[effect.handler-function]`).
 - A binding of an anonymous function (`f = |x| x + 1`) is not generalized, is called with positional arguments only (6.2), and cannot refer to itself, because the name is visible only after the binding.
 - An anonymous function written as a statement that is not the last statement of its block is a compile error (E1112). Its value is always discarded, so it is never useful. A line that starts with `||` starts such an anonymous function (2.5), so the rule also keeps `x = a⏎|| b`, which once bound `a || b`, from binding `a` and dropping `|| b`.
 
