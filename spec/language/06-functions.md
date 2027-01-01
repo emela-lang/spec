@@ -96,7 +96,7 @@ pairs: List[(String, Int)] = List.zip(names, scores)
 }
 ```
 
-- Bindings inside a block are not generalized, and neither are local fns. Only top-level functions and consts are polymorphic.
+- Bindings inside a block are not generalized, and neither are local fns. Only top-level functions and consts are polymorphic. The sets of a capability-bound type in the written parameter types of an anonymous function or a local fn can still be quantified (9.4).
 - A binding of an anonymous function (`f = |x| x + 1`) is not generalized, is called with positional arguments only (6.2), and cannot refer to itself, because the name is visible only after the binding.
 - An anonymous function written as a statement that is not the last statement of its block is a compile error (E1112). Its value is always discarded, so it is never useful. A line that starts with `||` starts such an anonymous function (2.5), so the rule also keeps `x = a⏎|| b`, which once bound `a || b`, from binding `a` and dropping `|| b`.
 
@@ -329,7 +329,7 @@ pub fn range(from: Int, to: Int) -> List[Int] {
 - The declaration binds the name as a value. The name is visible from the declaration to the end of the block, and inside the local fn's own body. It is not visible before the declaration, so local fns cannot be mutually recursive.
 - The body can refer to every variable visible at the declaration (it captures them, as an anonymous function does). A captured variable keeps the value it had at the declaration.
 - A local fn is a binding, and follows the shadowing rules of 6.3. A later binding or local fn of the same name hides it. Inside its body, its name refers to itself unless a parameter of the same name hides it. It can hide a top-level fn or an imported name of the same name inside the block. None of these is warned about.
-- A local fn is not generalized (6.3). The type parameters of the enclosing fn can be written in its signature and body.
+- A local fn is not generalized (6.3), except that a set of a capability-bound type in its parameter types can be quantified (9.4). The type parameters of the enclosing fn can be written in its signature and body.
 - A local fn is not found by a method call (9.4), and cannot be called from a test (13.1), because its name is visible only inside its block.
 
 ## 6.10 ensure `[fn.ensure]`
