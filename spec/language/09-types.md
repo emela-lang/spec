@@ -170,6 +170,7 @@ Immediate is a built-in constraint that means "does not suspend, and completes o
 
 - An effect is Immediate when it has no suspend fn, no suspend handler member (including `suspend dyn handler` member), and is not Async.
 - An effect set is Immediate when all its elements are Immediate. The empty set is Immediate. A host kind is Immediate (`[effect.host-kind]`).
+- A capability element in R is Immediate when every effect it counts as (`[effect.use]`) is Immediate. A capability present in R only through capture by a closure or local fn is Immediate.
 
 Only the places where suspension would cause problems require this constraint: for example, a function that calls the function it is given between reading a state and writing it, so that no other task changes the state in between (`[task.basic]`). Instead of marking call sites, type checking forbids suspension there.
 
