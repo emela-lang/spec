@@ -96,7 +96,7 @@ pairs: List[(String, Int)] = List.zip(names, scores)
 }
 ```
 
-- Bindings inside a block are not generalized, and neither are local fns. Only top-level functions and consts are polymorphic.
+- Bindings inside a block are not generalized, and neither are local fns. Only top-level functions and consts are polymorphic, and, experimental (`handler-function`), the name x of an item `x = fn H` of a with (`[effect.handler-function]`).
 - A binding of an anonymous function (`f = |x| x + 1`) is not generalized, is called with positional arguments only (6.2), and cannot refer to itself, because the name is visible only after the binding.
 - An anonymous function written as a statement that is not the last statement of its block is a compile error (E1112). Its value is always discarded, so it is never useful. A line that starts with `||` starts such an anonymous function (2.5), so the rule also keeps `x = a⏎|| b`, which once bound `a || b`, from binding `a` and dropping `|| b`.
 
