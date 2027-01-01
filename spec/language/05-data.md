@@ -27,6 +27,8 @@ There is no index access syntax (`xs[0]`). An element is taken with a function s
 | `()` | Unit. Its only value is `()` |
 | `Never` | A type with no values. The type of `fail` and `panic` |
 
+- Experimental (`float-math`). In a module whose Pome does not enable the feature, `sqrt` of `Float` (`[api.float]`) is not found, as if it were not declared. A method call (`x.sqrt()`, `[type.rules]`) does not find it either.
+
 ## 5.3 type `[data.type]`
 
 ```emel
