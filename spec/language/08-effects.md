@@ -41,7 +41,6 @@ effect Clock {
   - Opening a handler member (`E.M(arguments)` or `x = E.M(arguments)` in a with, `X by E.M(arguments)`, as an item of a layer, or `E.M(arguments)` inside an init, 8.3, 8.4, 8.5, 8.9) is determined by the declaration of the handler member. If it is a `suspend handler`, it may suspend. For a with item (including one expanded from a layer), the end of the with, where the handler opened is released, may suspend too.
   - Opening a handler with a with item may suspend, at the start of the with if its init may suspend, and at the end if its release may. An init or a release may suspend when it satisfies neither of the two conditions above: its R is not Immediate, and it contains a call that may suspend. This includes the items `X by H(...)` and the items of a layer.
   - Opening `Tasks` or `Task.Background` with a with item may suspend at the end of the with, because its release waits for the tasks (`[task.group]`, `[task.background]`). An operation whose R is Immediate can open them, by the first condition.
-  - Experimental (`newable-handler`). `new x(arguments)`, where x has the type `newable H`, may suspend if opening H with a with item may suspend at the start of the with (`[effect.newable]`).
 - If the body contains no call that may suspend, its R is not restricted. The R of `fn now() { clock <- Clock; clock.now() }` contains Clock, which becomes a requirement of the handler. Mixing `now` of the outer Clock and `sleep` inside an inner `with InstantClock` in the same body satisfies neither condition and is a compile error (E4303). Accepting it would require looking, for each call, at the innermost with that provides its effect, which makes the rule heavier, so this is not done. A call through a function is treated as possibly suspending even if that function calls only fn operations (`fn now() { stamp() }`, which calls `fn stamp() -> Instant uses { Clock }`, is a compile error (E4303)). That a function does not suspend is not inferred from its body. The implementations of fn operations in every handler are bound by the same rule, so a call of a fn operation does not suspend whichever handler it reaches.
 - An operation that involves waiting (waiting on an `@external suspend fn`, calling a suspend operation) MUST be declared as a suspend fn on the effect side. Otherwise its implementation is a compile error (E4303). This is because the caller can learn whether a call suspends only from the effect's declaration. Only operation declarations of effects carry a mark of whether they suspend. Function signatures (`uses { Http }`) and calls do not.
 - An effect declared in source MUST have at least one operation or handler member (E4010). The effects without operations and handler members are the host effects Async and `Io` (`[effect.host]`) and External (`[effect.external]`), which only the compiler declares. Host kinds have none either, and are not effects (`[effect.host-kind]`).
@@ -65,7 +64,6 @@ fn greet(id: Int) {
 - x can be written as an argument of a call, by position (`f(x)`), with a label (`f(log: x)`), with the label alone (`f(log:)`), or on the left side of `|>` (`x |> f(a)` is `f(x, a)`, 6.7). A call `f(..., x, ...)` means `with h = E { f(..., h, ...) }`, where h is a fresh name and E is what the alias names, an effect or a label (`[effect.with]`). Only the arguments of the call itself are replaced: an x in a call or a function inside an argument belongs to that call or function. The arguments that are aliases of the same effect or of the same label share one h; for the others, the with has one item each. Messages name h by the alias, the first one written when several share it.
 - Since the call is in the body of a with, its value cannot hold the capability (E4405, 8.6), and it is not in tail position (6.8).
 - x can be written only as the receiver of `x.op(...)` or `x.op`, and as an argument of a call. Writing x anywhere else is a compile error (E4404), which includes an initial value of a loop expression (6.8), and an argument of an item of a with or a layer, of the right of `by`, or of a handler member that is opened. To use the capability that provides E by name there, bind it with `with x = E` (`[effect.with]`). A handler member cannot be opened through x (E4404).
-- Experimental (`newable-handler`). An effect alias cannot be the x of `new x(...)`, nor an argument of it (E4404): the handler opened would keep the capability after the expression, so the capability is bound with a with around it, as for an argument of an item (`[effect.newable]`).
 - `use E` is written only as a type (below). Written as an expression, in any form (`x = use E`, `(use E).op(...)`, `use E.op(...)`, `f(use E)`), it is a compile error (E4410; only E4402 when E is a host effect, a host kind or External, 8.10, 8.11). The capability that provides an effect E without type parameters by name is bound with a named item `with x = E` (`[effect.with]`), and keeps referring to the same handler:
 
 ```emel
@@ -164,7 +162,7 @@ fn run[R](f: fn() -> () uses { Logger, R }) -> () uses { R } {
 - The item `x = E` gives that capability a new identity, x. Types and R tell identities apart (`[type.rules]`): calling an operation through x adds x to R, and this with removes x from the R of the body. x keeps referring to that capability even if a with inside the body provides E again by name, and x cannot leave this with (E4405, 8.6), although the capability lives longer. A capability can have several identities: the one that the item that opens it makes, and one for each item `x = E` that binds it.
 - The item `x = E` requires E. As every named item, it provides nothing by name, it is never overridden, and it does not satisfy the requirements of the other items of the same with. For a label L of E, x is a capability of the underlying effect E (`use E`, 8.9): a label has no capability type. E cannot be a host effect (Async, `Io`), a host kind or External (E4402, 8.10, 8.11). An effect or a label written as an item on its own is a compile error (E2106, 8.9).
 - A built-in handler that has the name of its effect (`[module.resolution]`) is a handler in a named item when it is written with parentheses (`Tasks()`, `Queue(capacity: 100)`, `State(0)`, `Semaphore(permits: 1)`, `Generator(...)`), and the effect when it is written without them: `with sem = Semaphore` binds Semaphore, while Tasks, Queue, State and Generator have type parameters and are E4306 (`[effect.decl]`).
-- Experimental (`newable-handler`). A named item can also be `x = newable H` (`[effect.newable]`). It opens no handler, so it runs no init and no release, and x is bound to a capability that opens H with `new x(arguments)`. As every named item, it provides nothing by name and is never overridden.
+- Experimental (`newable-handler`). A named item can also be `x = newable H` (`[effect.newable]`). It opens no handler, so it runs no init and no release, and it binds x to a function that opens H each time it is called. As every named item, it provides nothing by name and is never overridden.
 
 ```emel
 fn audit(log: use Logger, msg: String) {
@@ -333,7 +331,7 @@ dyn handler LoggedFiles() -> Files {
 - A top-level `dyn handler` is written `dyn handler Name[TypeParams](params) -> Effect1 + ... + EffectN [fails ErrorSet] { body }`. Empty parentheses (`()`) are required when it takes no parameters. Type parameters follow the rules of `[effect.handler]` (E4009, E4013: each MUST appear in the implemented effects or parameter types). A bodyless top-level `dyn handler` is allowed only with `@intrinsic` in the bundled sources (E1101 elsewhere). The built-in handlers, and the handler members of the built-in effects, are declared in this form.
 - An `effect` MAY declare static `handler` members (`handler ReadOnly: ReadFiles`) and dynamic `dyn handler` members (`[suspend] dyn handler Open(path: String) -> ReadFile + WriteFile [fails IoError]`). Writing `suspend` on a top-level `dyn handler` or on an implementation is a compile error (E4017).
 - Inside a `handler` or `provide { ... }`, a static `handler` member is implemented as `handler M { ... }` (omitting `: E`), and a `dyn handler` member is implemented as `dyn handler M(pat_params) { ... }` (omitting `-> E` and `fails`). Member implementations cannot declare type parameters of their own (E1213). A parameter of the implementation of a `dyn handler` member is a pattern, as a parameter of an operation's implementation is, and its type can be left out, since the member's declaration gives it. In a function type written there, an omitted `fails` or `uses` is taken from that declaration (`[type.fn]`): with `dyn handler Open(f: fn() -> String fails IoError) -> ReadFile`, `dyn handler Open(f: fn() -> String) { ... }` means the same as `dyn handler Open(f) { ... }`. The labels of named arguments at an item that opens the member are the parameter names of the `effect`'s declaration. Parameter count mismatch is E3101, written parameter type mismatch is E3001, and implementing a static member as `dyn handler` or a `dyn handler` member as static `handler` is E4011.
-- Neither a `dyn handler` (top-level or member) nor a static `handler` member can be called as an expression outside `with`, `layer`, or the right of `by` (E4106). Experimental (`newable-handler`): an expression `new x(arguments)` opens a top-level `dyn handler` through x, which an item `x = newable H` binds (`[effect.newable]`).
+- Neither a `dyn handler` (top-level or member) nor a static `handler` member can be called as an expression outside `with`, `layer`, or the right of `by` (E4106). Experimental (`newable-handler`): an item `x = newable H` binds x to a function that opens H where it is called (`[effect.newable]`).
 - **Provide positions.** The provide positions of a `dyn handler` body are:
   - the last expression of the body,
   - the last expression of each branch of an `if` or a `match` in a provide position,
@@ -356,20 +354,20 @@ dyn handler LoggedFiles() -> Files {
 
 ### 8.4.2 Opening a handler many times in one with `[effect.newable]`
 
-Experimental (`newable-handler`). An item `x = newable H` of a with opens no handler. It binds x to a capability with which the body opens the handler H, any number of times: each `new x(arguments)` opens one, and its value is the capability of the handler opened. The handlers opened live until the end of the with that binds x.
+Experimental (`newable-handler`). An item `x = newable H` of a with opens no handler. It binds x to a function value with the parameters of the handler H: each call of x opens one H, and its value is the capability of the handler opened. The handlers opened live until the end of the with that binds x.
 
 ```emel
 type Row(name: String, count: use State[Int])
 
-fn new_row(state: newable State, name: String) -> Row {
-  Row(name:, count: new state(0))
+fn new_row(count: fn(Int) -> use State[Int], name: String) -> Row {
+  Row(name:, count: count(0))
 }
 
 fn total(names: List[String]) -> Int {
-  with state = newable State {
-    rows = new state([])
+  scoped with count = newable State
+  with rows = State([]) {
     List.each(names, |name| {
-      row = new_row(state, name)
+      row = new_row(count, name)
       row.count.update(|n| n + 1)
       rows.set([row, ..rows.get()])
     })
@@ -378,23 +376,21 @@ fn total(names: List[String]) -> Int {
 }
 ```
 
-- **The item.** `newable H` is written only as a named item of a with. It has no parentheses (E4104), because the item makes and runs nothing, and no type arguments, because each `new` decides them. It cannot be an item without a name, the right of `by` or an item of a layer (E1101).
-- The item requires requires(H) (`[type.rules]`), as an item that opens H does: an item without a name of the same with can satisfy it (`with FixedClock, x = newable H`), and what is left is in the R of the with. x refers to the handlers that provide the effects of requires(H) by name at the item, and every `new x(...)` uses these handlers, also inside a with that provides one of the effects again.
-- **The expression.** In `new x(arguments)`, x is a variable or `self`, or a field reached from one of them (`new app.state(0)`), whose type is `newable H`. The name of a handler cannot be written there (`new State(0)`, E1101): x decides until when the handler lives. When the type of x is another type it is a compile error (E4413), and when it is not determined (`|x| new x(0)`) it is E3005.
-- `new x(arguments)` evaluates the arguments and opens H as an item of a with does (`[dyn.with]`), up to its `provide` for a `dyn handler`. Its value is the capability of the handler opened, of type `use E1 + ... + En` with the effects that H implements. Each evaluation opens another handler. An error or a defect of the setup is that of the expression.
-- `new x(arguments)` is not a call of a function. The parentheses cannot be left out (E1101), so `new x` is not a function value, and `|>` does not pass its left side as an argument of `new x(...)` (`[fn.pipe]`). A function that opens H is written as an anonymous function (`|value| new state(value)`). The arguments follow the rules of a call (`[fn.args]`), with the parameters of H, and a trailing `..` is a compile error (E2111).
-- When H has type parameters, each `new x(...)` determines the type arguments, from the arguments and from how its value is used, so that one x opens a `State[Int]` and a `State[String]`. The bounds are checked there (E3302). Type arguments that are not determined are E4107, decided when an item of a with decides it (`[effect.with]`); a type annotation on the binding determines them (`cell: use State[Option[Int]] = new state(None)`).
-- **The handlers that can be newable.** No code runs at the end of the with for the handlers that `new` opened, so H MUST be one that has nothing to release. It is one of the following, and any other handler is a compile error (E4412), in an item and in a type:
+- **The item.** `newable H` is written only as a named item of a with. It has no parentheses (E4104), because the item makes and runs nothing. It cannot be an item without a name, the right of `by` or an item of a layer (E1101).
+- The item requires requires(H) (`[type.rules]`), as an item that opens H does: an item without a name of the same with can satisfy it (`with FixedClock, x = newable H`), and what is left is in the R of the with. The handlers that provide the effects of requires(H) by name at the item are the ones that every handler opened through x uses, even when x is called inside a with that provides one of these effects again.
+- **The function.** x is an ordinary function value. It can be passed to a parameter of a function type (`count` of `new_row` above), put into a data structure and returned from a function, and its arguments are positional (`[fn.args]`). Its type, with the sets it records, is in `[type.rules]`, and whether it is Immediate in `[type.effect-bound]`.
+- A call of x evaluates the arguments and opens H as an item of a with does (`[dyn.with]`), up to its `provide` for a `dyn handler`. Its value is the capability of the handler opened, of type `use E1 + ... + En` with the effects that H implements. Each call opens another handler. An error or a defect of the setup is that of the call.
+- A call of x is an expression, and not an item of a with: neither `with c = x(arguments) { ... }` nor `X by x(arguments)` can be written (E1101). The handler that it opens does not end with an inner with, and its capability keeps the identity x, where an item `c = H(arguments)` makes a handler that ends with its with and has the identity c. The value is bound with a statement (`c = x(arguments)`), and c can then be the right of `by` (`Hits by c`).
+- **The type arguments.** When H has type parameters, the item determines the type arguments as any item does (`[effect.with]`): once for the item, from how x is used in the body, or written after the name (`cell = newable State[Option[Int]]`). So the handlers opened through one x have the same type arguments, and a State of another type is opened through another item (`with count = newable State, label = newable State`). The bounds are checked at the item (E3302), and type arguments that are not determined are E4107.
+- The type arguments of an item cannot contain a capability made inside the body of its with (`[effect.with]`). The capabilities that calls of x make are made there. So a handler opened through x cannot hold, in a type argument or through a capability parameter, a capability that x itself makes or one of a with inside the body (E4405): every capability that it receives lives at least as long as the with that binds x. In the example, `count` is bound by a with around the one of `rows`, because the type of the content of `rows` contains capabilities that `count` makes.
+- **The handlers that can be newable.** No code runs at the end of the with for the handlers opened through x, and code that waits forever for something that one of them made would not be found until all the code inside that with waits (`[dyn.suspend]`). So H MUST be a handler that has nothing to release and makes nothing that code waits for. It is one of the following, and any other handler is a compile error (E4412):
   - The built-in handler State.
   - A top-level `dyn handler` with a body (`[effect.dyn-handler]`), none of whose `provide`s has a `release` of its own, and in which every item of a with that encloses a `provide` is one of these: a handler that can be newable, opened without a name, with a name or on the right of `by`; a static `handler` or a static `handler` member; `x = newable K`; or an item that opens no handler (`x = E`, `x = L`, `X by Y` and `X by c`, where E and Y are effects or labels, L is a label and c is a capability).
 - For the second kind, a layer counts as the items it is expanded into (`[effect.with]`), and an item that a later item overrides counts too. The `release` of a member implemented inside a `provide` does not count, because it runs at the end of the with that opens the member. A `dyn handler` that opens itself, directly or through others, can be newable when no `dyn handler` reached in this way breaks the conditions for another reason.
-- So the following cannot be newable, also when their release would do nothing: the other built-in handlers (Tasks, `Task.Background`, Semaphore, Queue and Generator); a handler declared with `handler`, static or not; and a handler member (`x = newable Files.Open`; through a capability, `x = newable c.Open`, it is a syntax error, E1101), since the declaration of the member does not say whether the handler that implements it has a release.
-- Whether H can be newable is decided by its body and is not written in its declaration. For a `pub dyn handler`, adding a `release` or an item that has one is a breaking change for the code that writes `newable H`, as adding an effect to requires(H) is.
-- **The type.** `newable H` is a type, and can be written wherever a type can. It is a capability type, as `use E` is, and the rules on capability types hold for it: a value of it can be passed, put into a data structure and returned, does not leave the with that made it (`[effect.escape]`), and cannot be in the result type of an operation (E4406), in a field of an error (E4411) or in the type of an external function (E5006). It is written without `use`, because H is a handler and not an effect.
-- A value of type `newable H` has no operation (E4401), provides nothing by name, and cannot be the source of an item `X by S` (E4203). `newable H` and `use E` are different types: neither is accepted where the other is expected (E3001).
-- The sets that the type of x and of `new x(...)` record, and their R, are in `[type.rules]`. Whether x is Immediate is in `[type.effect-bound]`, and the order of the item among the items of its with in `[dyn.with]`.
+- So the following cannot be newable, even when their release would do nothing: the other built-in handlers (Tasks, `Task.Background`, Semaphore, Queue and Generator); a handler declared with `handler`, static or not; and a handler member (`x = newable Files.Open`; through a capability, `x = newable c.Open`, it is a syntax error, E1101), since the declaration of the member does not say how the handler that implements it is written. A `dyn handler` in which an item of one of these built-in handlers encloses a `provide` cannot be newable either, by the conditions above. One that takes its capability as a parameter (`q: use Queue[Int]`) can.
+- Whether H can be newable is decided by its body and is not written in its declaration. For a `pub dyn handler`, adding a `release`, or an item that cannot be newable around a `provide`, is a breaking change for the code that writes `newable H`, as adding an effect to requires(H) is.
 
-A `dyn handler` that opens states with `new` in its setup. It has no release, so it can be newable itself.
+A `dyn handler` that opens states in its setup. It has no release, and the only item around its `provide` is `slot = newable State`, so it can be newable itself.
 
 ```emel
 effect Slots[A] {
@@ -403,14 +399,14 @@ effect Slots[A] {
 }
 
 dyn handler ArraySlots[A](items: Array[A]) -> Slots[A] {
-  with state = newable State {
-    slots = Array.map(items, |x| new state(x))
+  with slot = newable State {
+    slots = Array.map(items, slot)
     provide {
-      fn at(index) { Array.get(slots, index) |> Option.map(|slot| slot.get()) }
+      fn at(index) { Array.get(slots, index) |> Option.map(|s| s.get()) }
       fn put(index, value) {
         Array.get(slots, index) match {
-          Some(slot) -> slot.set(value)
-          None       -> ()
+          Some(s) -> s.set(value)
+          None    -> ()
         }
       }
     }
@@ -419,7 +415,7 @@ dyn handler ArraySlots[A](items: Array[A]) -> Slots[A] {
 
 fn swapped() -> (Option[Int], Option[Int]) {
   with slots = newable ArraySlots {
-    pair = new slots(Array.from_list([1, 2]))
+    pair = slots(Array.from_list([1, 2]))
     pair.put(0, 2)
     pair.put(1, 1)
     (pair.at(0), pair.at(1))
@@ -454,7 +450,6 @@ fn main() {
 - The arguments of an item of a layer (`H(arguments)`, `E.M(arguments)`, `c.M(arguments)`, or a nested layer `L(arguments)`) are limited to pure expressions (E and R are empty), as for the right-hand side of a const (`[data.const]`): `fail` cannot be written, and function calls and references to the layer's parameters (including pure expressions combining them) can. The order of the items has no meaning, so arguments with E or R would have no defined order of evaluation. To pass a value that is not pure, take it as a parameter of the layer, or list the handler after the layer in the with (`with AppBase(), WorkerKv(binding: name) { ... }`).
 - A handler member item in a layer (`E.M(arguments)` or `c.M(arguments)`) provides `effects(M)` by name and requires `{ E }` or `{ c }`, as an unbound handler member item does in a with (`[effect.with]`). Because a layer is expanded into its items in a with, `E.M(arguments)` opens M of the innermost handler that provides E by name at that with (including an item from the same layer, another layer, or a later item that overrides the layer's provider of E), and `c.M(arguments)` opens M of the handler that provides the capability passed for c.
 - A top-level `dyn handler` (`H(arguments)`) and a static `handler` member (`E.M` or `c.M`, without parentheses) can be listed as items of a layer under the same rules (`[effect.dyn-handler]`).
-- Experimental (`newable-handler`). `newable H` cannot be an item of a layer (E1101), since it is only a named item. A parameter of a layer MAY have the type `newable H`, which gives the layer a capability set parameter as `use E` does (`[effect.newable]`).
 - The type arguments of a handler with type parameters listed in a layer are determined from the arguments of its init (including references to the layer's parameters). If they are not, they MUST be written after the name of the handler; otherwise it is a compile error (E4107). A layer has no body to infer them from.
 - A layer in which two items (handlers or handler members) provide the same effect is a compile error (E4102), and layers that include each other are a compile error (E4103). The error is reported only once, at the layer declaration.
   - E4102 is reported at the position of the member that brought in the second provider. Listing the same handler or handler member twice is also E4102.
@@ -496,12 +491,12 @@ fn make() uses { Logger } {
 ```
 
 - Inside a `dyn handler`, capabilities made by a `with` that encloses a `provide` MAY be captured by the operations, nested members, and `release` of that `provide` (those `with`s end after the outer `with` body, `[effect.dyn-handler]`). Capabilities made by a `with` that closed before a `provide` remain E4405.
-- Experimental (`newable-handler`). A capability that `new x(...)` makes has the identity of x (`[type.rules]`), so it cannot leave the with that binds x, and neither can a value or a closure that holds it. It cannot leave a with that made a capability in the types of the arguments either: a handler opened with the capability of an inner Queue does not leave the with of that Queue.
+- Experimental (`newable-handler`). A capability that a call of the x of `x = newable H` makes has the identity x (`[type.rules]`), so neither it nor a value or a closure that holds it can leave the with that binds x. Neither can x itself, whose R contains x.
 
 ```emel
 fn bad() {
   with state = newable State {
-    new state(0) # E4405: the value has the identity state, which leaves the with
+    state(0) # E4405: the value has the identity state, which leaves the with
   }
 }
 ```
@@ -551,7 +546,7 @@ fn counts() -> (Int, Int) {
 - A State is a mutable container (14.6). dbg shows the capability as `<state>`.
 - The function passed to update is pure, because it is a function type inside an operation declaration (9.2). Therefore update runs atomically, and even when the state is shared between fibers, intermediate states are not visible (11.1).
 - To have two states of the same type, open each as a named item and pass its capability (`bump(hits)` above), or plug them into two labels of State (`effect Hits of State[Int]`, 8.9).
-- Experimental (`newable-handler`). `with state = newable State { ... }` opens no state, and each `new state(initial)` in its body opens one, whose capability has the type `use State[S]` (`[effect.newable]`). The state lives until the end of that with. This makes a number of states that is known only when the program runs. The value of such a state can hold the capability of the state itself, or of another state opened through the same name (`[dyn.memory]`).
+- Experimental (`newable-handler`). `with state = newable State { ... }` opens no state, and each call `state(initial)` in its body opens one, whose capability has the type `use State[S]` with the one S of the item (`[effect.newable]`). The states live until the end of that with. This makes a number of states that is known only when the program runs.
 - A handler that uses state takes the capability of a State as an argument of init and keeps it in a field. Calling its operations through `self` does not add State to requires(H); the capability enters captures(H) at the with (`[effect.use]`, `[type.rules]`). The test handlers of std take this form. The bundled TestConsole's `print_line` appends lines to the end of the state `out`, and `print_error_line` to the end of the state `err`, in the order they are written. TestClock runs on virtual time kept in the state `now`. `sleep` really waits, and when no fiber can make progress and no host work is pending, it advances the time in the state to the earliest scheduled wake-up time and wakes that fiber. Fibers wake in order of their scheduled times, and fibers with the same time wake in the order they called sleep. With a single fiber, the result is the same as sleep advancing the time and continuing directly. In a with whose R is Immediate, the time advances when no code inside the with can run. The wait is for the runtime, not for the host, so TestClock has no requirements beyond its captured capability `now`. A negative `ms` is treated as 0 (the same applies to SystemClock). In TestClock, the scheduled wake-up time of `sleep(0)` is the current time, so the call lets the other fibers run but does not advance the time. While a fiber repeats `sleep(0)` without waiting for anything else, TestClock does not advance the time.
 - The arguments of the items of a with are evaluated outside the with (`[effect.with]`), so a test opens the states as named items of an outer with, gives their capabilities to the test handler, and reads them in the body of the outer with.
 

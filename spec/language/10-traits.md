@@ -166,7 +166,6 @@ trait Encode {
 
 - Capability has no functions. It is satisfied only by `use E`, where E is an effect, with its type arguments. A type that contains a capability type (`List[use Db]`, `(use Db, Int)`) and a function type do not satisfy it.
 - Capability is satisfied by capability types, not by capability-bound types (9.4). `[C: Capability]` is decided at each call with the set of the capability passed.
-- Experimental (`newable-handler`). A type `newable H` does not satisfy Capability, although it is a capability type (`[effect.newable]`): a value of it is not the capability of a handler that has been opened.
 - Capability can be put only on an ordinary type parameter. Putting it on an error set or effect set type parameter is a compile error (E4408).
 - An impl of Capability, Immediate or Pure is a compile error (E3312).
 
@@ -220,7 +219,7 @@ dbg (15.1) is the only exception: it does not require Show and shows a value of 
 - A type that satisfies Show is displayed the same as with inspect.
 - A type that does not satisfy Show is represented in the same constructing form as a derived Show. Where an inner value's type satisfies Show, that part uses the Show implementation. The contents of opaque types are also shown.
 - A function value is shown as `<fn>`.
-- A value of an `@external type` is shown as `<external Name>`, where `Name` is the name of the type, on every target. Its contents belong to the host and are not shown. A Task, a State, a Semaphore, a Queue and a Generator, which the runtime holds, are shown as `<task>`, `<state>`, `<semaphore>`, `<queue>` and `<generator>` (11.2, 8.8, 11.8, 11.9, `[api.std.generator]`). Experimental (`newable-handler`): a value of type `newable H` is shown as `<newable H>` with the name of the handler (`<newable State>`, `[effect.newable]`).
+- A value of an `@external type` is shown as `<external Name>`, where `Name` is the name of the type, on every target. Its contents belong to the host and are not shown. A Task, a State, a Semaphore, a Queue and a Generator, which the runtime holds, are shown as `<task>`, `<state>`, `<semaphore>`, `<queue>` and `<generator>` (11.2, 8.8, 11.8, 11.9, `[api.std.generator]`).
 - This constructing form is only written to standard error, and a program has no way to receive it as a string. Strings shown to users are made with interpolation and Show.
 
 ## 10.7 What traits do not have `[trait.not]`

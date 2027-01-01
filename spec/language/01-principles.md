@@ -47,6 +47,6 @@ An experimental feature is a part of the specification that is not yet stable. A
 | `default-arguments` | 0.30.0 | Default values of parameters (`[fn.args]`) |
 | `ensure` | 0.30.0 | The ensure statement (`[fn.ensure]`) and the reserved words `ensure` and `instead` |
 | `markup` | 0.30.0 | `.emelx` files, in which markup can be written (`[fn.markup]`) |
-| `newable-handler` | — | The item `x = newable H` of a with, the expression `new x(...)` and the type `newable H`, which open a handler without a release any number of times in one with (`[effect.newable]`) |
+| `newable-handler` | — | The item `x = newable H` of a with, which binds x to a function that opens a handler without a release, any number of times in one with (`[effect.newable]`) |
 
 Each proposal that adds an experimental feature adds a row.

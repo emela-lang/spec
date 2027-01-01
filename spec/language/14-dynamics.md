@@ -29,7 +29,6 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
 - The effects used in the operation bodies of a handler are provided by handlers outside the with, or by the handlers of items without a name initialized earlier in the same with.
 - Handlers opened inside an init (8.4) are released after the release of the handler that opened them, in reverse order. A handler opened through a handler that a with inside the init opens, by an item with a name or without, or through an identity that such a with makes (`x = E`), is released at the end of that with instead (8.4).
 - For a `dyn handler` item (`[effect.dyn-handler]`), step 1 runs its body until it reaches a `provide` (opening any inner `with` items enclosing that `provide`). After step 2 finishes, step 3 runs the `release` block inside that `provide` (if any) and then releases the inner `with` items enclosing the `provide` from the inside out. If the body of the `dyn handler` ends before reaching a `provide` (with an error, a defect or an interruption), neither `provide` nor its `release` runs, and any already-opened inner `with` items release as they unwind. The operations inside the `provide` use the capabilities that they captured in step 1, wherever they are called.
-- Experimental (`newable-handler`). `new x(arguments)` evaluates its arguments and then opens H as step 1 opens an item. Step 3 of the with that binds x runs nothing for the handlers opened, which have no release.
 
 ## 14.3 Error propagation `[dyn.error]`
 
@@ -69,6 +68,5 @@ Evaluation is strict and proceeds from left to right, and the initialization on 
 
 - All values are immutable. Mutable state is limited to State (8.8), host objects held by handlers, Semaphore (11.8), Queue (11.9) and Generator (`[api.std.generator]`).
 - When memory is freed cannot be observed, and is unspecified.
-- Experimental (`newable-handler`). A state opened with `new state(...)` (`[effect.state]`) can hold a value through which the state itself is reached, for example its own capability in a field of a value set in it. The memory of values that reach each other in this way MAY stay in use until the program ends, also after the with that binds `state` has ended. A program that runs for long sets such a state to a value that does not reach it before it stops using it.
 - If a program cannot obtain the memory it needs, the result is implementation-defined (`[target.unspecified]`), including whether it is a defect and therefore whether the releases of handlers run and whether the failure can be observed at `Exit.attempt` as a `Die` cause (`[task.cause]`). What, if anything, is written and the exit status are implementation-defined as well. A program MUST NOT depend on any of these.
 - Resources are cleaned up in the release of a handler. There are no destructors tied to freeing a value.

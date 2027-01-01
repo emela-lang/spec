@@ -60,7 +60,6 @@ connect("localhost", tls: True)
 ```
 
 - Named arguments can be used only when calling an fn (a top-level fn or a local fn), the name of a loop expression inside its body (6.8), or a constructor referred to by name, and when calling an operation on a capability value (`log.info(msg: "hi")`, where the argument names are the parameter names in the declaration of the effect operation). Function values such as local variables and lambdas have no parameter names (the function type `fn(A) -> B` has no names), so they can be called with positional arguments only (E3103).
-- Experimental (`newable-handler`). The arguments of `new x(...)` can be named, and the argument names are the parameter names of the handler that the type of x names (`new state(initial: 0)`, `[effect.newable]`).
 - A wrong number of arguments, or a call that does not pass a parameter without a default value, is E3101, a label with no matching parameter is E3103, and passing to the same parameter twice is E3104. A call that has a label error (E3103, E3104) does not also get an error for the number of arguments.
 
 ## 6.3 Blocks and bindings `[fn.block]`
