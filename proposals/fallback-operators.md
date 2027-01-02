@@ -156,7 +156,7 @@ x match {
 
 On `Result[A, F]`, `Ok(v)` produces `v`, and `Err(_)` produces `d` or fails with `e`, which discards the error of `Err`, as `Result.or` does (Alternative 7).
 
-`x ?? d` always takes out the contents of `x`, whatever the type of `d`, so it is never an `Option` that falls back to `d`: `d` of type `Option[A]` for `x: Option[A]` is a type mismatch (E3001) unless `A` is `Never`. An `Option` that falls back to `b` is written `(a ?? b!)?`: `b!` raises `Option.Missing` when `b` is `None`, and `?` turns it back into `None` (Alternative 8).
+`x ?? d` always takes out the contents of `x`, whatever the type of `d`, so it is never an `Option` that falls back to `d`: `d` of type `Option[A]` for `x: Option[A]` is a type mismatch (E3001) unless `A` is `Never`. An `Option` that falls back to `b` is written `(a ?? b!)?`: `b!` raises `Option.Missing` when `b` is `None`, and `?` turns it back into `None` (Alternative 8). As any postfix `?` does, it also catches an `Option.Missing` that evaluating `a` or `b` raises; where that error has to propagate, a `match` is written (`a match { Some(v) -> Some(v) ⏎ None -> b }`).
 
 - `x` is evaluated first, and `d` or `e` only when `x` is `None` or `Err(_)` (`[dyn.order]`).
 - `??` does not apply to `Bool` (E3208): `flag || d` already gives `d` on `False`, and `if !flag { ... }` runs its block on `False`, for a given error (`if !flag { fail e }`) or for the errors and effects of a fallback (Alternative 6).
@@ -173,12 +173,16 @@ On `Result[A, F]`, `Ok(v)` produces `v`, and `Err(_)` produces `d` or fails with
    - If `x : Never fails Ex uses Rx`, then `d` is checked with no expected type, and `x ?? d : Never fails Ex | Ed uses Rx | Rd`.
    - Any other type of `x` is E3208. If the type of `x` is still an undetermined type variable after inference of the enclosing definition finishes, it is also E3208.
 2. **`x ?? fail e`**:
-   - It is `x ?? (fail e)`, typed by rule 1. `fail e` has type `Never` and adds the single error type `G` of `e` to its errors (`[error.fail]`), so for `x : Option[A]` or `x : Result[A, F]`, `x ?? fail e : A fails Ex | G | Ee uses Rx | Re`.
+   - It is `x ?? (fail e)`, typed by rule 1. `fail e` has type `Never` and adds the single error type `G` of `e` to its errors (`[error.fail]`), so for `x : Option[A]` or `x : Result[A, F]`, `x ?? fail e : A fails Ex | G | Ee uses Rx | Re`. When `e` has type `Never` (`x ?? fail panic("...")`), `fail e` adds no error type, and there is no `G`.
 
 ## Diagnostics
 
 - `E3208`: the left operand of `??` is not `Option`, `Result`, or `Never`. When the left operand has a concrete error in its error set (`[error.escape]`), the help suggests `?` first (`expr? ?? d`) for `Option.Missing`, or `?T?` naming an error (`expr?T? ?? d`)
-- `E3001` (existing): when the right operand of `??` has type `Option[A]` for a left operand of type `Option[A]`, or `Result[A, G]` for `Result[A, F]`, the help suggests a chain of fallbacks, `a ?? (b ?? c)`, when that `??` is the left operand of another `??` (`a ?? b ?? c`), and otherwise an `Option` that falls back to `b`, `(a ?? b!)?`, or a `Result` that falls back to `b`, `(a ?? b!)?G?` with the name of `G`. The latter is given only when `?T?` can name `G`: a type parameter cannot be named there (E2106)
+- `E3001` (existing): when the right operand of `a ?? b` has type `Option[A]` for a left operand of type `Option[A]`, or `Result[A, G]` for `Result[A, F]`, the help suggests one of these:
+  - a chain of fallbacks, `a ?? (b ?? c)`, when that `??` is the left operand of another `??` (`a ?? b ?? c`) and the type of `c` has a common type with `A`
+  - an `Option` from a chain of fallbacks, `(a ?? (b ?? c!))?`, when it is the left operand of another `??` and `c` has type `Option[A]`. For a `c` of type `Result[A, H]`, `(a ?? (b ?? c!))?H?` with the name of `H`
+  - otherwise an `Option` that falls back to `b`, `(a ?? b!)?`, or a `Result` that falls back to `b`, `(a ?? b!)?G?` with the name of `G`
+  - The forms with `?G?` or `?H?` are given only when `?T?` can name the error: a type parameter cannot be named there (E2106). The forms that end in a postfix `?` or `?T?` are not given when evaluating `a`, `b` or `c` can itself raise the error that it catches (its E has the error as a concrete tag, or contains an opaque set variable), because that error would no longer propagate
 - `E3111` (existing): a call to the name of a loop expression in the left operand of `??`, with a label that names the operator
 - `W3203` (existing): in a module that enables the feature, the help suggests giving a named error in place of `!` with `opt ?? fail e`, besides `escape`
 - `E1118` (existing): also a postfix `?`, or a `?` of `?T?`, that touches a `??`. The help gives both ways to separate them, `? ?` and `? ??`
