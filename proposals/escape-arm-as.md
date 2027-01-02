@@ -109,6 +109,7 @@ arm        = pattern [ "as" lower_name ] [ "where" expr ] "->" expr
 ```
 
 - `as lower_name` is written only in an arm of escape whose pattern is an error constructor (`[error.escape]`). After the pattern of an arm of match it is a syntax error (E1119).
+- The name cannot be `_`: `NotFound(..) as _` is a syntax error (E1110). `_` cannot be the name of a parameter or of an effect alias either. An arm that does not use the error leaves out `as`.
 - `as` is not part of `pattern`: `Some(x as y)`, and `as` written twice, are syntax errors (E1101), as today.
 
 `[kw.reserved]`: `as` moves from "Reserved, not used yet" to the category Expressions, and the row "Reserved, not used yet" is removed. The sentence below the table becomes: "`as` names the error of an escape arm (`[error.escape]`). It is written only after the error constructor of an escape arm, and it is not an operator. It is also reserved for import aliases."
@@ -135,6 +136,7 @@ No new typing rules. The name after `as` has the error type of the constructor o
 - `_ as e` in an escape arm: E3203 at `as`, with the message ``a `_` escape arm cannot be named with `as` `` and the help ``= help: handle the error by its constructor: `NotFound(..) as e` ``.
 - `_ as e where c`: the guard and the `as` are each reported (E3203), at the guard and at `as`.
 - `as` inside a pattern, or written twice: E1101, as today.
+- `NotFound(..) as _`: E1110 (existing) at `_`, `` `_` can only be used in patterns ``.
 - The same name after `as` and in the pattern: E2109. The name after `as` counts as bound in the pattern of its arm (`[diag.list]`, `[module.resolution]`).
 - When the pattern of the arm is itself an error (E2101, E2106, E3203 for a variable, or a syntax error in the pattern), the name after `as` gets no diagnostic of its own. It is still bound, with an unknown type, so its uses in the arm report nothing further.
 - After E1119 in an arm of match, and after E3203 for `_ as e`, the name is still bound, with an unknown type, so its uses in the arm report nothing further (`_ as e -> fail e` adds no E3202).
@@ -149,7 +151,7 @@ Or patterns are not expected to be added. A proposal that adds them has to decid
 
 ## Implementation
 
-- Parser: `arm` (`crates/emela-syntax/src/parser/grammar/expressions.rs`) reads an optional `as lower_name` after the pattern and before the guard, into a node of its own. It reads it in arms of match too, and validation reports it there (E1119), as it reports a guard written after `if` (W1401).
+- Parser: `arm` (`crates/emela-syntax/src/parser/grammar/expressions.rs`) reads an optional `as lower_name` after the pattern and before the guard, into a node of its own. It reads it in arms of match too, and validation reports it there (E1119), as it reports a guard written after `if` (E1406).
 - Names: the lowering of arms (`crates/emela-resolve/src/resolve/lower/exprs.rs`) adds the name to the arm's HIR, binds it with the names of the pattern in the same binder (which reports E2109), and makes it visible in the guard and the body.
 - Checker: `infer_escape` (`crates/emela-types/src/body.rs`) binds the name to the same type as the pattern, and reports `_ as e` as E3203, binding `e` with an unknown type (`Ty::Error`), as it binds the name after a pattern that is not an error constructor. The computation of E (`crates/emela-types/src/body/errors.rs`) treats `_ as e` as it treats `_` with a guard, so that E3201 does not follow. The places that take an arm `_` without a guard for a wildcard (`wildcard` there, and `below_wildcard` in `infer_escape`) also require that it has no `as`. `infer_match` binds the name of an arm of match that has E1119 with an unknown type (`Ty::Error`), so that the uses of the name, closures that capture it included, report nothing further.
 - Code generation: the name is one more binding of the error value the arm matched. Every pass that collects the names bound by an arm carries it: Core IR (`crates/emela-core`: lowering, verification, monomorphization and the passes in `opt/`), LIR (`crates/emela-lir/src/from_core/`) and the JS backend (`crates/emela-codegen-js/src/emit/errors.rs`).
