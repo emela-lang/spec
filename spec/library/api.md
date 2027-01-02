@@ -870,6 +870,78 @@ Functions on sequences. A sequence is a function that takes a capability of Yiel
 
 - The functions passed as `f` are pure. A transformation or a fold that uses effects is written with a `for` or with `next` of a generator (`[api.std.generator]`).
 
+### Std.Stream (`std/stream.emel`) `[api.std.stream]`
+
+Used with `import Std.Stream`. The functions return sequences (`[api.std.seq]`). Here `Seq[A, E, R]` stands for `fn(use Yield[A, ()]) -> () fails E uses { R }`. Each traversal starts its own computation on the first request for a value. Constructing the sequence does not call the source, the overflow strategy or the function that fetches a page. It checks the numeric arguments immediately.
+
+| Function | Signature | Implementation | Description |
+|---|---|---|---|
+| `buffer` | `buffer[A, E, R](seq: Seq[A, E, R], capacity: Int) -> Seq[A, E, R]` | Emela | Runs the source ahead by at most `capacity` elements |
+| `buffer_with` | `buffer_with[A, E, R](seq: Seq[A, E, R], capacity: Int, overflow: fn(Full[A]) -> Decision fails E uses { R }) -> Seq[A, E, R]` | Emela | Consults a strategy when an incoming element cannot fit in the queue (`[api.std.stream.overflow]`) |
+| `paginate` | `paginate[T, A, E, R](from: Option[T], f: fn(Option[T]) -> (List[A], Option[T]) fails E uses { R }) -> Seq[A, E, R]` | Emela | Calls `f` for a page of elements and the token for the next page |
+| `chunks` | `chunks[A, E, R](seq: Seq[A, E, R], size: Int) -> Seq[List[A], E, R]` | Emela | Groups consecutive elements in lists of `size` |
+| `rechunk` | `rechunk[E, R](seq: Seq[Bytes, E, R], size: Int) -> Seq[Bytes, E, R]` | Emela | Groups consecutive bytes in values of `size` bytes, across input boundaries |
+
+```emel
+import Std.Seq
+import Std.Stream
+
+fn batches(xs: List[Int]) -> List[List[Int]] {
+  xs |> Seq.from_list |> Stream.buffer(capacity: 2) |> Stream.chunks(size: 3) |> Seq.to_list
+}
+```
+
+- For both `buffer` and `buffer_with`, a negative capacity is a defect (`Stream.buffer needs a non-negative capacity, but got -1` or `Stream.buffer_with needs a non-negative capacity, but got -1` for -1). At zero the source runs on demand, with no task added, no read ahead and no call to a strategy.
+- For a positive capacity the source runs in a task of this traversal (`[task.group]`). Each queue holds up to `capacity` elements, independent of their byte size. Handing an element to a waiting consumer delivers it directly (`[task.queue]`). Delivered elements do not occupy a place in the queue. These bounds exclude work the source starts on its own.
+- `buffer` yields every element once in source order. It MUST reserve a place before asking the source for an element. A call in progress counts against the limit. While the consumer handles an element, at most `capacity` further elements can be requested and outstanding.
+- `buffer_with` can have one additional element being requested or handled by the producer. It first tries to deliver or enqueue the element. Only if the queue is full does it call `overflow`, exactly once for that element, with `Full(incoming: x, capacity:)` from `[api.std.stream.overflow]`. Filling the last place, completion and failure of the source do not trigger a call. The producer finishes handling the incoming element before requesting another. Repeated drops MUST allow a ready consumer to run, even for a source that never waits. The traversal has the errors and requirements of both the source and the strategy.
+- For both functions the consumer receives all retained elements in source order before the end. If the source or the strategy fails or has a defect, the next request after those elements observes the same failure or defect. Closing the traversal early discards unread elements and an unobserved terminal result. It interrupts outstanding work and waits for releases (`[api.std.generator]`, `[task.interrupt]`). Defects in releases during interruption follow the usual unwinding rules.
+- `paginate` first calls `f(from)`. Each call returns the elements of the page in order and a token. `None` ends the sequence after that page. With `Some(t)` the next call is `f(Some(t))`, even after an empty page. A call for the next page waits for a request for an element beyond the current page. Tokens are opaque to this function. It neither compares them nor retries a call that fails.
+- `chunks` and `rechunk` preserve order. A size less than 1 is a defect (`Stream.chunks needs a positive size, but got 0` or `Stream.rechunk needs a positive size, but got 0` for 0). They yield a full group as soon as it is available, without asking for another element. On normal completion they yield a final shorter group if any elements or bytes remain. They never yield an empty group. `rechunk` skips empty inputs and may split one input across several outputs. A failure or defect propagates immediately and discards an unfinished group.
+
+### Std.Stream.Overflow (`std/stream/overflow.emel`) `[api.std.stream.overflow]`
+
+Used with `import Std.Stream.Overflow`. A strategy is an ordinary function. In this table `Strategy[A, E, R]` stands for `fn(Full[A]) -> Decision fails E uses { R }`. The strategy runs in the producer and receives a value describing one overflow. It can use the capabilities in its requirements and can wait. While it waits, the consumer can take queued elements. The queue and the producer belong to `Stream.buffer_with` (`[api.std.stream]`).
+
+| Declaration | Signature | Implementation | Description |
+|---|---|---|---|
+| `Full` | `type Full[A](incoming: A, capacity: Int)` | Emela | The element that could not enter the queue and the positive limit in elements |
+| `Decision` | `enum Decision { Wait, DropOldest, DropNewest }` | Emela | What to do with the incoming element. Has `derive Eq, Show` |
+| `BufferOverflow` | `error BufferOverflow(capacity: Int)` | Emela | A rejection by `reject`. Has `derive Show` |
+| `wait` | `wait[A](full: Full[A]) -> Decision` | Emela | Returns `Wait` |
+| `drop_oldest` | `drop_oldest[A](full: Full[A]) -> Decision` | Emela | Returns `DropOldest` |
+| `drop_newest` | `drop_newest[A](full: Full[A]) -> Decision` | Emela | Returns `DropNewest` |
+| `reject` | `reject[A](full: Full[A]) -> Decision fails BufferOverflow` | Emela | Fails with `BufferOverflow(capacity: full.capacity)` |
+| `choose` | `choose[A, E, R](test: fn(Full[A]) -> Bool fails E uses { R }, yes: Strategy[A, E, R], no: Strategy[A, E, R]) -> Strategy[A, E, R]` | Emela | Returns a function that tests the incoming value and runs one strategy |
+
+- `Wait` keeps the incoming element until the consumer makes room, then appends it. `buffer_with` MUST NOT ask the source for another element while this one waits. To wait before reading an element, use `buffer`.
+- `DropOldest` appends the incoming element. If the queue is still full, it first removes the oldest queued element. It cannot remove an element already delivered to the consumer. `DropNewest` discards the incoming element and leaves the queued elements alone. With either decision the remaining elements keep source order. Which arrivals encounter a full queue depends on the progress of the consumer.
+- A strategy may fail with any error declared by its type. A failure or defect stops production without accepting the incoming element or requesting another one. The source is closed and the terminal result follows the retained elements. The same rule applies to `reject` and to functions supplied by the caller.
+- Constructing a strategy with `choose` calls none of its arguments. For each call with `full`, the result calls `test(full)` once, then only `yes(full)` for `True` or only `no(full)` for `False`. If the test fails or has a defect, neither branch runs. The returned function propagates the decision, failure or defect. The test and both branches contribute their errors to `E` and their requirements to `R`. The result can itself be an argument of `choose`.
+
+For example, a full queue can discard an optional notification and signal a typed error for a required one.
+
+```emel
+import Std.Seq
+import Std.Stream
+import Std.Stream.Overflow.{BufferOverflow, Full}
+
+type Event(required: Bool, value: Int)
+
+fn required(full: Full[Event]) -> Bool {
+  full.incoming.required
+}
+
+fn consume(events: List[Event]) -> List[Int] fails BufferOverflow {
+  policy = Overflow.choose(required, Overflow.reject, Overflow.drop_newest)
+  events
+    |> Seq.from_list
+    |> Stream.buffer_with(capacity: 2, overflow: policy)
+    |> Seq.map(|event| event.value)
+    |> Seq.to_list
+}
+```
+
 ### Std.Http (`std/http.emel`, `std/http.mjs`) `[api.std.http]`
 
 The client effect, its errors, and the entry adapter for HTTP services. Requests and responses are in `[api.std.http.request]` and `[api.std.http.response]`. Requests and responses are values, and the functions on top of send can be tested without a handler.

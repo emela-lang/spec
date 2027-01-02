@@ -36,8 +36,8 @@ Within std, modules are divided into four layers by their nature.
 
 | Layer | Nature | Contents |
 |---|---|---|
-| value | Pure and independent of the host | Instant, Duration, Path, Bytes, Array, Dynamic (values in no particular format, and Encode and Decode), Shape (the shapes of types, and Shaped), Json. Collections (Map, Set) in 0.24 |
-| effect | Concurrency and state | State, Task, Exit, Cause, Semaphore, Queue, Generator, Seq. Schedule and Stream come in later versions |
+| value | Pure and independent of the host | Instant, Duration, Path, Bytes, Array, Dynamic (values in no particular format, and Encode and Decode), Shape (the shapes of types, and Shaped), Json, Stream.Overflow. Collections (Map, Set) in 0.24 |
+| effect | Concurrency and state | State, Task, Exit, Cause, Semaphore, Queue, Generator, Seq, Stream. Schedule comes in a later version |
 | platform | Effect declarations and the host handlers, and the value types used only with them | Console, Process (Args, Stdin, Stdout, Stderr, ExitCode), Clock, Random, Env, FileSystem, Http, Tcp, Command |
 | test | Replacements for testing | Handlers such as TestClock and TestConsole. They keep their state in States whose capabilities they take as arguments of init (8.8), opened by the test as named items (`with out = State([]), err = State([]) { with TestConsole(out:, err:) { ... } }`). Value comparison helpers, generators, and property testing are not placed in std (below) |
 
