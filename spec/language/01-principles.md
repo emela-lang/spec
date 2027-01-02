@@ -44,6 +44,7 @@ An experimental feature is a part of the specification that is not yet stable. A
 
 | Name | Since | What it changes |
 |---|---|---|
+| `coalescing-operator` | — | The coalescing operator `??` (`[fn.operator]`, `[error.escape]`) |
 | `default-arguments` | 0.30.0 | Default values of parameters (`[fn.args]`) |
 | `ensure` | 0.30.0 | The ensure statement (`[fn.ensure]`) and the reserved words `ensure` and `instead` |
 | `markup` | 0.30.0 | `.emelx` files, in which markup can be written (`[fn.markup]`) |

@@ -173,7 +173,7 @@ expr       = "fail" expr
            | "break"
            | pipe_expr { ( "escape" | "match" ) "{" { arm NL } "}" }
 
-pipe_expr  = or_expr  { "|>" or_expr }
+pipe_expr  = or_expr  { "|>" or_expr | "??" [ "fail" ] or_expr }   (* "??": experimental coalescing-operator *)
 or_expr    = and_expr { "||" and_expr }
 and_expr   = cmp_expr { "&&" cmp_expr }
 cmp_expr   = add_expr [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) add_expr ]
@@ -225,6 +225,7 @@ lambda_param = pattern [ ":" type ]
 - A doc comment can come before a local_fn on its own lines (2.2).
 - Inside the parameter list of a lambda, a `|` at bracket depth zero closes the list, and the `error_set` of a function type there has one item. Two or more items are written inside parentheses (`"(" type ")"`).
 - `||` in operand position is a lambda without parameters; after an operand it is the operator of `or_expr`.
+- Experimental (`coalescing-operator`). `??` after an operand is one token, the coalescing operator, read by longest match: `x??d` is `x ?? d`, and `x??T?` is `x ?? (T?)`. Its right operand MAY start with `fail` (`x ?? fail e`), whose operand is then an `or_expr`. A `??` without a right operand is a syntax error (E1102), as for the other binary operators.
 
 - When the last statement of a block is an expression, its value is the value of the block. When the last statement is a binding, the value of the block is `()`. The last statement cannot be a local_fn (E1214).
 - Whether a statement is a binding or an expression is decided by whether a sequence that reads as a pattern is immediately followed by `=` or `:`.
@@ -235,6 +236,7 @@ lambda_param = pattern [ ":" type ]
 - In an argument list, a positional argument cannot follow a named argument.
 - Writing the guard of an arm after `if` instead of `where` is a compile error (E1406).
 - Two `?` MUST NOT be adjacent, whether each is a postfix `?` or a `?` of `?T?` (E1118). Whitespace or a parenthesis separates them: `e?A? ?B?`, `e? ?`, `(e?A?)?B?`.
+- Experimental (`coalescing-operator`). The two `?` of `??` are one token, so they are not adjacent in the sense of E1118. A postfix `?`, or a `?` of `?T?`, that touches another `?` or a `??` is E1118: `x??? d` is written `x? ?? d`, `x?T??0` is written `x?T? ?? 0`, and `x?T??U?` is written `x?T? ?U?`.
 - In an item `X by S` (`[effect.label]`), X is an effect or a label, and the source S is a supply or a cap_path. A cap_path names a capability: a variable, `self`, or a field reached from one of them. The type arguments on the right of `by` can be written when it names a handler with type parameters (`Hits by Memory[Int](initial: 0)`). An effect with type arguments is still parsed on either side of `by`, and is a compile error (E4109 on the left, E4306 on the right, `[effect.label]`). Parentheses can be written only when it names a handler or opens a handler member (`Source by Files.Open(p)`, `[effect.label]`; also a `dyn handler` or a `dyn handler` member, and not a static `handler` member, `[effect.dyn-handler]`), and which of these have them is decided as for an item of a with (`[effect.with]`). In a `dyn handler` or static `handler`, `self` has no fields, so `cap_path` is `lower_name { "." lower_name } | "self"`.
 - `Self` as an expression is the value of a handler, and can be written only inside the init of a handler, called with its fields or alone (8.4).
 - A trailing `..expr` in an argument list is a record update of a constructor (5.3). Writing it in a function call is a compile error (E2111). Writing an argument after `..` is a compile error (E1104).
