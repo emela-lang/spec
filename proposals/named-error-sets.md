@@ -209,7 +209,7 @@ A named error set `F` MAY derive the traits that a type MAY derive (`[trait.deri
   - ObjectKey: never derivable (E3311), because every variant has contents.
 - `opaque` and `@external` do not apply to a named error set, so E3308 does not arise.
 - A hand-written impl for `F` MAY be written in the module of `F` (`[trait.impl]`), and having both it and a derive is E3305. W3301 applies to a named error set that is not `pub` as to a type. Its exception for the derived Show of an error does not apply: what reaches main or a test is a member, not a value of `F`, so a derived Show of `F` is used only where the program uses it.
-- `dbg` and `assert` show a value of `F` without Show by showing its member as they would show the member (`[trait.builtin]`), as an error that reaches main is shown. This is also what a derived Show of `F` would show when every named error set among the items, at any depth, derives Show. A hand-written Show of a named error set among the items is used only by the derived Show.
+- `dbg` shows a value of `F` without Show as it shows the member (`[trait.builtin]`). A failed `assert` shows only the source text of the expression when `F` does not satisfy Show, as for any type (`[test.assert]`). This is also what a derived Show of `F` would show when every named error set among the items, at any depth, derives Show. A hand-written Show of a named error set among the items is used only by the derived Show.
 
 The errors of the standard library derive only Show, and a program cannot add impls to them (E3306). A named set of standard library errors can therefore derive Show; Eq, Encode and the others are written by hand with `match` on the members, or come when the standard library adds them to its errors.
 

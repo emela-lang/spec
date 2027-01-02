@@ -221,7 +221,7 @@ dbg (15.1) is the only exception: it does not require Show and shows a value of 
 
 - A type that satisfies Show is displayed the same as with inspect.
 - A type that does not satisfy Show is represented in the same constructing form as a derived Show. Where an inner value's type satisfies Show, that part uses the Show implementation. The contents of opaque types are also shown.
-- Experimental (`named-error-sets`). A value of a named error set that does not satisfy Show is shown as its member value is shown (7.1), as an error that reaches main is. This is also what a derived Show of it would show when every named error set among its items, at any depth, derives Show (10.5). A hand-written Show of a named error set among its items is used only by the derived Show.
+- Experimental (`named-error-sets`). dbg shows a value of a named error set that does not satisfy Show as it shows the member value (7.1). This is also what a derived Show of it would show when every named error set among its items, at any depth, derives Show (10.5). A hand-written Show of a named error set among its items is used only by the derived Show.
 - A function value is shown as `<fn>`.
 - A value of an `@external type` is shown as `<external Name>`, where `Name` is the name of the type, on every target. Its contents belong to the host and are not shown. A Task, a State, a Semaphore, a Queue and a Generator, which the runtime holds, are shown as `<task>`, `<state>`, `<semaphore>`, `<queue>` and `<generator>` (11.2, 8.8, 11.8, 11.9, `[api.std.generator]`).
 - This constructing form is only written to standard error, and a program has no way to receive it as a string. Strings shown to users are made with interpolation and Show.
