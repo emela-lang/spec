@@ -83,7 +83,7 @@ The column Earlier lists the codes of the earlier bands that a code replaces; a 
 | E1116 | | Experimental (`ensure`). An ensure statement written as the last statement of its block (`[fn.ensure]`) | ``this `ensure` has nothing after it`` with ``= help: write after it the statements that run when the condition holds`` |
 | E1117 | | A `scoped with` that is the last statement of its block, so that it has no body (`[fn.block]`). The help is ``= help: write after it the statements that use what it opens`` | ``this `scoped with` has nothing after it`` |
 | E1118 | | Two adjacent `?` in an expression (`[grammar.expr]`). It points at both, once for a run of `?`. The help is ``= help: write a space between them: `? ?` `` | ``two `?` cannot be adjacent`` |
-| E1117 | | `as` and a name after the pattern of an arm of match (`[grammar.expr]`, `[error.escape]`). At `as`. The help is ``= help: refer to the value matched, or bind it to a name before `match` `` | `` `as` can only follow the error constructor of an escape arm `` |
+| E1119 | | `as` and a name after the pattern of an arm of match (`[grammar.expr]`, `[error.escape]`). At `as`. The help is ``= help: refer to the value matched, or bind it to a name before `match` `` | `` `as` can only follow the error constructor of an escape arm `` |
 | E1201 | E0127 | An import after a declaration (4.2) | `imports must come before declarations` |
 | E1202 | E0128 | A variant mixes named and positional fields (5.4) | `a variant cannot mix named and positional fields` |
 | E1203 | E0129 | A derive rule in a trait body (temporary until 18.1 #3 is decided) | `derive rules in traits are not supported yet` |
